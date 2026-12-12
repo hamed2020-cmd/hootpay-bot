@@ -27,11 +27,11 @@ def send(chat_id, text, markup=None):
 
 def main_menu():
     return {"inline_keyboard": [
-        [{"text": "💰 Balance", "callback_data": "balance"}],
-        [{"text": "🧾 My Orders", "callback_data": "orders"}, {"text": "👤 My Account", "callback_data": "account"}],
-        [{"text": "➕ Top-up Balance", "callback_data": "topup"}, {"text": "💸 Withdraw Earnings", "callback_data": "withdraw"}],
-        [{"text": "📤 Sell Account", "callback_data": "sell"}],
-        [{"text": "🆘 Support", "callback_data": "support"}]
+        [{"text": "💰 رصيدي", "callback_data": "balance"}],
+        [{"text": "🧾 طلباتي", "callback_data": "orders"}, {"text": "👤 حسابي", "callback_data": "account"}],
+        [{"text": "➕ شحن رصيد", "callback_data": "topup"}, {"text": "💸 سحب أرباح", "callback_data": "withdraw"}],
+        [{"text": "📤 بيع حساب", "callback_data": "sell"}],
+        [{"text": "🆘 الدعم", "callback_data": "support"}]
     ]}
 
 @app.route("/")
@@ -48,11 +48,10 @@ def webhook():
         user = get_user(str(chat_id))
         if text == "/start":
             user["state"] = None
-            send(chat_id, "👋 Welcome to <b>Hoot Pay</b>\nBuy & Sell accounts safely.", main_menu())
+            send(chat_id, "👋 أهلا بيك في <b>Hoot Pay</b>\nبيع واشتري حسابات بأمان.", main_menu())
         elif user.get("state") == "wait_topup_amount":
-            user["state"] = "wait_topup_proof"
-            send(chat_id, f"تمام، حول {text} جنيه على الرقم اللي اخترته، وبعدين ابعت سكرين التحويل هنا وهنراجعها.\n\nللدعم: @{SUPPORT_USERNAME}", main_menu())
             user["state"] = None
+            send(chat_id, f"تمام، حول {text} جنيه على الرقم اللي اخترته، وبعدين ابعت سكرين التحويل هنا وهنراجعها.\n\nللدعم: @{SUPPORT_USERNAME}", main_menu())
         elif user.get("state") == "wait_sell":
             user["state"] = None
             send(chat_id, "✅ تم استلام بيانات حسابك للمراجعة. الادمن هيتواصل معاك قريب.\n\nللدعم: @hamedanany", main_menu())
@@ -64,19 +63,19 @@ def webhook():
         cq = cb["data"]
         user = get_user(str(chat_id))
         if cq == "balance":
-            send(chat_id, f"💰 <b>Balance</b>\n\nTop-up: {user['topup']} EGP\nEarnings: {user['earnings']} EGP\n\nالشراء بيخصم من Top-up الأول وبعدين من Earnings.", main_menu())
+            send(chat_id, f"💰 <b>رصيدي</b>\n\nرصيد الشحن: {user['topup']} جنيه\nرصيد الأرباح: {user['earnings']} جنيه\n\nالشراء بيخصم من رصيد الشحن الأول وبعدين من الأرباح.", main_menu())
         elif cq == "orders":
-            send(chat_id, "🧾 <b>My Orders</b>\n\nلسه مفيش طلبات.", main_menu())
+            send(chat_id, "🧾 <b>طلباتي</b>\n\nلسه مفيش طلبات.", main_menu())
         elif cq == "account":
-            send(chat_id, f"👤 <b>My Account</b>\n\nID: {chat_id}\nTop-up: {user['topup']} EGP\nEarnings: {user['earnings']} EGP", main_menu())
+            send(chat_id, f"👤 <b>حسابي</b>\n\nالايدي: {chat_id}\nرصيد الشحن: {user['topup']} جنيه\nرصيد الأرباح: {user['earnings']} جنيه", main_menu())
         elif cq == "topup":
             user["state"] = "wait_topup_amount"
-            send(chat_id, f"➕ <b>Top-up Balance</b>\n\nاختار طريقة الدفع:\n\nVodafone Cash: {VODAFONE_NUMBER}\nEtisalat Cash: {ETISALAT_NUMBER}\n\nابعت المبلغ اللي عايز تشحنه (مثال: 120)", main_menu())
+            send(chat_id, f"➕ <b>شحن رصيد</b>\n\nاختار طريقة الدفع:\n\nفودافون كاش: {VODAFONE_NUMBER}\nاتصالات كاش: {ETISALAT_NUMBER}\n\nابعت المبلغ اللي عايز تشحنه (مثال: 120)", main_menu())
         elif cq == "withdraw":
-            send(chat_id, f"💸 <b>Withdraw Earnings</b>\n\nرصيد أرباحك: {user['earnings']} EGP\n\nابعت رقم Vodafone Cash أو Etisalat Cash + المبلغ، وهنحولهولك بعد المراجعة.\n\nللدعم: @{SUPPORT_USERNAME}", main_menu())
+            send(chat_id, f"💸 <b>سحب أرباح</b>\n\nرصيد أرباحك: {user['earnings']} جنيه\n\nابعت رقم فودافون كاش أو اتصالات كاش + المبلغ، وهنحولهولك بعد المراجعة.\n\nللدعم: @{SUPPORT_USERNAME}", main_menu())
         elif cq == "sell":
             user["state"] = "wait_sell"
-            send(chat_id, "📤 <b>Sell Account</b>\n\nابعت بيانات الحساب كده:\nنوع الحساب - اليوزر - السعر - وصف\n\nمثال: TikTok - @name - 500 EGP - 10k followers\n\nالادمن هيراجع وهياخد الـ Gmail والباسورد للتأمين.", main_menu())
+            send(chat_id, "📤 <b>بيع حساب</b>\n\nابعت بيانات الحساب كده:\nنوع الحساب - اليوزر - السعر - وصف\n\nمثال: تيك توك - @name - 500 جنيه - 10k متابع\n\nالادمن هيراجع وهياخد الجيميل والباسورد للتأمين.", main_menu())
         elif cq == "support":
-            send(chat_id, f"🆘 <b>Support</b>\n\nكلم الدعم هنا: @{SUPPORT_USERNAME}", main_menu())
+            send(chat_id, f"🆘 <b>الدعم</b>\n\nكلم الدعم هنا: @{SUPPORT_USERNAME}", main_menu())
     return jsonify({"ok": True})
