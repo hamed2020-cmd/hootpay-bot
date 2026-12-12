@@ -6,22 +6,21 @@ ADMIN_ID = os.environ.get("ADMIN_ID", "")
 SUPPORT = "@hamedanany"
 API = f"https://api.telegram.org/bot{BOT_TOKEN}"
 
-# تخزين مؤقت زي الكود القديم - عشان يشتغل الاول
 PRODUCTS = [
-    {"id":"1","name":"【entity-Canva¦canonical_name=Canva】 Pro - سنة","cat":"【entity-Canva¦canonical_name=Canva】","price":120,"stock":10,"desc":"دعوة معلم - ضمان 90 يوم","emoji":"🎨","seller":None},
-    {"id":"2","name":"【entity-Netflix¦canonical_name=Netflix】 - شهر","cat":"【entity-Netflix¦canonical_name=Netflix】","price":150,"stock":8,"desc":"بروفايل خاص 4K","emoji":"🎬","seller":None},
+    {"id":"1","name":" 【entity-Canva¦canonical_name=Canva】 Pro - سنة","cat":" 【entity-Canva¦canonical_name=Canva】","price":120,"stock":10,"desc":"دعوة معلم - ضمان 90 يوم","emoji":"🎨","seller":None},
+    {"id":"2","name":" 【entity-Netflix¦canonical_name=Netflix】 - شهر","cat":" 【entity-Netflix¦canonical_name=Netflix】","price":150,"stock":8,"desc":"بروفايل خاص 4K","emoji":"🎬","seller":None},
     {"id":"3","name":"Shahid VIP - شهر","cat":"Shahid VIP","price":90,"stock":7,"desc":"حساب خاص","emoji":"🎞️","seller":None},
     {"id":"4","name":"YouTube Premium - شهر","cat":"YouTube","price":80,"stock":10,"desc":"بدون اعلانات","emoji":"▶️","seller":None},
-    {"id":"5","name":"【entity-Spotify¦canonical_name=Spotify】 - شهر","cat":"【entity-Spotify¦canonical_name=Spotify】","price":70,"stock":9,"desc":"حساب خاص","emoji":"🎵","seller":None},
+    {"id":"5","name":" 【entity-Spotify¦canonical_name=Spotify】 - شهر","cat":" 【entity-Spotify¦canonical_name=Spotify】","price":70,"stock":9,"desc":"حساب خاص","emoji":"🎵","seller":None},
     {"id":"6","name":"TikTok 10K متابع","cat":"TikTok","price":500,"stock":3,"desc":"حساب جاهز","emoji":"🎶","seller":None},
-    {"id":"7","name":"【entity-Instagram¦canonical_name=Instagram】 2FA","cat":"【entity-Instagram¦canonical_name=Instagram】","price":38.5,"stock":20,"desc":"تفعيل تحقق بخطوتين","emoji":"📸","seller":None},
+    {"id":"7","name":" 【entity-Instagram¦canonical_name=Instagram】 2FA","cat":" 【entity-Instagram¦canonical_name=Instagram】","price":38.5,"stock":20,"desc":"تفعيل تحقق بخطوتين","emoji":"📸","seller":None},
     {"id":"8","name":"Gmail قديم","cat":"Gmail","price":50,"stock":15,"desc":"جيميل قديم وموثوق","emoji":"📧","seller":None},
-    {"id":"9","name":"【entity-Microsoft¦canonical_name=Microsoft】 365 - سنة","cat":"【entity-Microsoft¦canonical_name=Microsoft】","price":200,"stock":4,"desc":"أوفيس أصلي","emoji":"📦","seller":None},
-    {"id":"10","name":"【entity-Notion¦canonical_name=Notion】 Plus - شهر","cat":"【entity-Notion¦canonical_name=Notion】","price":60,"stock":8,"desc":"حساب خاص","emoji":"📝","seller":None},
-    {"id":"11","name":"【entity-Zoom¦canonical_name=Zoom】 Pro - شهر","cat":"【entity-Zoom¦canonical_name=Zoom】","price":120,"stock":5,"desc":"حساب برو","emoji":"💼","seller":None},
-    {"id":"12","name":"【entity-Udemy¦canonical_name=Udemy】 - كورس","cat":"【entity-Udemy¦canonical_name=Udemy】","price":100,"stock":10,"desc":"أي كورس تختاره","emoji":"🎓","seller":None},
+    {"id":"9","name":" 【entity-Microsoft¦canonical_name=Microsoft】 365 - سنة","cat":" 【entity-Microsoft¦canonical_name=Microsoft】","price":200,"stock":4,"desc":"أوفيس أصلي","emoji":"📦","seller":None},
+    {"id":"10","name":" 【entity-Notion¦canonical_name=Notion】 Plus - شهر","cat":" 【entity-Notion¦canonical_name=Notion】","price":60,"stock":8,"desc":"حساب خاص","emoji":"📝","seller":None},
+    {"id":"11","name":" 【entity-Zoom¦canonical_name=Zoom】 Pro - شهر","cat":" 【entity-Zoom¦canonical_name=Zoom】","price":120,"stock":5,"desc":"حساب برو","emoji":"💼","seller":None},
+    {"id":"12","name":" 【entity-Udemy¦canonical_name=Udemy】 - كورس","cat":" 【entity-Udemy¦canonical_name=Udemy】","price":100,"stock":10,"desc":"أي كورس تختاره","emoji":"🎓","seller":None},
 ]
-CAT_EMOJI = {"【entity-Canva¦canonical_name=Canva】":"🎨","【entity-Netflix¦canonical_name=Netflix】":"🎬","Shahid VIP":"🎞️","YouTube":"▶️","【entity-Spotify¦canonical_name=Spotify】":"🎵","TikTok":"🎶","【entity-Instagram¦canonical_name=Instagram】":"📸","Gmail":"📧","【entity-Microsoft¦canonical_name=Microsoft】":"📦","【entity-Notion¦canonical_name=Notion】":"📝","【entity-Zoom¦canonical_name=Zoom】":"💼","【entity-Udemy¦canonical_name=Udemy】":"🎓"}
+CAT_EMOJI = {" 【entity-Canva¦canonical_name=Canva】":"🎨"," 【entity-Netflix¦canonical_name=Netflix】":"🎬","Shahid VIP":"🎞️","YouTube":"▶️"," 【entity-Spotify¦canonical_name=Spotify】":"🎵","TikTok":"🎶"," 【entity-Instagram¦canonical_name=Instagram】":"📸","Gmail":"📧"," 【entity-Microsoft¦canonical_name=Microsoft】":"📦"," 【entity-Notion¦canonical_name=Notion】":"📝"," 【entity-Zoom¦canonical_name=Zoom】":"💼"," 【entity-Udemy¦canonical_name=Udemy】":"🎓"}
 USERS = {}
 STATES = {}
 PENDING_SELL = []
@@ -65,8 +64,9 @@ def product_card(p):
     status="🟢 متوفر" if p["stock"]>0 else "🔴 نفذ"
     return f"━━━━━━━━━━━━━━\n{p['emoji']} <b>{p['name']}</b>\n━━━━━━━━━━━━━━\n\n💰 <b>السعر:</b> {p['price']} ج\n📦 <b>المخزون:</b> {p['stock']}  |  {status}\n📂 <b>القسم:</b> {p['cat']}\n\n📝 <b>الوصف:</b>\n{p['desc']}\n\n⚠️ <b>تنبيه:</b>\nتأكد قبل الشراء، والاستلام عن طريق الدعم {SUPPORT}"
 
-# روت واحد بس زي القديم بالظبط
 @app.route("/", methods=["GET","POST"])
+@app.route("/webhook", methods=["GET","POST"])
+@app.route("/api/index", methods=["GET","POST"])
 def webhook():
     if request.method=="GET":
         return jsonify({"ok":True})
