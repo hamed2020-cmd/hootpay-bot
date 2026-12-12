@@ -11,10 +11,9 @@ app = Flask(__name__)
 users = {}
 
 PRODUCTS = {
-    "tiktok_10k": {"name": "🎵 تيك توك - 10K متابع", "price": 500},
-    "tiktok_50k": {"name": "🎵 تيك توك - 50K متابع", "price": 1200},
-    "【entity-canva¦canonical_name=Canva】": {"name": "🎨 【entity-Canva¦canonical_name=Canva】 Pro - 12 شهر", "price": 120},
-    "canva_teacher": {"name": "🎨 【entity-Canva¦canonical_name=Canva】 Pro - دعوة معلم", "price": 120},
+    "insta_2fa": {"title": "حساب 【entity-Instagram¦canonical_name=Instagram】 - 2FA", "price": 38.50, "stock": 426, "desc": "يفضل تسجيل الدخول بملفات تعريف الارتباط. تم التحقق بشكل مباشر."},
+    "tiktok_10k": {"title": "حساب TikTok - 10K متابع", "price": 500, "stock": 120, "desc": "حساب تيك توك حقيقي، تسليم فوري مع الجيميل والباسورد."},
+    "【entity-canva¦canonical_name=Canva】": {"title": "【entity-Canva Pro¦canonical_name=Canva】 - 12 شهر - دعوة معلم", "price": 120, "stock": 999, "desc": "اشتراك 【entity-Canva Pro¦canonical_name=Canva】 لمدة 12 شهر، ضمان 90 يوم."}
 }
 
 def get_user(uid):
@@ -31,17 +30,27 @@ def send(chat_id, text, markup=None):
     except Exception:
         pass
 
-def main_menu():
-    return {"inline_keyboard": [
-        [{"text": "🛒 تسوق - شراء حسابات", "callback_data": "shop"}],
-        [{"text": "💰 رصيدي", "callback_data": "balance"}, {"text": "👤 حسابي", "callback_data": "account"}],
-        [{"text": "➕ شحن رصيد", "callback_data": "topup"}, {"text": "💸 سحب أرباح", "callback_data": "withdraw"}],
-        [{"text": "📤 بيع حساب", "callback_data": "sell"}, {"text": "🧾 طلباتي", "callback_data": "orders"}],
-        [{"text": "🆘 الدعم", "callback_data": "support"}]
-    ]}
+def main_keyboard():
+    return {"keyboard": [
+        [{"text": "القائمة"}, {"text": "الرصيد"}, {"text": "طلباتي"}],
+        [{"text": "حسابي"}, {"text": "شحن رصيد"}],
+        [{"text": "سحب ارباح"}, {"text": "بيع حساب"}],
+        [{"text": "تسوق"}, {"text": "الدعم"}]
+    ], "resize_keyboard": True}
 
-def back_menu():
-    return {"inline_keyboard": [[{"text": "🔙 رجوع للقايمة", "callback_data": "back"}]]}
+def product_card(p):
+    lines = []
+    lines.append(p["title"])
+    lines.append("____________________")
+    lines.append(f"السعر: {p['price']} ج.م")
+    lines.append("الحالة: متاح الان")
+    lines.append(f"المتاح: {p['stock']}")
+    lines.append("____________________")
+    lines.append("الوصف")
+    lines.append(p["desc"])
+    lines.append("مهم قبل الشراء: اقرا وصف المنتج جيدا وتاكد ان المدة والضمان وطريقة التسليم مناسبة لك.")
+    lines.append("عند تاكيد الشراء تتم خصم الرصيد من حسابك.")
+    return "\n".join(lines)
 
 @app.route("/")
 def home():
@@ -57,51 +66,62 @@ def webhook():
         user = get_user(str(chat_id))
         if text == "/start":
             user["state"] = None
-            send(chat_id, f"🦉 <b>Hoot Pay</b>\n━━━━━━━━━━━━\n👋 أهلا بيك يا بطل\nبيع واشتري حسابات واشتراكات بأمان\n\n💰 رصيد الشحن: {user['topup']} جنيه\n💸 رصيد الأرباح: {user['earnings']} جنيه\n🆔 الايدي: {chat_id}\n━━━━━━━━━━━━", main_menu())
+            send(chat_id, f"اهلا بيك في Hoot Pay\nبيع واشتري حسابات بامان.\n\nرصيد الشحن: {user['topup']} جنيه\nرصيد الارباح: {user['earnings']} جنيه", main_keyboard())
+        elif text == "القائمة":
+            send(chat_id, f"Hoot Pay\n\nشحن: {user['topup']} جنيه | ارباح: {user['earnings']} جنيه", main_keyboard())
+        elif text == "الرصيد":
+            send(chat_id, f"الرصيد\n\nشحن: {user['topup']} جنيه\nارباح: {user['earnings']} جنيه\n\nالشراء بيخصم من الشحن الاول وبعدين من الارباح.", main_keyboard())
+        elif text == "طلباتي":
+            if not user["orders"]:
+                send(chat_id, "طلباتي\n\nلسه مفيش طلبات.", main_keyboard())
+            else:
+                send(chat_id, "طلباتي\n\n" + "\n".join(user["orders"]), main_keyboard())
+        elif text == "حسابي":
+            send(chat_id, f"حسابي\n\nالايدي: {chat_id}\nشحن: {user['topup']} جنيه\nارباح: {user['earnings']} جنيه", main_keyboard())
+        elif text == "شحن رصيد":
+            user["state"] = "wait_topup_amount"
+            send(chat_id, f"شحن رصيد\n\nفودافون كاش: {VODAFONE_NUMBER}\nاتصالات كاش: {ETISALAT_NUMBER}\n\nابعت المبلغ اللي عايز تشحنه (مثال: 120)", main_keyboard())
+        elif text == "سحب ارباح":
+            user["state"] = "wait_withdraw"
+            send(chat_id, f"سحب ارباح\n\nرصيد ارباحك: {user['earnings']} جنيه\n\nابعت: رقم الكاش + المبلغ", main_keyboard())
+        elif text == "بيع حساب":
+            user["state"] = "wait_sell"
+            send(chat_id, "بيع حساب\n\nابعت بيانات الحساب: نوع الحساب - اليوزر - السعر - وصف", main_keyboard())
+        elif text == "تسوق":
+            send(chat_id, "تسوق - اختار المنتج:", {"inline_keyboard": [
+                [{"text": "【entity-Instagram¦canonical_name=Instagram】 - 38.50 ج.م", "callback_data": "view_insta_2fa"}],
+                [{"text": "TikTok - 500 ج.م", "callback_data": "view_tiktok_10k"}],
+                [{"text": "【entity-Canva Pro¦canonical_name=Canva】 - 120 ج.م", "callback_data": "view_canva"}]
+            ]})
+        elif text == "الدعم":
+            send(chat_id, f"الدعم\n\nكلم الدعم هنا: @{SUPPORT_USERNAME}", main_keyboard())
         elif user.get("state") == "wait_topup_amount":
             user["state"] = None
-            send(chat_id, f"تمام، حول {text} جنيه على فودافون كاش أو اتصالات كاش، وبعدين ابعت سكرين التحويل هنا.\n\nفودافون: {VODAFONE_NUMBER}\nاتصالات: {ETISALAT_NUMBER}\n\nالدعم: @{SUPPORT_USERNAME}", back_menu())
+            send(chat_id, f"تمام، حول {text} جنيه وابعت سكرين التحويل هنا.", main_keyboard())
         elif user.get("state") == "wait_sell":
             user["state"] = None
-            send(chat_id, "✅ تم استلام حسابك للمراجعة.\nالادمن هيراجع الجيميل والباسورد وهيتواصل معاك.\n\nالدعم: @hamedanany", back_menu())
+            send(chat_id, "تم استلام حسابك للمراجعة.", main_keyboard())
         elif user.get("state") == "wait_withdraw":
             user["state"] = None
-            send(chat_id, "✅ تم استلام طلب السحب، هنحولك بعد المراجعة.\n\nالدعم: @hamedanany", back_menu())
-        else:
-            send(chat_id, "اختار من القايمة:", main_menu())
+            send(chat_id, "تم استلام طلب السحب.", main_keyboard())
     if "callback_query" in data:
         cb = data["callback_query"]
         chat_id = cb["message"]["chat"]["id"]
         cq = cb["data"]
         user = get_user(str(chat_id))
-        if cq == "back":
-            send(chat_id, f"🦉 <b>Hoot Pay</b>\n\n💰 رصيد الشحن: {user['topup']} جنيه\n💸 رصيد الأرباح: {user['earnings']} جنيه", main_menu())
-        elif cq == "balance":
-            send(chat_id, f"💰 <b>رصيدي</b>\n\nرصيد الشحن (للشراء بس): {user['topup']} جنيه\nرصيد الأرباح (تقدر تسحبه أو تشتري بيه): {user['earnings']} جنيه\n\n⚠️ الشراء بيخصم من رصيد الشحن الأول، وبعدين من الأرباح.", main_menu())
-        elif cq == "account":
-            send(chat_id, f"👤 <b>حسابي</b>\n\n🆔 الايدي: {chat_id}\n💰 شحن: {user['topup']} جنيه\n💸 أرباح: {user['earnings']} جنيه\n🧾 طلبات: {len(user['orders'])}", main_menu())
-        elif cq == "orders":
-            if not user['orders']:
-                send(chat_id, "🧾 <b>طلباتي</b>\n\nلسه مفيش طلبات.", main_menu())
-            else:
-                txt = "🧾 <b>طلباتي</b>\n\n" + "\n".join(user['orders'])
-                send(chat_id, txt, main_menu())
-        elif cq == "shop":
-            send(chat_id, "🛒 <b>تسوق - اختار قسم</b>\n\nاختار المنتج اللي عايزه ودوس شراء، والخصم هيكون من رصيد الشحن الأول.", {"inline_keyboard": [
-                [{"text": "🎵 حسابات تيك توك", "callback_data": "cat_tiktok"}],
-                [{"text": "🎨 اشتراكات 【entity-Canva Pro¦canonical_name=Canva】", "callback_data": "cat_canva"}],
-                [{"text": "🔙 رجوع", "callback_data": "back"}]
-            ]})
-        elif cq == "cat_tiktok":
-            send(chat_id, "🎵 <b>حسابات تيك توك</b>", {"inline_keyboard": [
-                [{"text": "🎵 تيك توك 10K - 500 جنيه", "callback_data": "buy_tiktok_10k"}],
-                [{"text": "🎵 تيك توك 50K - 1200 جنيه", "callback_data": "buy_tiktok_50k"}],
-                [{"text": "🔙 رجوع", "callback_data": "shop"}]
-            ]})
-        elif cq == "cat_canva":
-            send(chat_id, "🎨 <b>【entity-Canva Pro¦canonical_name=Canva】</b>\n\nضمان 90 يوم - دعوة معلم", {"inline_keyboard": [
-                [{"text": "🎨 【entity-Canva Pro¦canonical_name=Canva】 12 شهر - 120 جنيه", "callback_data": "buy_canva"}],
-                [{"text": "🔙 رجوع", "callback_data": "shop"}]
+        if cq.startswith("view_"):
+            pid = cq.replace("view_", "")
+            p = PRODUCTS.get(pid)
+            if p:
+                send(chat_id, product_card(p), {"inline_keyboard": [
+                    [{"text": "شراء الان", "callback_data": f"buy_{pid}"}],
+                    [{"text": "رجوع", "callback_data": "back_shop"}]
+                ]})
+        elif cq == "back_shop":
+            send(chat_id, "تسوق - اختار المنتج:", {"inline_keyboard": [
+                [{"text": "Instagram - 38.50 ج.م", "callback_data": "view_insta_2fa"}],
+                [{"text": "TikTok - 500 ج.م", "callback_data": "view_tiktok_10k"}],
+                [{"text": "Canva Pro - 120 ج.م", "callback_data": "view_canva"}]
             ]})
         elif cq.startswith("buy_"):
             pid = cq.replace("buy_", "")
@@ -111,25 +131,13 @@ def webhook():
             price = p["price"]
             total = user["topup"] + user["earnings"]
             if total < price:
-                send(chat_id, f"❌ رصيدك مش كفاية.\n\nالمطلوب: {price} جنيه\nرصيدك: {total} جنيه\n\nاشحن الأول ودوس شراء تاني.", main_menu())
+                send(chat_id, f"رصيدك مش كفاية. المطلوب: {price} جنيه - رصيدك: {total} جنيه", main_keyboard())
             else:
-                # خصم من الشحن الأول وبعدين الأرباح
                 need = price
                 from_topup = min(user["topup"], need)
                 user["topup"] -= from_topup
                 need -= from_topup
                 user["earnings"] -= need
-                user["orders"].append(f"{p['name']} - {price} جنيه")
-                send(chat_id, f"✅ <b>تم الشراء بنجاح!</b>\n\n{p['name']}\nالسعر: {price} جنيه\nاتخصم من الشحن: {from_topup} جنيه\nاتخصم من الأرباح: {need} جنيه\n\nباقي رصيدك - شحن: {user['topup']} | أرباح: {user['earnings']}\n\nالتسليم عن طريق الدعم: @{SUPPORT_USERNAME}", main_menu())
-        elif cq == "topup":
-            user["state"] = "wait_topup_amount"
-            send(chat_id, f"➕ <b>شحن رصيد</b>\n\nفودافون كاش: {VODAFONE_NUMBER}\nاتصالات كاش: {ETISALAT_NUMBER}\n\nابعت المبلغ اللي عايز تشحنه (مثال: 120)", back_menu())
-        elif cq == "withdraw":
-            user["state"] = "wait_withdraw"
-            send(chat_id, f"💸 <b>سحب أرباح</b>\n\nرصيد أرباحك: {user['earnings']} جنيه\n\nابعت كده:\nرقم الكاش + المبلغ\nمثال: 010xxxxxxxxx - 500\n\nالدعم: @{SUPPORT_USERNAME}", back_menu())
-        elif cq == "sell":
-            user["state"] = "wait_sell"
-            send(chat_id, "📤 <b>بيع حساب</b>\n\nابعت بيانات الحساب كده:\nنوع الحساب - اليوزر - السعر - وصف\n\nمثال: تيك توك - @name - 500 جنيه - 10k متابع\n\nالادمن هيراجع الجيميل والباسورد للتأمين.", back_menu())
-        elif cq == "support":
-            send(chat_id, f"🆘 <b>الدعم</b>\n\nكلم الدعم هنا: @{SUPPORT_USERNAME}\nبيرد بسرعة.", main_menu())
+                user["orders"].append(f"{p['title']} - {price} جنيه")
+                send(chat_id, f"تم الشراء بنجاح!\n\n{p['title']}\nالسعر: {price} جنيه\n\nباقي رصيدك - شحن: {user['topup']} | ارباح: {user['earnings']}\n\nالتسليم عن طريق الدعم: @{SUPPORT_USERNAME}", main_keyboard())
     return jsonify({"ok": True})
