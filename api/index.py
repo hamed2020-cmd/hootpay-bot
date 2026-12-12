@@ -45,7 +45,7 @@ DEFAULT_PRODUCTS = [
     {"id":"7","name":" 【entity-Instagram¦canonical_name=Instagram】 2FA","cat":" 【entity-Instagram¦canonical_name=Instagram】","price":38.5,"stock":20,"desc":"تفعيل تحقق بخطوتين","emoji":"📸","seller":None},
     {"id":"8","name":"Gmail قديم","cat":"Gmail","price":50,"stock":15,"desc":"جيميل قديم وموثوق","emoji":"📧","seller":None},
 ]
-CAT_EMOJI = {" 【entity-Canva¦canonical_name=Canva】":"🎨"," 【entity-Netflix¦canonical_name=Netflix】":"🎬","Shahid VIP":"🎞","YouTube":"▶"," 【entity-Spotify¦canonical_name=Spotify】":"🎵","TikTok":"🎶"," 【entity-Instagram¦canonical_name=Instagram】":"📸","Gmail":"📧"," Microsoft":"📦"," 【entity-Notion¦canonical_name=Notion】":"📝"," 【entity-Zoom¦canonical_name=Zoom】":"💼"," 【entity-Udemy¦canonical_name=Udemy】":"🎓","ChatGPT":"🤖","Facebook":"👥"}
+CAT_EMOJI = {" 【entity-Canva¦canonical_name=Canva】":"🎨"," 【entity-Netflix¦canonical_name=Netflix】":"🎬","Shahid VIP":"🎞","YouTube":"▶"," 【entity-Spotify¦canonical_name=Spotify】":"🎵","TikTok":"🎶"," 【entity-Instagram¦canonical_name=Instagram】":"📸","Gmail":"📧"," 【entity-Microsoft¦canonical_name=Microsoft】":"📦"," 【entity-Notion¦canonical_name=Notion】":"📝"," 【entity-Zoom¦canonical_name=Zoom】":"💼"," 【entity-Udemy¦canonical_name=Udemy】":"🎓","ChatGPT":"🤖","【entity-Facebook¦canonical_name=Facebook】":"👥"}
 
 def get_products():
     p = db_get("hootpay:products", None)
@@ -111,21 +111,4 @@ def product_card(p, show_admin=False):
 @app.route("/webhook", methods=["GET","POST"])
 @app.route("/api/index", methods=["GET","POST"])
 def webhook():
-    if request.method=="GET": return jsonify({"ok":True})
-    upd=request.get_json(force=True, silent=True) or {}
-    try: handle(upd)
-    except Exception as e: print(e)
-    return jsonify({"ok":True})
-
-def handle(upd):
-    if "callback_query" in upd:
-        q=upd["callback_query"]; uid=str(q["from"]["id"]); data=q.get("data",""); chat_id=q["message"]["chat"]["id"]; msg_id=q["message"]["message_id"]
-        tg("answerCallbackQuery", {"callback_query_id":q["id"]})
-        handle_cb(uid, chat_id, msg_id, data); return
-    if "message" in upd:
-        m=upd["message"]; uid=str(m["from"]["id"]); chat_id=m["chat"]["id"]; text=m.get("text","")
-        if text.startswith("/start"):
-            send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>", bottom=True); clear_state(uid)
-        elif text.startswith("/admin"):
-            if uid==str(ADMIN_ID): admin_panel(chat_id)
-            else: send(chat_id, "❌ انت مش أدمن
+    if request.method=="GET": return jsonify({"ok":True
