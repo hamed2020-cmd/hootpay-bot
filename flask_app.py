@@ -11,27 +11,21 @@ app = Flask(__name__)
 users = {}
 
 PRODUCTS = {
-    " 【entity-canva¦canonical_name=Canva】": {"title": "🎨 【entity-Canva¦canonical_name=Canva】 Pro - 12 شهر - دعوة معلم", "price": 120, "stock": 999, "desc": "اشتراك 【entity-Canva¦canonical_name=Canva】 Pro لمدة 12 شهر، دعوة معلم، ضمان 90 يوم.", "cat": "【entity-canva¦canonical_name=Canva】"},
-    "insta_2fa": {"title": "💎 حساب 【entity-Instagram¦canonical_name=Instagram】 - تشغيل المصادقة الثنائية (2FA)", "price": 38.50, "stock": 426, "desc": "يفضل تسجيل الدخول إلى ملفات تعريف الارتباط.\nتم التحقق بشكل مباشر.", "cat": "【entity-instagram¦canonical_name=Instagram】"},
-    "tiktok_10k": {"title": "🎵 حساب TikTok - 10K متابع - جاهز", "price": 500, "stock": 120, "desc": "حساب تيك توك حقيقي، تسليم فوري مع الجيميل والباسورد.", "cat": "tiktok"},
-    "gmail_1": {"title": "📧 حساب Gmail - جاهز", "price": 25, "stock": 300, "desc": "حساب جيميل جاهز، مع الباسورد وملف تعريف الارتباط.", "cat": "gmail"},
-    "facebook_1": {"title": "👥 حساب Facebook - جاهز", "price": 45, "stock": 200, "desc": "حساب فيسبوك جاهز للتسليم الفوري.", "cat": "facebook"},
-    "youtube_1": {"title": "▶️ YouTube Premium - شهر", "price": 60, "stock": 150, "desc": "يوتيوب بريميوم لمدة شهر، بدون اعلانات.", "cat": "youtube"},
-    "spotify_1": {"title": "🎵 【entity-Spotify¦canonical_name=Spotify】 Premium - شهر", "price": 55, "stock": 180, "desc": "سبوتيفاي بريميوم لمدة شهر.", "cat": "【entity-spotify¦canonical_name=Spotify】"},
-    "prime_1": {"title": "📺 【entity-Prime Video¦canonical_name=Prime Video】 - شهر", "price": 70, "stock": 90, "desc": "برايم فيديو لمدة شهر.", "cat": "prime"},
-    "shahid_1": {"title": "🎬 Shahid VIP - شهر", "price": 80, "stock": 110, "desc": "شاهد VIP لمدة شهر.", "cat": "shahid"},
+    "【entity-canva¦canonical_name=canva】": {"title": "【entity-Canva¦canonical_name=canva】 Pro - 12 شهر", "price": 120, "stock": 999, "desc": "اشتراك 【entity-Canva Pro¦canonical_name=canva】 لمدة 12 شهر، دعوة معلم، ضمان 90 يوم.", "cat": "【entity-canva¦canonical_name=canva】"},
+    "insta": {"title": "حساب Instagram - 2FA", "price": 38.50, "stock": 426, "desc": "يفضل تسجيل الدخول بملفات تعريف الارتباط. تم التحقق بشكل مباشر.", "cat": "【entity-instagram¦canonical_name=instagram】"},
+    "tiktok": {"title": "حساب TikTok - 10K متابع", "price": 500, "stock": 120, "desc": "حساب تيك توك حقيقي، تسليم فوري مع الجيميل والباسورد.", "cat": "tiktok"},
+    "gmail": {"title": "حساب Gmail - جاهز", "price": 25, "stock": 300, "desc": "حساب جيميل جاهز، مع الباسورد وملف تعريف الارتباط.", "cat": "gmail"},
+    "facebook": {"title": "حساب Facebook - جاهز", "price": 45, "stock": 200, "desc": "حساب فيسبوك جاهز للتسليم الفوري.", "cat": "facebook"},
+    "youtube": {"title": "YouTube Premium - شهر", "price": 60, "stock": 150, "desc": "يوتيوب بريميوم لمدة شهر، بدون اعلانات.", "cat": "youtube"},
 }
 
 CATEGORIES = {
-    " 【entity-canva¦canonical_name=Canva】": {"emoji": "🎨", "name": "【entity-Canva¦canonical_name=Canva】"},
-    "【entity-instagram¦canonical_name=Instagram】": {"emoji": "📸", "name": "【entity-Instagram¦canonical_name=Instagram】"},
+    "【entity-canva¦canonical_name=canva】": {"emoji": "🎨", "name": "【entity-Canva¦canonical_name=canva】"},
+    "instagram": {"emoji": "📸", "name": "Instagram"},
     "tiktok": {"emoji": "🎵", "name": "TikTok"},
     "gmail": {"emoji": "📧", "name": "Gmail"},
     "facebook": {"emoji": "👥", "name": "Facebook"},
     "youtube": {"emoji": "▶️", "name": "YouTube"},
-    "【entity-spotify¦canonical_name=Spotify】": {"emoji": "🎵", "name": "【entity-Spotify¦canonical_name=Spotify】"},
-    "prime": {"emoji": "📺", "name": "【entity-Prime Video¦canonical_name=Prime Video】"},
-    "shahid": {"emoji": "🎬", "name": "Shahid VIP"},
 }
 
 def get_user(uid):
@@ -62,7 +56,10 @@ def categories_keyboard():
     for i in range(0, len(cats), 3):
         row = []
         for cat in cats[i:i+3]:
-            count = len([p for p in PRODUCTS.values() if p["cat"] == cat])
+            count = 0
+            for p in PRODUCTS.values():
+                if p["cat"] == cat:
+                    count += 1
             info = CATEGORIES[cat]
             row.append({"text": f"{info['emoji']} {info['name']} ({count})", "callback_data": f"cat_{cat}"})
         rows.append(row)
@@ -116,7 +113,7 @@ def webhook():
             send(chat_id, f"🦉 <b>Hoot Pay</b>\n\n💰 شحن: <b>{user['topup']} جنيه</b> | 💸 أرباح: <b>{user['earnings']} جنيه</b>", main_keyboard())
             send(chat_id, "🛒 <b>اختار التصنيف:</b>", categories_keyboard())
         elif text in ["💰 الرصيد", "الرصيد"]:
-            send(chat_id, f"💰 <b>الرصيد</b>\n\n💰 رصيد الشحن: <b>{user['topup']} جنيه</b>\n💸 رصيد الأرباح: <b>{user['earnings']} جنيه</b>\n\n⚠️ الشراء بيخصم من الشحن الأول وبعدين من الأرباح.", main_keyboard())
+            send(chat_id, f"💰 <b>الرصيد</b>\n\n💰 شحن: <b>{user['topup']} جنيه</b>\n💸 أرباح: <b>{user['earnings']} جنيه</b>", main_keyboard())
         elif text in ["📋 طلباتي", "طلباتي"]:
             if not user["orders"]:
                 send(chat_id, "📋 <b>طلباتي</b>\n\nلسه مفيش طلبات.", main_keyboard())
@@ -129,7 +126,7 @@ def webhook():
             send(chat_id, f"➕ <b>شحن رصيد</b>\n\n📱 فودافون كاش: <b>{VODAFONE_NUMBER}</b>\n📱 اتصالات كاش: <b>{ETISALAT_NUMBER}</b>\n\nابعت المبلغ اللي عايز تشحنه (مثال: 120)", main_keyboard())
         elif text in ["💸 سحب أرباح", "سحب ارباح"]:
             user["state"] = "wait_withdraw"
-            send(chat_id, f"💸 <b>سحب أرباح</b>\n\n💸 رصيد أرباحك: <b>{user['earnings']} جنيه</b>\n\nابعت: رقم الكاش + المبلغ", main_keyboard())
+            send(chat_id, f"💸 <b>سحب أرباح</b>\n\n💸 رصيدك: <b>{user['earnings']} جنيه</b>\n\nابعت: رقم الكاش + المبلغ", main_keyboard())
         elif text in ["📤 بيع حساب", "بيع حساب"]:
             user["state"] = "wait_sell"
             send(chat_id, "📤 <b>بيع حساب</b>\n\nابعت بيانات الحساب: نوع الحساب - اليوزر - السعر - وصف", main_keyboard())
@@ -140,4 +137,47 @@ def webhook():
         elif user.get("state") == "wait_topup_amount":
             user["state"] = None
             send(chat_id, f"✅ تمام، حول {text} جنيه وابعت سكرين التحويل هنا.", main_keyboard())
-        elif user.get("state")
+        elif user.get("state") == "wait_sell":
+            user["state"] = None
+            send(chat_id, "✅ تم استلام حسابك للمراجعة.", main_keyboard())
+        elif user.get("state") == "wait_withdraw":
+            user["state"] = None
+            send(chat_id, "✅ تم استلام طلب السحب.", main_keyboard())
+    if "callback_query" in data:
+        cb = data["callback_query"]
+        chat_id = cb["message"]["chat"]["id"]
+        cq = cb["data"]
+        user = get_user(str(chat_id))
+        if cq.startswith("cat_"):
+            cat = cq.replace("cat_", "")
+            info = CATEGORIES.get(cat)
+            if info:
+                send(chat_id, f"{info['emoji']} <b>{info['name']}</b>\n\nاختار المنتج:", products_keyboard(cat))
+        elif cq == "back_categories":
+            send(chat_id, "🛒 <b>اختار التصنيف:</b>", categories_keyboard())
+        elif cq.startswith("view_"):
+            pid = cq.replace("view_", "")
+            p = PRODUCTS.get(pid)
+            if p:
+                send(chat_id, product_card(p), {"inline_keyboard": [
+                    [{"text": "🛒 شراء الآن", "callback_data": f"buy_{pid}"}],
+                    [{"text": "⬅️ رجوع", "callback_data": f"cat_{p['cat']}"}]
+                ]})
+        elif cq.startswith("buy_"):
+            pid = cq.replace("buy_", "")
+            p = PRODUCTS.get(pid)
+            if not p:
+                return jsonify({"ok": True})
+            price = p["price"]
+            total = user["topup"] + user["earnings"]
+            if total < price:
+                send(chat_id, f"❌ رصيدك مش كفاية. المطلوب: {price} جنيه - رصيدك: {total} جنيه", main_keyboard())
+            else:
+                need = price
+                from_topup = min(user["topup"], need)
+                user["topup"] -= from_topup
+                need -= from_topup
+                user["earnings"] -= need
+                user["orders"].append(f"{p['title']} - {price} جنيه")
+                send(chat_id, f"✅ <b>تم الشراء بنجاح!</b>\n\n{p['title']}\nالسعر: {price} جنيه\n\nباقي رصيدك - 💰 شحن: {user['topup']} | 💸 أرباح: {user['earnings']}\n\nالتسليم عن طريق الدعم: @{SUPPORT_USERNAME}", main_keyboard())
+    return jsonify({"ok": True})
