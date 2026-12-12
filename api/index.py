@@ -17,6 +17,12 @@ try:
 except:
     redis = None
 
+def clean_text(s):
+    if not isinstance(s, str): return s
+    s = re.sub(r"【entity-[^¦]*¦canonical_name=([^】]+)】", r"\1", s)
+    s = s.replace("【", "").replace("】", "").replace("¦", "").replace("entity-", "")
+    return s.strip()
+
 def db_get(k, d=None):
     if redis:
         try:
@@ -42,20 +48,25 @@ DEFAULT_PRODUCTS = [
     {"id":"4","name":"YouTube Premium - شهر","cat":"YouTube","price":80,"stock":10,"desc":"بدون اعلانات","emoji":"▶","seller":None},
     {"id":"5","name":"Spotify - شهر","cat":"Spotify","price":70,"stock":9,"desc":"حساب خاص","emoji":"🎵","seller":None},
     {"id":"6","name":"TikTok 10K متابع","cat":"TikTok","price":500,"stock":3,"desc":"حساب جاهز","emoji":"🎶","seller":None},
-    {"id":"7","name":"【entity-Instagram¦canonical_name=Instagram】 2FA","cat":"【entity-Instagram¦canonical_name=Instagram】","price":38.5,"stock":20,"desc":"تفعيل تحقق بخطوتين","emoji":"📸","seller":None},
+    {"id":"7","name":" Instagram 2FA","cat":" Instagram","price":38.5,"stock":20,"desc":"تفعيل تحقق بخطوتين","emoji":"📸","seller":None},
     {"id":"8","name":"Gmail قديم","cat":"Gmail","price":50,"stock":15,"desc":"جيميل قديم وموثوق","emoji":"📧","seller":None},
 ]
-CAT_EMOJI = {"Canva":"🎨","Netflix":"🎬","Shahid VIP":"🎞","YouTube":"▶","Spotify":"🎵","TikTok":"🎶","【entity-Instagram¦canonical_name=Instagram】":"📸","Gmail":"📧","Microsoft":"📦","Notion":"📝","Zoom":"💼","Udemy":"🎓","ChatGPT":"🤖","Facebook":"👥"}
+CAT_EMOJI = {"Canva":"🎨","Netflix":"🎬","Shahid VIP":"🎞","YouTube":"▶","Spotify":"🎵","TikTok":"🎶","Instagram":"📸","Gmail":"📧","Microsoft":"📦","Notion":"📝","Zoom":"💼","Udemy":"🎓","ChatGPT":"🤖","Facebook":"👥"}
 
 def get_products():
     p = db_get("hootpay:products", None)
     if p is None:
         db_set("hootpay:products", DEFAULT_PRODUCTS)
         return DEFAULT_PRODUCTS
+    cleaned = []
     for x in p:
-        if isinstance(x.get("cat"), str): x["cat"] = x["cat"].strip()
-        if isinstance(x.get("name"), str): x["name"] = x["name"].strip()
-    return p
+        try:
+            if isinstance(x.get("cat"), str): x["cat"] = clean_text(x["cat"])
+            if isinstance(x.get("name"), str): x["name"] = clean_text(x["name"])
+            if x.get("cat") and x.get("name"): cleaned.append(x)
+        except: pass
+    if cleaned != p: db_set("hootpay:products", cleaned)
+    return cleaned if cleaned else DEFAULT_PRODUCTS
 def save_products(p): db_set("hootpay:products", p)
 def get_user(uid):
     u = db_get(f"hootpay:user:{uid}", None)
@@ -126,6 +137,9 @@ def handle(upd):
         m=upd["message"]; uid=str(m["from"]["id"]); chat_id=m["chat"]["id"]; text=m.get("text","")
         if text.startswith("/start"):
             send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>", bottom=True); clear_state(uid)
+        elif text.startswith("/reset"):
+            if uid==str(ADMIN_ID): save_products(DEFAULT_PRODUCTS); send(chat_id, "✅ اتمسحت المنتجات البايظة ورجعت للافتراضي، جرب القائمة دلوقتي.")
+            else: send(chat_id, "❌ انت مش أدمن.")
         elif text.startswith("/admin"):
             if uid==str(ADMIN_ID): admin_panel(chat_id)
             else: send(chat_id, "❌ انت مش أدمن.")
@@ -298,7 +312,7 @@ def handle_text(uid, chat_id, text):
         except: send(chat_id, "اكتب رقم"); return
         st["amount"]=amt; st["step"]="topup_proof"; save_state(uid, st); num=VOD_NUMBER if st['method']=="فودافون كاش" else ETS_NUMBER; send(chat_id, f"حول {amt} ج على الرقم ده:\n{num}\n\nبعد ما تحول، هتجيلك رسالة فيها رقم العملية، انسخه وابعته هنا:")
     elif step=="topup_proof":
-        lst=get_list("hootpay:pending_topup"); lst.append({"uid":uid,"amount":st["amount"],"method":st["method"],"proof":text}); save_list("hootpay:pending_topup", lst); clear_state(uid); send(chat_id, "⏳ اتبعت للأدمن."); send(ADMIN_ID, f"💰 شحن جديد\nمن: {uid}\nالمبلغ: {st['amount']} ج\nالطريقة: {st['method']}\nإثبات: {text}")
+        lst=get_list("hootpay:pending_topup"); lst.append({"uid":uid,"amount":st["amount"],"method":st["method"],"proof":text}); save_list("hootpay:pending_topup", lst); clear_state(uid); send(chat_id, f"⏳ اتبعت للأدمن وفي انتظار التأكيد.\n\nلو مستعجل تواصل مع الدعم: {SUPPORT}"); send(ADMIN_ID, f"💰 شحن جديد\nمن: {uid}\nالمبلغ: {st['amount']} ج\nالطريقة: {st['method']}\nإثبات: {text}")
     elif step=="sell_platform":
         st["platform"]=text.strip(); st["step"]="sell_username"; save_state(uid, st); send(chat_id, "✅ تمام.\n\n<b>2/6 - اليوزر أو الإيميل؟</b>")
     elif step=="sell_username":
