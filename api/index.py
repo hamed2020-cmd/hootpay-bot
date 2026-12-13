@@ -84,6 +84,27 @@ def get_products():
         except: pass
     return cleaned if cleaned else list(DEFAULT_PRODUCTS)
 def save_products(p): db_set("hootpay:products", p)
+
+def get_categories():
+    cats = db_get("hootpay:categories", None)
+    if not isinstance(cats, list) or not cats:
+        prods = get_products()
+        seen = {}
+        for p in prods:
+            if p["cat"] not in seen:
+                seen[p["cat"]] = {"name": p["cat"], "emoji": CAT_EMOJI.get(p["cat"], "📦"), "visible": True}
+        cats = list(seen.values())
+        db_set("hootpay:categories", cats)
+        return cats
+    for c in cats:
+        if not isinstance(c, dict): continue
+        if "visible" not in c: c["visible"] = True
+        if "emoji" not in c or not c["emoji"]: c["emoji"] = CAT_EMOJI.get(c.get("name",""), "📦")
+    return cats
+def save_categories(cats): db_set("hootpay:categories", cats)
+def get_visible_categories():
+    return [c for c in get_categories() if c.get("visible", True)]
+
 def get_user(uid):
     u = db_get(f"hootpay:user:{uid}", None)
     if not isinstance(u, dict):
@@ -123,13 +144,12 @@ def seller_label(p):
     if not p.get("seller"): return "👑 أدمن"
     return f"👤 مستخدم: {p.get('seller')}"
 def cats_kb():
-    prods=get_products(); cats=[]
-    for p in prods:
-        if p["cat"] not in cats: cats.append(p["cat"])
+    cats = get_visible_categories()
+    prods = get_products()
     kb=[]; row=[]
     for c in cats:
-        cnt=len([x for x in prods if x["cat"]==c])
-        row.append({"text":f"{CAT_EMOJI.get(c,'📦')} {c} ({cnt})","callback_data":f"cat:{c}"})
+        cnt = len([x for x in prods if x["cat"]==c["name"]])
+        row.append({"text":f"{c.get('emoji','📦')} {c['name']} ({cnt})","callback_data":f"cat:{c['name']}"})
         if len(row)==3: kb.append(row); row=[]
     if row: kb.append(row)
     return kb
@@ -172,8 +192,9 @@ def handle(upd):
 
 def admin_panel(chat_id):
     ps=get_list("hootpay:pending_sell"); pt=get_list("hootpay:pending_topup"); pw=get_list("hootpay:pending_withdraw"); po=get_list("hootpay:pending_orders")
-    send(chat_id, f"🛠 <b>لوحة الأدمن</b>\n\n📦 طلبات شراء معلقة: {len(po)}\n⏳ بيع معلق: {len(ps)}\n⏳ شحن معلق: {len(pt)}\n⏳ سحب معلق: {len(pw)}\n📦 إجمالي المنتجات: {len(get_products())}", [
+    send(chat_id, f"🛠 <b>لوحة الأدمن</b>\n\n📦 طلبات شراء معلقة: {len(po)}\n⏳ بيع معلق: {len(ps)}\n⏳ شحن معلق: {len(pt)}\n⏳ سحب معلق: {len(pw)}\n📦 إجمالي المنتجات: {len(get_products())}\n📂 إجمالي الأقسام: {len(get_categories())}", [
         [{"text":f"📦 طلبات الشراء ({len(po)})","callback_data":"admin_orders"}],
+        [{"text":"📂 إدارة الأقسام","callback_data":"admin_cats"}],
         [{"text":"🛠 إدارة المنتجات","callback_data":"admin_manage"}],
         [{"text":f"بيع معلق ({len(ps)})","callback_data":"admin_sell"},{"text":f"شحن معلق ({len(pt)})","callback_data":"admin_topup"}],
         [{"text":f"سحب معلق ({len(pw)})","callback_data":"admin_withdraw"},{"text":"➕ إضافة خدمة","callback_data":"admin_add"}],
@@ -181,7 +202,43 @@ def admin_panel(chat_id):
     ])
 
 def handle_cb(uid, chat_id, msg_id, data):
-    if data=="admin_orders":
+    if data=="admin_cats":
+        cats=get_categories(); kb=[]
+        for i,c in enumerate(cats):
+            st="👁" if c.get("visible",True) else "🙈 مخفي"
+            kb.append([{"text":f"{c.get('emoji','📦')} {c['name']} {st}","callback_data":f"cat_m:{i}"}])
+        kb.append([{"text":"➕ إضافة قسم جديد","callback_data":"cat_add"}])
+        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
+        edit(chat_id, msg_id, "📂 <b>إدارة الأقسام</b>\n\nدوس على أي قسم عشان تعدله أو تخفيه أو تحذفه:", kb)
+    elif data.startswith("cat_m:"):
+        i=int(data[6:]); cats=get_categories()
+        if i>=len(cats): edit(chat_id, msg_id, "القسم مش موجود."); return
+        c=cats[i]; vis="ظاهر ✅" if c.get("visible",True) else "مخفي 🙈"
+        cnt=len([x for x in get_products() if x["cat"]==c["name"]])
+        edit(chat_id, msg_id, f"📂 <b>{c.get('emoji','📦')} {c['name']}</b>\n\n👁 الحالة: {vis}\n📦 عدد المنتجات: {cnt}", [
+            [{"text":"✏ تعديل الاسم","callback_data":f"cat_en:{i}"},{"text":"🎨 تعديل الايموجي","callback_data":f"cat_ee:{i}"}],
+            [{"text":"🙈 إخفاء" if c.get("visible",True) else "👁 إظهار","callback_data":f"cat_t:{i}"}],
+            [{"text":"🗑 حذف القسم","callback_data":f"cat_d:{i}"}],
+            [{"text":"⬅ الأقسام","callback_data":"admin_cats"}],
+        ])
+    elif data.startswith("cat_en:"):
+        i=int(data[7:]); save_state(uid, {"step":"cat_edit_name","idx":i}); edit(chat_id, msg_id, "✏ ابعت الاسم الجديد للقسم:")
+    elif data.startswith("cat_ee:"):
+        i=int(data[7:]); save_state(uid, {"step":"cat_edit_emoji","idx":i}); edit(chat_id, msg_id, "🎨 ابعت الايموجي الجديد:")
+    elif data.startswith("cat_t:"):
+        i=int(data[6:]); cats=get_categories()
+        if i>=len(cats): return
+        cats[i]["visible"]=not cats[i].get("visible",True); save_categories(cats)
+        edit(chat_id, msg_id, f"✅ تم {'إظهار' if cats[i]['visible'] else 'إخفاء'} القسم {cats[i]['name']}", [[{"text":"⬅ الأقسام","callback_data":"admin_cats"}]])
+    elif data.startswith("cat_d:"):
+        i=int(data[6:]); cats=get_categories()
+        if i>=len(cats): return
+        c=cats.pop(i); save_categories(cats)
+        prods=[x for x in get_products() if x["cat"]!=c["name"]]; save_products(prods)
+        edit(chat_id, msg_id, f"✅ اتحذف القسم {c['name']} والمنتجات اللي فيه.", [[{"text":"⬅ الأقسام","callback_data":"admin_cats"}]])
+    elif data=="cat_add":
+        save_state(uid, {"step":"cat_add_name"}); edit(chat_id, msg_id, "➕ ابعت اسم القسم الجديد:")
+    elif data=="admin_orders":
         lst=get_list("hootpay:pending_orders")
         if not lst: edit(chat_id, msg_id, "مفيش طلبات شراء معلقة."); return
         kb=[]
@@ -297,6 +354,9 @@ def handle_cb(uid, chat_id, msg_id, data):
         x=lst.pop(i); save_list("hootpay:pending_sell", lst)
         prods=get_products(); nid=str(len(prods)+1000); cat=x.get("platform","Tik"+"Tok").strip()
         prods.append({"id":nid,"name":f"{cat} - {x.get('desc','حساب')[:25]}","cat":cat,"price":float(x.get("price",100)),"stock":1,"desc":x.get("desc",""),"emoji":CAT_EMOJI.get(cat,"📦"),"seller":x["uid"]}); save_products(prods)
+        cats=get_categories()
+        if not any(c["name"]==cat for c in cats):
+            cats.append({"name":cat,"emoji":CAT_EMOJI.get(cat,"📦"),"visible":True}); save_categories(cats)
         send(x["uid"], "✅ تم قبول حسابك ونزوله في المتجر."); edit(chat_id, msg_id, "✅ تم القبول.")
     elif data.startswith("as_no:"):
         i=int(data[6:]); lst=get_list("hootpay:pending_sell"); x=lst.pop(i); save_list("hootpay:pending_sell", lst); send(x["uid"], "❌ تم رفض حسابك."); edit(chat_id, msg_id, "❌ تم الرفض.")
@@ -349,6 +409,22 @@ def handle_text(uid, chat_id, text):
     if text in ("🆘 الدعم","الدعم"): send(chat_id, f"🆘 الدعم: {SUPPORT}"); return
     st=get_state(uid); step=st.get("step")
     if not step: send(chat_id, "استخدم القائمة بالأسفل."); return
+    if step=="cat_edit_name":
+        idx=st.get("idx"); cats=get_categories()
+        if idx is None or idx>=len(cats): send(chat_id, "القسم مش موجود."); clear_state(uid); return
+        old=cats[idx]["name"]; new=text.strip(); cats[idx]["name"]=new; save_categories(cats)
+        prods=get_products()
+        for p in prods:
+            if p["cat"]==old: p["cat"]=new
+        save_products(prods); clear_state(uid); send(chat_id, f"✅ اتعدل اسم القسم من {old} لـ {new}"); return
+    if step=="cat_edit_emoji":
+        idx=st.get("idx"); cats=get_categories()
+        if idx is None or idx>=len(cats): send(chat_id, "القسم مش موجود."); clear_state(uid); return
+        cats[idx]["emoji"]=text.strip(); save_categories(cats); clear_state(uid); send(chat_id, f"✅ اتعدل الايموجي لـ {text.strip()}"); return
+    if step=="cat_add_name":
+        st["name"]=text.strip(); st["step"]="cat_add_emoji"; save_state(uid, st); send(chat_id, "ابعت ايموجي القسم:"); return
+    if step=="cat_add_emoji":
+        cats=get_categories(); cats.append({"name":st.get("name","قسم جديد"),"emoji":text.strip(),"visible":True}); save_categories(cats); clear_state(uid); send(chat_id, f"✅ اتضاف قسم جديد: {text.strip()} {st.get('name')}"); return
     if step in ("edit_price","edit_stock","edit_name","edit_desc"):
         pid=st.get("pid"); prods=get_products(); p=next((x for x in prods if x["id"]==pid), None)
         if not p: send(chat_id, "المنتج مش موجود."); clear_state(uid); return
@@ -389,27 +465,4 @@ def handle_text(uid, chat_id, text):
         except: send(chat_id, "اكتب رقم"); return
         st["price"]=price; st["step"]="sell_desc"; save_state(uid, st); send(chat_id, "✅ تمام.\n\n<b>6/6 - وصف الحساب؟</b>")
     elif step=="sell_desc":
-        st["desc"]=text.strip(); lst=get_list("hootpay:pending_sell"); lst.append({"uid":uid,"platform":st.get("platform",""),"username":st.get("username",""),"password":st.get("password",""),"recovery":st.get("recovery",""),"price":st.get("price",100),"desc":st.get("desc","")}); save_list("hootpay:pending_sell", lst); clear_state(uid); send(chat_id, "⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>"); send(ADMIN_ID, f"💸 <b>بيع جديد - في انتظار المراجعة</b>\n\n🖥 <b>المنصة:</b> {st.get('platform','')}\n👤 <b>اليوزر:</b> {st.get('username','')}\n🔑 <b>الباسورد:</b> {st.get('password','')}\n📧 <b>الريكفري:</b> {st.get('recovery','')}\n💰 <b>السعر:</b> {st.get('price','')} ج\n📝 <b>الوصف:</b> {st.get('desc','')}\n🆔 <b>من:</b> {uid}")
-    elif step=="withdraw_amount":
-        try: amt=float(text)
-        except: send(chat_id, "اكتب رقم"); return
-        u=get_user(uid)
-        if amt>u["earnings"]: send(chat_id, f"❌ أرباحك المتاحة {u['earnings']} ج بس."); return
-        u["earnings"]-=amt; save_user(u); st["amount"]=amt; st["step"]="withdraw_method"; save_state(uid, st); send(chat_id, "اكتب فودافون أو اتصالات:")
-    elif step=="withdraw_method": st["method"]=text; st["step"]="withdraw_number"; save_state(uid, st); send(chat_id, "ابعت رقم الكاش:")
-    elif step=="withdraw_number":
-        lst=get_list("hootpay:pending_withdraw"); lst.append({"uid":uid,"amount":st["amount"],"method":st["method"],"number":text}); save_list("hootpay:pending_withdraw", lst); clear_state(uid); send(chat_id, "⏳ اتبعت للأدمن."); send(ADMIN_ID, f"🏧 سحب\nمن: {uid}\nالمبلغ: {st['amount']} ج\nالطريقة: {st['method']}\nالرقم: {text}")
-    elif step=="add_name": st["name"]=text.strip(); st["step"]="add_cat"; save_state(uid, st); send(chat_id, "ابعت القسم:")
-    elif step=="add_cat":
-        st["cat"]=text.strip(); st["step"]="add_price"; save_state(uid, st); send(chat_id, "ابعت السعر:")
-    elif step=="add_price":
-        try: st["price"]=float(text)
-        except: send(chat_id, "اكتب رقم"); return
-        st["step"]="add_stock"; save_state(uid, st); send(chat_id, "ابعت المخزون:")
-    elif step=="add_stock":
-        try: st["stock"]=int(text)
-        except: send(chat_id, "اكتب رقم"); return
-        st["step"]="add_desc"; save_state(uid, st); send(chat_id, "ابعت الوصف:")
-    elif step=="add_desc":
-        prods=get_products(); nid=str(len(prods)+1000); cat=st.get("cat","Ca"+"nva")
-        prods.append({"id":nid,"name":st["name"],"cat":cat,"price":st["price"],"stock":st["stock"],"desc":text,"emoji":CAT_EMOJI.get(cat,"📦"),"seller":None}); save_products(prods); clear_state(uid); send(chat_id, f"✅ اتحفظت: {st['name']} - {st['price']} ج في قسم {cat}")
+        st["desc"]=text.strip(); lst=get_list("hootpay:pending_sell"); lst.append({"uid":uid,"platform":st.get("platform",""),"username":st.get("username",""),"password":st.get("password",""),"recovery":st.get("recovery",""),"price":st.get("price",100),"desc":st.get("desc","")}); save_list("hootpay:pending_sell", lst); clear_state(uid); send(chat_id, "⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>"); send(ADMIN_ID, f"💸 <b>بيع جديد - في انتظار المراجعة</b>\n\n🖥 <b>المنصة:</b> {st.get('platform','')}\n👤 <b>اليوزر:</b> {st.get('username','')}\n🔑 <b>الباسورد:</b> {st.get('password','')}\n📧 <b>الريكفري:</b> {st.get('recovery','')}\n💰 <b>السعر:</b> {st.get('price','')} ج\n
