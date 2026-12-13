@@ -96,6 +96,40 @@ def cat_emoji(c):
     cc=get_custom_cats()
     if c in cc: return cc[c]
     return CAT_EMOJI.get(c,'📦')
+def get_all_cats():
+    cats=[]
+    for p in get_products():
+        if p["cat"] not in cats: cats.append(p["cat"])
+    for c in get_custom_cats():
+        if c not in cats: cats.append(c)
+    return cats
+def find_cat(raw, include_hidden=False):
+    if not raw: return None
+    t=str(raw).strip()
+    low=t.lower()
+    mapping={
+        "tiktok":"TikTok","tik tok":"TikTok","تيك توك":"TikTok","تك توك":"TikTok",
+        "【entity-canva¦canonical_name=Canva】":"【entity-Canva¦canonical_name=Canva】","كانفا":"【entity-Canva¦canonical_name=Canva】",
+        "【entity-netflix¦canonical_name=Netflix】":"【entity-Netflix¦canonical_name=Netflix】","نتفليكس":"【entity-Netflix¦canonical_name=Netflix】",
+        "shahid":"Shahid VIP","shahid vip":"Shahid VIP","شاهد":"Shahid VIP",
+        "youtube":"YouTube","يوتيوب":"YouTube",
+        "spotify":"Spotify","سبوتيفاي":"Spotify",
+        "instagram":"Instagram","انستا":"Instagram","انستجرام":"Instagram","insta":"Instagram",
+        "gmail":"Gmail","جيميل":"Gmail",
+        "microsoft":"Microsoft","مايكروسوفت":"Microsoft",
+        "notion":"Notion","نوشن":"Notion",
+        "zoom":"Zoom","زوم":"Zoom",
+        "udemy":"Udemy","يودمي":"Udemy",
+        "chatgpt":"ChatGPT","chat gpt":"ChatGPT",
+        "facebook":"Facebook","فيسبوك":"Facebook",
+    }
+    canonical=mapping.get(low, t)
+    hidden=get_hidden_cats() if not include_hidden else []
+    for c in get_all_cats():
+        if c in hidden: continue
+        if c.lower()==low: return c
+        if c.lower()==canonical.lower(): return c
+    return None
 def get_user(uid):
     u = db_get(f"hootpay:user:{uid}", None)
     if not isinstance(u, dict):
@@ -216,6 +250,7 @@ def handle_cb(uid, chat_id, msg_id, data):
         is_hidden=cname in hidden
         edit(chat_id, msg_id, f"📂 <b>{cat_emoji(cname)} {cname}</b>\n\nالحالة: {'مخفي 🙈' if is_hidden else 'ظاهر 👁'}", [
             [{"text":"✏ تعديل الاسم","callback_data":f"cat_rename:{cname}"}],
+            [{"text":"🎨 تعديل الايموجي","callback_data":f"cat_emoji:{cname}"}],
             [{"text":"🙈 إخفاء" if not is_hidden else "👁 إظهار","callback_data":f"cat_toggle:{cname}"}],
             [{"text":"🗑 حذف القسم","callback_data":f"cat_del:{cname}"}],
             [{"text":"⬅ الأقسام","callback_data":"admin_cats"}],
@@ -237,8 +272,10 @@ def handle_cb(uid, chat_id, msg_id, data):
         edit(chat_id, msg_id, f"✅ اتحذف القسم {cname} والمنتجات اللي فيه.", [[{"text":"⬅ الأقسام","callback_data":"admin_cats"}]])
     elif data.startswith("cat_rename:"):
         cname=data[11:]; save_state(uid, {"step":"cat_rename","old_cat":cname}); edit(chat_id, msg_id, "✏ ابعت الاسم الجديد للقسم:")
+    elif data.startswith("cat_emoji:"):
+        cname=data[10:]; save_state(uid, {"step":"cat_emoji_edit","cat":cname}); edit(chat_id, msg_id, f"🎨 ابعت الايموجي الجديد لقسم {cname}:")
     elif data=="cat_add_new":
-        save_state(uid, {"step":"cat_add_name"}); edit(chat_id, msg_id, "➕ ابعت اسم القسم الجديد:")
+        save_state(uid, {"step":"cat_add_name"}); edit(chat_id, msg_id, "➕ ابعت اسم القسم الجديد بالانجليزي؟ مثال: TikTok")
     elif data=="admin_orders":
         lst=get_list("hootpay:pending_orders")
         if not lst: edit(chat_id, msg_id, "مفيش طلبات شراء معلقة."); return
@@ -339,7 +376,7 @@ def handle_cb(uid, chat_id, msg_id, data):
     elif data in ("topup_vod","topup_ets"):
         method="فودافون كاش" if data=="topup_vod" else "اتصالات كاش"; num=VOD_NUMBER if data=="topup_vod" else ETS_NUMBER; save_state(uid, {"step":"topup_amount","method":method}); edit(chat_id, msg_id, f"حول على الرقم ده:\n{num}\n\nاكتب المبلغ اللي عايز تشحنه بـ {method}:")
     elif data=="menu_sell":
-        save_state(uid, {"step":"sell_platform"}); edit(chat_id, msg_id, "💸 <b>بيع حساب</b>\n\n<b>1/6 - المنصة؟</b>\nاكتب مثلاً: تيك توك / انستا / جيميل")
+        save_state(uid, {"step":"sell_platform"}); edit(chat_id, msg_id, "💸 <b>بيع حساب</b>\n\n<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>\nمثال: TikTok / Canva / Netflix")
     elif data=="menu_withdraw": save_state(uid, {"step":"withdraw_amount"}); edit(chat_id, msg_id, "🏧 اكتب المبلغ اللي عايز تسحبه:")
     elif data=="admin_sell":
         lst=get_list("hootpay:pending_sell")
@@ -353,8 +390,8 @@ def handle_cb(uid, chat_id, msg_id, data):
         i=int(data[6:]); lst=get_list("hootpay:pending_sell")
         if i>=len(lst): edit(chat_id, msg_id, "اتعالج خلاص."); return
         x=lst.pop(i); save_list("hootpay:pending_sell", lst)
-        prods=get_products(); nid=str(len(prods)+1000); cat=x.get("platform","Tik"+"Tok").strip()
-        prods.append({"id":nid,"name":f"{cat} - {x.get('desc','حساب')[:25]}","cat":cat,"price":float(x.get("price",100)),"stock":1,"desc":x.get("desc",""),"emoji":CAT_EMOJI.get(cat,"📦"),"seller":x["uid"]}); save_products(prods)
+        prods=get_products(); nid=str(len(prods)+1000); cat=find_cat(x.get("platform",""), include_hidden=True) or x.get("platform","TikTok")
+        prods.append({"id":nid,"name":f"{cat} - {x.get('desc','حساب')[:25]}","cat":cat,"price":float(x.get("price",100)),"stock":1,"desc":x.get("desc",""),"emoji":cat_emoji(cat),"seller":x["uid"]}); save_products(prods)
         send(x["uid"], "✅ تم قبول حسابك ونزوله في المتجر."); edit(chat_id, msg_id, "✅ تم القبول.")
     elif data.startswith("as_no:"):
         i=int(data[6:]); lst=get_list("hootpay:pending_sell"); x=lst.pop(i); save_list("hootpay:pending_sell", lst); send(x["uid"], "❌ تم رفض حسابك."); edit(chat_id, msg_id, "❌ تم الرفض.")
@@ -401,18 +438,23 @@ def handle_text(uid, chat_id, text):
     if text in ("👤 حسابي","حسابي"):
         u=get_user(uid); send(chat_id, f"👤 <b>حسابك</b>\n🆔 {uid}\n🟣 {u['topup']} ج\n🟢 {u['earnings']} ج\n🔒 محجوز: {u.get('held',0)} ج"); return
     if text in ("💸 بيع","بيع"):
-        save_state(uid, {"step":"sell_platform"}); send(chat_id, "💸 <b>بيع حساب</b>\n\n<b>1/6 - المنصة؟</b>"); return
+        save_state(uid, {"step":"sell_platform"}); send(chat_id, "💸 <b>بيع حساب</b>\n\n<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>\nمثال: TikTok / Canva / Netflix"); return
     if text in ("➕ شحن","شحن"): send(chat_id, "➕ <b>شحن رصيد</b>", [[{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}]]); return
     if text in ("🏧 سحب","سحب"): save_state(uid, {"step":"withdraw_amount"}); send(chat_id, "🏧 اكتب المبلغ:"); return
     if text in ("🆘 الدعم","الدعم"): send(chat_id, f"🆘 الدعم: {SUPPORT}"); return
     st=get_state(uid); step=st.get("step")
     if not step: send(chat_id, "استخدم القائمة بالأسفل."); return
     if step=="cat_add_name":
-        st["cat_name"]=text.strip(); st["step"]="cat_add_emoji"; save_state(uid, st); send(chat_id, "ابعت ايموجي القسم:"); return
+        new_name=text.strip()
+        if find_cat(new_name, include_hidden=True):
+            send(chat_id, "❌ القسم ده موجود اصلا. اكتب اسم تاني:"); return
+        st["cat_name"]=new_name; st["step"]="cat_add_emoji"; save_state(uid, st); send(chat_id, "ابعت ايموجي القسم:"); return
     if step=="cat_add_emoji":
         cc=get_custom_cats(); cc[st.get("cat_name","قسم")]=text.strip(); save_custom_cats(cc); clear_state(uid); send(chat_id, f"✅ اتضاف قسم: {text.strip()} {st.get('cat_name')}"); return
     if step=="cat_rename":
         old=st.get("old_cat"); new=text.strip()
+        if new.lower()!=old.lower() and find_cat(new, include_hidden=True):
+            send(chat_id, "❌ القسم ده موجود اصلا. اكتب اسم تاني:"); return
         prods=get_products()
         for p in prods:
             if p["cat"]==old: p["cat"]=new
@@ -422,6 +464,14 @@ def handle_text(uid, chat_id, text):
         hid=get_hidden_cats()
         if old in hid: hid.remove(old); hid.append(new); save_hidden_cats(hid)
         clear_state(uid); send(chat_id, f"✅ اتعدل القسم من {old} لـ {new}"); return
+    if step=="cat_emoji_edit":
+        cname=st.get("cat")
+        cc=get_custom_cats(); cc[cname]=text.strip(); save_custom_cats(cc)
+        prods=get_products()
+        for p in prods:
+            if p["cat"]==cname: p["emoji"]=text.strip()
+        save_products(prods)
+        clear_state(uid); send(chat_id, f"✅ اتعدل الايموجي بتاع قسم {cname} لـ {text.strip()}"); return
     if step in ("edit_price","edit_stock","edit_name","edit_desc"):
         pid=st.get("pid"); prods=get_products(); p=next((x for x in prods if x["id"]==pid), None)
         if not p: send(chat_id, "المنتج مش موجود."); clear_state(uid); return
@@ -450,7 +500,11 @@ def handle_text(uid, chat_id, text):
     elif step=="topup_proof":
         lst=get_list("hootpay:pending_topup"); lst.append({"uid":uid,"amount":st["amount"],"method":st["method"],"proof":text}); save_list("hootpay:pending_topup", lst); clear_state(uid); send(chat_id, f"⏳ اتبعت للأدمن وفي انتظار التأكيد.\n\nلو مستعجل تواصل مع الدعم: {SUPPORT}"); send(ADMIN_ID, f"💰 شحن جديد\nمن: {uid}\nالمبلغ: {st['amount']} ج\nالطريقة: {st['method']}\nإثبات: {text}")
     elif step=="sell_platform":
-        st["platform"]=text.strip(); st["step"]="sell_username"; save_state(uid, st); send(chat_id, "✅ تمام.\n\n<b>2/6 - اليوزر أو الإيميل؟</b>")
+        found=find_cat(text, include_hidden=False)
+        if not found:
+            cats=get_all_cats()
+            send(chat_id, f"❌ مفيش قسم اسمه كدا.\n\nاكتب اسم قسم موجود بالظبط.\nالأقسام المتاحة: {', '.join(cats)}\n\n<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>\nمثال: TikTok / Canva / Netflix"); return
+        st["platform"]=found; st["step"]="sell_username"; save_state(uid, st); send(chat_id, "✅ تمام.\n\n<b>2/6 - اليوزر أو الإيميل؟</b>")
     elif step=="sell_username":
         st["username"]=text.strip(); st["step"]="sell_password"; save_state(uid, st); send(chat_id, "✅ تمام.\n\n<b>3/6 - الباسورد؟</b>")
     elif step=="sell_password":
@@ -472,9 +526,12 @@ def handle_text(uid, chat_id, text):
     elif step=="withdraw_method": st["method"]=text; st["step"]="withdraw_number"; save_state(uid, st); send(chat_id, "ابعت رقم الكاش:")
     elif step=="withdraw_number":
         lst=get_list("hootpay:pending_withdraw"); lst.append({"uid":uid,"amount":st["amount"],"method":st["method"],"number":text}); save_list("hootpay:pending_withdraw", lst); clear_state(uid); send(chat_id, "⏳ اتبعت للأدمن."); send(ADMIN_ID, f"🏧 سحب\nمن: {uid}\nالمبلغ: {st['amount']} ج\nالطريقة: {st['method']}\nالرقم: {text}")
-    elif step=="add_name": st["name"]=text.strip(); st["step"]="add_cat"; save_state(uid, st); send(chat_id, "ابعت القسم:")
+    elif step=="add_name": st["name"]=text.strip(); st["step"]="add_cat"; save_state(uid, st); send(chat_id, "ابعت اسم القسم بالانجليزي؟ مثال: TikTok"); return
     elif step=="add_cat":
-        st["cat"]=text.strip(); st["step"]="add_price"; save_state(uid, st); send(chat_id, "ابعت السعر:")
+        found=find_cat(text, include_hidden=True)
+        if not found:
+            send(chat_id, "❌ مفيش قسم اسمه كدا. اعمل القسم الاول من إدارة الأقسام في لوحة الأدمن، بعدين ارجع ضيف المنتج."); return
+        st["cat"]=found; st["step"]="add_price"; save_state(uid, st); send(chat_id, "ابعت السعر:")
     elif step=="add_price":
         try: st["price"]=float(text)
         except: send(chat_id, "اكتب رقم"); return
@@ -484,5 +541,5 @@ def handle_text(uid, chat_id, text):
         except: send(chat_id, "اكتب رقم"); return
         st["step"]="add_desc"; save_state(uid, st); send(chat_id, "ابعت الوصف:")
     elif step=="add_desc":
-        prods=get_products(); nid=str(len(prods)+1000); cat=st.get("cat","Ca"+"nva")
-        prods.append({"id":nid,"name":st["name"],"cat":cat,"price":st["price"],"stock":st["stock"],"desc":text,"emoji":CAT_EMOJI.get(cat,"📦"),"seller":None}); save_products(prods); clear_state(uid); send(chat_id, f"✅ اتحفظت: {st['name']} - {st['price']} ج في قسم {cat}")
+        prods=get_products(); nid=str(len(prods)+1000); cat=find_cat(st.get("cat",""), include_hidden=True) or st.get("cat","Canva")
+        prods.append({"id":nid,"name":st["name"],"cat":cat,"price":st["price"],"stock":st["stock"],"desc":text,"emoji":cat_emoji(cat),"seller":None}); save_products(prods); clear_state(uid); send(chat_id, f"✅ اتحفظت: {st['name']} - {st['price']} ج في قسم {cat}")
