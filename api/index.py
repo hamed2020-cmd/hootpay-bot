@@ -92,16 +92,24 @@ def get_custom_cats():
     v=db_get("hootpay:custom_cats", {})
     return v if isinstance(v, dict) else {}
 def save_custom_cats(v): db_set("hootpay:custom_cats", v)
+def get_deleted_cats():
+    v=db_get("hootpay:deleted_cats", [])
+    return v if isinstance(v, list) else []
+def save_deleted_cats(v): db_set("hootpay:deleted_cats", v)
 def cat_emoji(c):
     cc=get_custom_cats()
     if c in cc: return cc[c]
     return CAT_EMOJI.get(c,'📦')
 def get_all_cats():
     cats=[]
+    for c in CAT_EMOJI.keys():
+        if c not in cats: cats.append(c)
     for p in get_products():
         if p["cat"] not in cats: cats.append(p["cat"])
     for c in get_custom_cats():
         if c not in cats: cats.append(c)
+    deleted=get_deleted_cats()
+    cats=[c for c in cats if c not in deleted]
     return cats
 def find_cat(raw, include_hidden=False):
     if not raw: return None
@@ -109,19 +117,19 @@ def find_cat(raw, include_hidden=False):
     low=t.lower()
     mapping={
         "tiktok":"TikTok","tik tok":"TikTok","تيك توك":"TikTok","تك توك":"TikTok",
-        "【entity-canva¦canonical_name=Canva】":"【entity-Canva¦canonical_name=Canva】","كانفا":"【entity-Canva¦canonical_name=Canva】",
-        "【entity-netflix¦canonical_name=Netflix】":"【entity-Netflix¦canonical_name=Netflix】","نتفليكس":"【entity-Netflix¦canonical_name=Netflix】",
+        "canva":"Canva","كانفا":"Canva",
+        "netflix":"Netflix","نتفليكس":"Netflix",
         "shahid":"Shahid VIP","shahid vip":"Shahid VIP","شاهد":"Shahid VIP",
         "youtube":"YouTube","يوتيوب":"YouTube",
-        "spotify":"Spotify","سبوتيفاي":"Spotify",
+        "【entity-spotify¦canonical_name=Spotify】":"【entity-Spotify¦canonical_name=Spotify】","【entity-سبوتيفاي¦canonical_name=سبوتيفاي】":"【entity-Spotify¦canonical_name=Spotify】",
         "instagram":"Instagram","انستا":"Instagram","انستجرام":"Instagram","insta":"Instagram",
         "gmail":"Gmail","جيميل":"Gmail",
-        "microsoft":"Microsoft","مايكروسوفت":"Microsoft",
-        "notion":"Notion","نوشن":"Notion",
-        "zoom":"Zoom","زوم":"Zoom",
-        "udemy":"Udemy","يودمي":"Udemy",
+        "【entity-microsoft¦canonical_name=Microsoft】":"【entity-Microsoft¦canonical_name=Microsoft】","【entity-مايكروسوفت¦canonical_name=مايكروسوفت】":"【entity-Microsoft¦canonical_name=Microsoft】",
+        "【entity-notion¦canonical_name=Notion】":"【entity-Notion¦canonical_name=Notion】","نوشن":"【entity-Notion¦canonical_name=Notion】",
+        "【entity-zoom¦canonical_name=Zoom】":"【entity-Zoom¦canonical_name=Zoom】","زوم":"【entity-Zoom¦canonical_name=Zoom】",
+        "【entity-udemy¦canonical_name=Udemy】":"【entity-Udemy¦canonical_name=Udemy】","يودمي":"【entity-Udemy¦canonical_name=Udemy】",
         "chatgpt":"ChatGPT","chat gpt":"ChatGPT",
-        "facebook":"Facebook","فيسبوك":"Facebook",
+        "facebook":"【entity-Facebook¦canonical_name=Facebook】","فيسبوك":"【entity-Facebook¦canonical_name=Facebook】",
     }
     canonical=mapping.get(low, t)
     hidden=get_hidden_cats() if not include_hidden else []
@@ -232,11 +240,7 @@ def admin_panel(chat_id):
 
 def handle_cb(uid, chat_id, msg_id, data):
     if data=="admin_cats":
-        prods=get_products(); cats=[]
-        for p in prods:
-            if p["cat"] not in cats: cats.append(p["cat"])
-        for c in get_custom_cats():
-            if c not in cats: cats.append(c)
+        cats=get_all_cats()
         hidden=get_hidden_cats()
         kb=[]
         for c in cats:
@@ -269,6 +273,8 @@ def handle_cb(uid, chat_id, msg_id, data):
         if cname in cc: del cc[cname]; save_custom_cats(cc)
         hid=get_hidden_cats()
         if cname in hid: hid.remove(cname); save_hidden_cats(hid)
+        dele=get_deleted_cats()
+        if cname not in dele: dele.append(cname); save_deleted_cats(dele)
         edit(chat_id, msg_id, f"✅ اتحذف القسم {cname} والمنتجات اللي فيه.", [[{"text":"⬅ الأقسام","callback_data":"admin_cats"}]])
     elif data.startswith("cat_rename:"):
         cname=data[11:]; save_state(uid, {"step":"cat_rename","old_cat":cname}); edit(chat_id, msg_id, "✏ ابعت الاسم الجديد للقسم:")
@@ -448,6 +454,8 @@ def handle_text(uid, chat_id, text):
         new_name=text.strip()
         if find_cat(new_name, include_hidden=True):
             send(chat_id, "❌ القسم ده موجود اصلا. اكتب اسم تاني:"); return
+        dele=get_deleted_cats()
+        if new_name in dele: dele.remove(new_name); save_deleted_cats(dele)
         st["cat_name"]=new_name; st["step"]="cat_add_emoji"; save_state(uid, st); send(chat_id, "ابعت ايموجي القسم:"); return
     if step=="cat_add_emoji":
         cc=get_custom_cats(); cc[st.get("cat_name","قسم")]=text.strip(); save_custom_cats(cc); clear_state(uid); send(chat_id, f"✅ اتضاف قسم: {text.strip()} {st.get('cat_name')}"); return
@@ -463,6 +471,9 @@ def handle_text(uid, chat_id, text):
         if old in cc: cc[new]=cc.pop(old); save_custom_cats(cc)
         hid=get_hidden_cats()
         if old in hid: hid.remove(old); hid.append(new); save_hidden_cats(hid)
+        dele=get_deleted_cats()
+        if old not in dele: dele.append(old); save_deleted_cats(dele)
+        if new in dele: dele.remove(new); save_deleted_cats(dele)
         clear_state(uid); send(chat_id, f"✅ اتعدل القسم من {old} لـ {new}"); return
     if step=="cat_emoji_edit":
         cname=st.get("cat")
@@ -541,5 +552,5 @@ def handle_text(uid, chat_id, text):
         except: send(chat_id, "اكتب رقم"); return
         st["step"]="add_desc"; save_state(uid, st); send(chat_id, "ابعت الوصف:")
     elif step=="add_desc":
-        prods=get_products(); nid=str(len(prods)+1000); cat=find_cat(st.get("cat",""), include_hidden=True) or st.get("cat","Canva")
+        prods=get_products(); nid=str(len(prods)+1000); cat=find_cat(st.get("cat",""), include_hidden=True) or st.get("cat","【entity-Canva¦canonical_name=Canva】")
         prods.append({"id":nid,"name":st["name"],"cat":cat,"price":st["price"],"stock":st["stock"],"desc":text,"emoji":cat_emoji(cat),"seller":None}); save_products(prods); clear_state(uid); send(chat_id, f"✅ اتحفظت: {st['name']} - {st['price']} ج في قسم {cat}")
