@@ -78,9 +78,19 @@ def db_set(k, v):
         print("REDIS SET FAIL")
         REDIS_DOWN = True
 
+def wipe_all():
+    db_set("hootpay:products", [])
+    db_set("hootpay:custom_cats", {})
+    db_set("hootpay:hidden_cats", [])
+    db_set("hootpay:deleted_cats", [])
+    db_set("hootpay:pending_sell", [])
+    db_set("hootpay:pending_topup", [])
+    db_set("hootpay:pending_withdraw", [])
+    db_set("hootpay:pending_orders", [])
+
 DEFAULT_PRODUCTS = []
 PREVIEW_IDS = {"1","2","3","4","5","6","7","8"}
-CAT_EMOJI = {"【entity-Canva¦canonical_name=Canva】":"🎨","【entity-Netflix¦canonical_name=Netflix】":"🎬","Shahid VIP":"🎞","YouTube":"▶","【entity-Spotify¦canonical_name=Spotify】":"🎵","TikTok":"🎶","【entity-Instagram¦canonical_name=Instagram】":"📸","Gmail":"📧","【entity-Microsoft¦canonical_name=Microsoft】":"📦","【entity-Notion¦canonical_name=Notion】":"📝","【entity-Zoom¦canonical_name=Zoom】":"💼","【entity-Udemy¦canonical_name=Udemy】":"🎓","ChatGPT":"🤖","【entity-Facebook¦canonical_name=Facebook】":"👥"}
+CAT_EMOJI = {" 【entity-Canva¦canonical_name=Canva】":"🎨"," 【entity-Netflix¦canonical_name=Netflix】":"🎬","Shahid VIP":"🎞","YouTube":"▶"," 【entity-Spotify¦canonical_name=Spotify】":"🎵","TikTok":"🎶"," 【entity-Instagram¦canonical_name=Instagram】":"📸","Gmail":"📧"," 【entity-Microsoft¦canonical_name=Microsoft】":"📦"," 【entity-Notion¦canonical_name=Notion】":"📝"," 【entity-Zoom¦canonical_name=Zoom】":"💼"," 【entity-Udemy¦canonical_name=Udemy】":"🎓","ChatGPT":"🤖"," 【entity-Facebook¦canonical_name=Facebook】":"👥"}
 
 def get_products():
     p = db_get("hootpay:products", None)
@@ -135,19 +145,19 @@ def find_cat(raw, include_hidden=False):
     low=t.lower()
     mapping={
         "tiktok":"TikTok","tik tok":"TikTok","تيك توك":"TikTok","تك توك":"TikTok",
-        "【entity-canva¦canonical_name=Canva】":"【entity-Canva¦canonical_name=Canva】","كانفا":"【entity-Canva¦canonical_name=Canva】",
-        "【entity-netflix¦canonical_name=Netflix】":"【entity-Netflix¦canonical_name=Netflix】","نتفليكس":"【entity-Netflix¦canonical_name=Netflix】",
+        " canva":" Canva","كانفا":" Canva",
+        " netflix":" Netflix","نتفليكس":" Netflix",
         "shahid":"Shahid VIP","shahid vip":"Shahid VIP","شاهد":"Shahid VIP",
         "youtube":"YouTube","يوتيوب":"YouTube",
-        "【entity-spotify¦canonical_name=Spotify】":"【entity-Spotify¦canonical_name=Spotify】","سبوتيفاي":"【entity-Spotify¦canonical_name=Spotify】",
-        "【entity-instagram¦canonical_name=Instagram】":"【entity-Instagram¦canonical_name=Instagram】","انستا":"【entity-Instagram¦canonical_name=Instagram】","انستجرام":"【entity-Instagram¦canonical_name=Instagram】","insta":"【entity-Instagram¦canonical_name=Instagram】",
+        " spotify":" Spotify","سبوتيفاي":" Spotify",
+        " instagram":" Instagram","انستا":" Instagram","انستجرام":" Instagram","insta":" Instagram",
         "gmail":"Gmail","جيميل":"Gmail",
-        "【entity-microsoft¦canonical_name=Microsoft】":"【entity-Microsoft¦canonical_name=Microsoft】","مايكروسوفت":"【entity-Microsoft¦canonical_name=Microsoft】",
-        "【entity-notion¦canonical_name=Notion】":"【entity-Notion¦canonical_name=Notion】","نوشن":"【entity-Notion¦canonical_name=Notion】",
-        "【entity-zoom¦canonical_name=Zoom】":"【entity-Zoom¦canonical_name=Zoom】","زوم":"【entity-Zoom¦canonical_name=Zoom】",
-        "【entity-udemy¦canonical_name=Udemy】":"【entity-Udemy¦canonical_name=Udemy】","يودمي":"【entity-Udemy¦canonical_name=Udemy】",
+        " microsoft":" Microsoft","مايكروسوفت":" Microsoft",
+        " notion":" Notion","نوشن":" Notion",
+        " zoom":" Zoom","زوم":" Zoom",
+        " udemy":" Udemy","يودمي":" Udemy",
         "chatgpt":"ChatGPT","chat gpt":"ChatGPT",
-        "【entity-facebook¦canonical_name=Facebook】":"【entity-Facebook¦canonical_name=Facebook】","فيسبوك":"【entity-Facebook¦canonical_name=Facebook】",
+        " facebook":" Facebook","فيسبوك":" Facebook",
     }
     canonical=mapping.get(low, t)
     hidden=get_hidden_cats() if not include_hidden else []
@@ -200,7 +210,8 @@ def cats_kb():
     for p in prods:
         if p["cat"] not in cats and p["cat"] not in hidden: cats.append(p["cat"])
     for c in get_custom_cats():
-        if c not in cats and c not in hidden: cats.append(c)
+        # لو القسم مفيهوش منتجات متعرضوش - عشان المتجر يبقى فاضي بجد
+        if c not in cats and c not in hidden and len([x for x in prods if x["cat"]==c])>0: cats.append(c)
     kb=[]; row=[]
     for c in cats:
         cnt=len([x for x in prods if x["cat"]==c])
@@ -218,11 +229,14 @@ def product_card(p, show_admin=False):
 @app.route("/api/index", methods=["GET","POST"])
 def webhook():
     if request.method=="GET": return jsonify({"ok":True})
-    # تحقق من سكرت الويبهوك - لو مش مظبوط ارفض
     if WEBHOOK_SECRET:
         got = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
         if not hmac.compare_digest(got, WEBHOOK_SECRET):
             return jsonify({"ok":False}), 403
+    # مسح شامل مرة واحدة بعد التحديث - بيمسح كل المنتجات والاقسام القديمة من Redis
+    if db_get("hootpay:wiped_all_v3") != True:
+        wipe_all()
+        db_set("hootpay:wiped_all_v3", True)
     upd=request.get_json(force=True, silent=True) or {}
     try: handle(upd)
     except Exception as e:
@@ -244,8 +258,11 @@ def handle(upd):
         if not check_rate(uid): return
         if text.startswith("/start"):
             send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>", bottom=True); clear_state(uid)
+        elif text.startswith("/wipe"):
+            if is_admin(uid): wipe_all(); send(chat_id, "✅ اتمسح كل حاجة - المتجر بقى فاضي خالص.")
+            else: send(chat_id, "❌ انت مش أدمن.")
         elif text.startswith("/reset"):
-            if is_admin(uid): save_products([]); send(chat_id, "✅ اتمسحت كل المنتجات، المتجر بقى فاضي.")
+            if is_admin(uid): wipe_all(); send(chat_id, "✅ اتمسحت كل المنتجات، المتجر بقى فاضي.")
             else: send(chat_id, "❌ انت مش أدمن.")
         elif text.startswith("/admin"):
             if is_admin(uid): admin_panel(chat_id)
@@ -261,15 +278,17 @@ def admin_panel(chat_id):
         [{"text":f"بيع معلق ({len(ps)})","callback_data":"admin_sell"},{"text":f"شحن معلق ({len(pt)})","callback_data":"admin_topup"}],
         [{"text":f"سحب معلق ({len(pw)})","callback_data":"admin_withdraw"},{"text":"➕ إضافة خدمة","callback_data":"admin_add"}],
         [{"text":"🔍 بحث ب ID مستخدم","callback_data":"admin_search"}],
+        [{"text":"🗑 مسح كل المنتجات","callback_data":"admin_wipe"}],
     ])
 
 def handle_cb(uid, chat_id, msg_id, data):
-    # أي زرار أدمن لازم يكون من الأدمن بس
     admin_prefixes = ("admin_","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
     if data.startswith(admin_prefixes) and not is_admin(uid):
         edit(chat_id, msg_id, "❌ انت مش أدمن.")
         return
-    if data=="admin_cats":
+    if data=="admin_wipe":
+        wipe_all(); edit(chat_id, msg_id, "✅ اتمسح كل حاجة - المتجر بقى فاضي.")
+    elif data=="admin_cats":
         cats=get_all_cats()
         hidden=get_hidden_cats()
         kb=[]
@@ -354,6 +373,8 @@ def handle_cb(uid, chat_id, msg_id, data):
             if len(row)==2: kb.append(row); row=[]
         if row: kb.append(row)
         kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
+        if not prods:
+            edit(chat_id, msg_id, "🛠 <b>مفيش منتجات خالص - المتجر فاضي</b>", kb); return
         edit(chat_id, msg_id, "🛠 <b>إدارة المنتجات - اختر القسم:</b>\n\nهتشوف كل حساب لوحده ومين صاحبه.", kb)
     elif data.startswith("mcat:"):
         cat=data[5:]; prods=[x for x in get_products() if x["cat"]==cat]; kb=[]
@@ -383,7 +404,10 @@ def handle_cb(uid, chat_id, msg_id, data):
     elif data=="admin_search":
         save_state(uid, {"step":"search_user"}); edit(chat_id, msg_id, "🔍 ابعت ID المستخدم اللي عايز تشوف منتجاته:\n\nالمستخدم بيلاقي الـ ID بتاعه في 👤 حسابي")
     elif data=="admin_back": admin_panel(chat_id)
-    elif data=="menu_shop": edit(chat_id, msg_id, "🛒 <b>المتجر - اختر قسم:</b>", cats_kb())
+    elif data=="menu_shop":
+        kb=cats_kb()
+        if not kb: edit(chat_id, msg_id, "🛒 <b>المتجر فاضي - مفيش منتجات خالص</b>"); return
+        edit(chat_id, msg_id, "🛒 <b>المتجر - اختر قسم:</b>", kb)
     elif data.startswith("cat:"):
         cat=data[4:]; kb=[]
         for p in [x for x in get_products() if x["cat"]==cat]:
@@ -461,7 +485,9 @@ def handle_cb(uid, chat_id, msg_id, data):
 
 def handle_text(uid, chat_id, text):
     if text in ("🏠 القائمة","القائمة"):
-        send(chat_id, "🛒 <b>المتجر - اختر قسم:</b>", cats_kb()); return
+        kb=cats_kb()
+        if not kb: send(chat_id, "🛒 <b>المتجر فاضي - مفيش منتجات خالص</b>"); return
+        send(chat_id, "🛒 <b>المتجر - اختر قسم:</b>", kb); return
     if text in ("💰 الرصيد","الرصيد"):
         u=get_user(uid); send(chat_id, f"💰 <b>رصيدك</b>\n\n🟣 شحن متاح: {esc(u['topup'])} ج\n🟢 أرباح متاحة: {esc(u['earnings'])} ج\n🔒 محجوز لطلبات معلقة: {esc(u.get('held',0))} ج\n\n🛒 المتاح تقدر تشتري بيه = شحن + أرباح\n🏧 المتاح اللي تقدر تسحبه = {esc(u['earnings'])} ج (أرباح فقط)"); return
     if text in ("📋 طلباتي","طلباتي"):
