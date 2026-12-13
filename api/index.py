@@ -90,7 +90,7 @@ def wipe_all():
 
 DEFAULT_PRODUCTS = []
 PREVIEW_IDS = {"1","2","3","4","5","6","7","8"}
-CAT_EMOJI = {" 【entity-Canva¦canonical_name=Canva】":"🎨"," 【entity-Netflix¦canonical_name=Netflix】":"🎬","Shahid VIP":"🎞","YouTube":"▶"," 【entity-Spotify¦canonical_name=Spotify】":"🎵","TikTok":"🎶"," 【entity-Instagram¦canonical_name=Instagram】":"📸","Gmail":"📧"," 【entity-Microsoft¦canonical_name=Microsoft】":"📦"," 【entity-Notion¦canonical_name=Notion】":"📝"," 【entity-Zoom¦canonical_name=Zoom】":"💼"," 【entity-Udemy¦canonical_name=Udemy】":"🎓","ChatGPT":"🤖"," 【entity-Facebook¦canonical_name=Facebook】":"👥"}
+CAT_EMOJI = {" 【entity-Canva¦canonical_name=Canva】":"🎨"," 【entity-Netflix¦canonical_name=Netflix】":"🎬","Shahid VIP":"🎞","YouTube":"▶"," Spotify":"🎵","TikTok":"🎶"," Instagram":"📸","Gmail":"📧"," Microsoft":"📦"," Notion":"📝"," Zoom":"💼"," Udemy":"🎓","ChatGPT":"🤖"," Facebook":"👥"}
 
 def get_products():
     p = db_get("hootpay:products", None)
@@ -145,8 +145,8 @@ def find_cat(raw, include_hidden=False):
     low=t.lower()
     mapping={
         "tiktok":"TikTok","tik tok":"TikTok","تيك توك":"TikTok","تك توك":"TikTok",
-        " canva":" Canva","كانفا":" Canva",
-        " netflix":" Netflix","نتفليكس":" Netflix",
+        " 【entity-canva¦canonical_name=Canva】":" 【entity-Canva¦canonical_name=Canva】","كانفا":" 【entity-Canva¦canonical_name=Canva】",
+        " 【entity-netflix¦canonical_name=Netflix】":" 【entity-Netflix¦canonical_name=Netflix】","نتفليكس":" 【entity-Netflix¦canonical_name=Netflix】",
         "shahid":"Shahid VIP","shahid vip":"Shahid VIP","شاهد":"Shahid VIP",
         "youtube":"YouTube","يوتيوب":"YouTube",
         " spotify":" Spotify","سبوتيفاي":" Spotify",
@@ -210,7 +210,6 @@ def cats_kb():
     for p in prods:
         if p["cat"] not in cats and p["cat"] not in hidden: cats.append(p["cat"])
     for c in get_custom_cats():
-        # لو القسم مفيهوش منتجات متعرضوش - عشان المتجر يبقى فاضي بجد
         if c not in cats and c not in hidden and len([x for x in prods if x["cat"]==c])>0: cats.append(c)
     kb=[]; row=[]
     for c in cats:
@@ -233,10 +232,6 @@ def webhook():
         got = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
         if not hmac.compare_digest(got, WEBHOOK_SECRET):
             return jsonify({"ok":False}), 403
-    # مسح شامل مرة واحدة بعد التحديث - بيمسح كل المنتجات والاقسام القديمة من Redis
-    if db_get("hootpay:wiped_all_v3") != True:
-        wipe_all()
-        db_set("hootpay:wiped_all_v3", True)
     upd=request.get_json(force=True, silent=True) or {}
     try: handle(upd)
     except Exception as e:
@@ -610,5 +605,5 @@ def handle_text(uid, chat_id, text):
         if v is None: send(chat_id, "اكتب رقم أكبر من صفر"); return
         st["stock"]=int(v); st["step"]="add_desc"; save_state(uid, st); send(chat_id, "ابعت الوصف:")
     elif step=="add_desc":
-        prods=get_products(); nid=str(len(prods)+1000); cat=find_cat(st.get("cat",""), include_hidden=True) or st.get("cat","Canva")
+        prods=get_products(); nid=str(len(prods)+1000); cat=find_cat(st.get("cat",""), include_hidden=True) or st.get("cat","【entity-Canva¦canonical_name=Canva】")
         prods.append({"id":nid,"name":st["name"],"cat":cat,"price":st["price"],"stock":st["stock"],"desc":text.strip()[:500],"emoji":cat_emoji(cat),"seller":None}); save_products(prods); clear_state(uid); send(chat_id, f"✅ اتحفظت: {esc(st['name'])} - {esc(st['price'])} ج في قسم {esc(cat)}")
