@@ -376,6 +376,95 @@ def purchase_product_atomic(uid, pid, oid):
         print("MARKETPLACE PURCHASE FAILED")
         return None, "database"
 
+TOPUP_SUBMIT_LUA = """
+local raw=redis.call('GET',KEYS[1])
+local list=raw and cjson.decode(raw) or {}
+table.insert(list,cjson.decode(ARGV[1]))
+redis.call('SET',KEYS[1],cjson.encode(list))
+return 1
+"""
+
+WITHDRAW_SUBMIT_LUA = """
+local user_raw=redis.call('GET',KEYS[1])
+if not user_raw then return -1 end
+local user=cjson.decode(user_raw)
+local amount=tonumber(ARGV[2]) or 0
+local earnings=tonumber(user.earnings) or 0
+if amount<=0 or earnings<amount then return -2 end
+local raw=redis.call('GET',KEYS[2])
+local list=raw and cjson.decode(raw) or {}
+table.insert(list,cjson.decode(ARGV[1]))
+user.earnings=math.floor((earnings-amount)*100+0.5)/100
+redis.call('SET',KEYS[1],cjson.encode(user))
+redis.call('SET',KEYS[2],cjson.encode(list))
+return 1
+"""
+
+FINANCIAL_REVIEW_LUA = """
+local marker=redis.call('GET',KEYS[1])
+local action=ARGV[2]
+if marker then
+    if marker==action then return 2 else return 0 end
+end
+local raw=redis.call('GET',KEYS[2])
+local list=raw and cjson.decode(raw) or {}
+local idx,item=nil,nil
+for i,v in ipairs(list) do
+    if tostring(v.oid or '')==ARGV[1] then idx,item=i,v break end
+end
+if not idx then return 0 end
+if ARGV[3]=='topup' and action=='approve' then
+    local ur=redis.call('GET',KEYS[3])
+    if not ur then return -1 end
+    local u=cjson.decode(ur)
+    u.topup=(tonumber(u.topup) or 0)+(tonumber(item.amount) or 0)
+    redis.call('SET',KEYS[3],cjson.encode(u))
+elseif ARGV[3]=='withdraw' and action=='reject' then
+    local ur=redis.call('GET',KEYS[3])
+    if not ur then return -1 end
+    local u=cjson.decode(ur)
+    u.earnings=(tonumber(u.earnings) or 0)+(tonumber(item.amount) or 0)
+    redis.call('SET',KEYS[3],cjson.encode(u))
+end
+table.remove(list,idx)
+redis.call('SET',KEYS[2],cjson.encode(list))
+redis.call('SET',KEYS[1],action)
+return 1
+"""
+
+def submit_topup_atomic(item):
+    if not redis or REDIS_DOWN: return False
+    try:
+        r=redis.eval(TOPUP_SUBMIT_LUA,keys=["hootpay:pending_topup"],args=[json.dumps(item,ensure_ascii=False)])
+        return r in (1,"1")
+    except Exception:
+        print("TOPUP SUBMIT FAILED")
+        return False
+
+def submit_withdraw_atomic(item):
+    if not redis or REDIS_DOWN: return False, "database"
+    try:
+        r=redis.eval(WITHDRAW_SUBMIT_LUA,keys=[f"hootpay:user:{item['uid']}","hootpay:pending_withdraw"],args=[json.dumps(item,ensure_ascii=False),str(item["amount"])])
+        code=int(r)
+        return (True,None) if code==1 else (False,"balance" if code==-2 else "database")
+    except Exception:
+        print("WITHDRAW SUBMIT FAILED")
+        return False, "database"
+
+def review_financial_atomic(kind,oid,action,uid):
+    if not redis or REDIS_DOWN or kind not in ("topup","withdraw") or action not in ("approve","reject"): return 0
+    keylist="hootpay:pending_topup" if kind=="topup" else "hootpay:pending_withdraw"
+    try:
+        r=redis.eval(
+            FINANCIAL_REVIEW_LUA,
+            keys=[f"hootpay:financial-review:{kind}:{oid}",keylist,f"hootpay:user:{uid}"],
+            args=[str(oid),action,kind]
+        )
+        return int(r)
+    except Exception:
+        print("FINANCIAL REVIEW FAILED")
+        return 0
+
 MARKETPLACE_SELL_SUBMIT_LUA = """
 local raw = redis.call('GET', KEYS[1])
 local pending = raw and cjson.decode(raw) or {}
@@ -770,25 +859,60 @@ def handle_cb(uid, chat_id, msg_id, data):
         else:
             edit(chat_id, msg_id, "⚠️ تعذر معالجة الطلب. لم يتم اعتماد أي تغيير؛ حدّث قائمة طلبات البيع وحاول مرة أخرى.")
     elif data=="admin_topup":
+        if not redis or REDIS_DOWN:
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة، لا يمكن مراجعة طلبات الشحن بأمان."); return
         lst=get_list("hootpay:pending_topup")
+        changed=False
+        for item in lst:
+            if not item.get("oid"): item["oid"]=uuid.uuid4().hex[:16]; changed=True
+        if changed: save_list("hootpay:pending_topup",lst)
         if not lst: edit(chat_id, msg_id, "مفيش شحن معلق."); return
         kb=[]
-        for i,x in enumerate(lst): kb.append([{"text":f"✅ {esc(x['amount'])} ج - {esc(x['uid'])}","callback_data":f"at_ok:{i}"},{"text":"❌","callback_data":f"at_no:{i}"}])
+        for item in lst:
+            oid=str(item["oid"])
+            kb.append([{"text":f"✅ {esc(item['amount'])} ج - {esc(item['uid'])}","callback_data":f"at_ok:{oid}"},{"text":"❌","callback_data":f"at_no:{oid}"}])
         edit(chat_id, msg_id, "⏳ <b>شحن معلق:</b>", kb)
-    elif data.startswith("at_ok:"):
-        i=int(data[6:]); lst=get_list("hootpay:pending_topup"); x=lst.pop(i); save_list("hootpay:pending_topup", lst); u=get_user(str(x["uid"])); u["topup"]+=x["amount"]; save_user(u); send(str(x["uid"]), f"✅ تم شحن {esc(x['amount'])} ج"); edit(chat_id, msg_id, "✅ تم الشحن.")
-    elif data.startswith("at_no:"):
-        i=int(data[6:]); lst=get_list("hootpay:pending_topup"); lst.pop(i); save_list("hootpay:pending_topup", lst); edit(chat_id, msg_id, "❌ تم الرفض.")
+    elif data.startswith("at_ok:") or data.startswith("at_no:"):
+        if not redis or REDIS_DOWN:
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم تغيير طلب الشحن."); return
+        action="approve" if data.startswith("at_ok:") else "reject"
+        oid=data.split(":",1)[1]
+        item=next((v for v in get_list("hootpay:pending_topup") if str(v.get("oid",""))==oid),None)
+        if not item: edit(chat_id,msg_id,"الطلب اتعالج بالفعل أو لم يعد موجودًا."); return
+        result=review_financial_atomic("topup",oid,action,str(item["uid"]))
+        if result==1:
+            if action=="approve": send(str(item["uid"]),f"✅ تم شحن {esc(item['amount'])} ج")
+            edit(chat_id,msg_id,"✅ تم اعتماد الشحن." if action=="approve" else "❌ تم رفض الشحن.")
+        elif result==2: edit(chat_id,msg_id,"الطلب اتعالج بالفعل.")
+        else: edit(chat_id,msg_id,"⚠️ تعذر معالجة طلب الشحن. لم يتم اعتماد أي تغيير.")
     elif data=="admin_withdraw":
+        if not redis or REDIS_DOWN:
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة، لا يمكن مراجعة طلبات السحب بأمان."); return
         lst=get_list("hootpay:pending_withdraw")
+        changed=False
+        for item in lst:
+            if not item.get("oid"): item["oid"]=uuid.uuid4().hex[:16]; changed=True
+        if changed: save_list("hootpay:pending_withdraw",lst)
         if not lst: edit(chat_id, msg_id, "مفيش سحب معلق."); return
         kb=[]
-        for i,x in enumerate(lst): kb.append([{"text":f"✅ {esc(x['amount'])} ج - {esc(x['uid'])}","callback_data":f"aw_ok:{i}"},{"text":"❌","callback_data":f"aw_no:{i}"}])
+        for item in lst:
+            oid=str(item["oid"])
+            kb.append([{"text":f"✅ {esc(item['amount'])} ج - {esc(item['uid'])}","callback_data":f"aw_ok:{oid}"},{"text":"❌","callback_data":f"aw_no:{oid}"}])
         edit(chat_id, msg_id, "⏳ <b>سحب معلق:</b>", kb)
-    elif data.startswith("aw_ok:"):
-        i=int(data[6:]); lst=get_list("hootpay:pending_withdraw"); x=lst.pop(i); save_list("hootpay:pending_withdraw", lst); send(str(x["uid"]), f"✅ تم قبول سحب {esc(x['amount'])} ج على {esc(x['method'])} - {esc(x['number'])}"); edit(chat_id, msg_id, "✅ تم القبول.")
-    elif data.startswith("aw_no:"):
-        i=int(data[6:]); lst=get_list("hootpay:pending_withdraw"); x=lst.pop(i); save_list("hootpay:pending_withdraw", lst); u=get_user(str(x["uid"])); u["earnings"]+=x["amount"]; save_user(u); send(str(x["uid"]), "❌ تم رفض السحب."); edit(chat_id, msg_id, "❌ تم الرفض.")
+    elif data.startswith("aw_ok:") or data.startswith("aw_no:"):
+        if not redis or REDIS_DOWN:
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم تغيير طلب السحب."); return
+        action="approve" if data.startswith("aw_ok:") else "reject"
+        oid=data.split(":",1)[1]
+        item=next((v for v in get_list("hootpay:pending_withdraw") if str(v.get("oid",""))==oid),None)
+        if not item: edit(chat_id,msg_id,"الطلب اتعالج بالفعل أو لم يعد موجودًا."); return
+        result=review_financial_atomic("withdraw",oid,action,str(item["uid"]))
+        if result==1:
+            if action=="approve": send(str(item["uid"]),f"✅ تم قبول سحب {esc(item['amount'])} ج على {esc(item['method'])} - {esc(item['number'])}")
+            else: send(str(item["uid"]),"❌ تم رفض السحب وإرجاع المبلغ إلى أرباحك المتاحة.")
+            edit(chat_id,msg_id,"✅ تم اعتماد السحب." if action=="approve" else "❌ تم رفض السحب وإرجاع الرصيد.")
+        elif result==2: edit(chat_id,msg_id,"الطلب اتعالج بالفعل.")
+        else: edit(chat_id,msg_id,"⚠️ تعذر معالجة طلب السحب. لم يتم اعتماد أي تغيير.")
     elif data=="admin_add": save_state(uid, {"step":"add_name"}); edit(chat_id, msg_id, "➕ ابعت اسم الخدمة:")
     elif data=="admin_del":
         prods=get_products(); kb=[]
