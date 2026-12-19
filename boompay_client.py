@@ -31,11 +31,15 @@ class BoomPayClient:
         base_url: Optional[str] = None,
         timeout: tuple = DEFAULT_TIMEOUT,
         session: Optional[requests.Session] = None,
+        auth_scheme: Optional[str] = None,
     ):
         self.api_key = (api_key if api_key is not None else os.getenv("BOOMPAY_API_KEY", "")).strip()
         self.base_url = (base_url or os.getenv("BOOMPAY_API_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
         self.timeout = timeout
         self.session = session or requests.Session()
+        self.auth_scheme = (auth_scheme or os.getenv("BOOMPAY_AUTH_SCHEME", "Bearer")).strip()
+        if self.auth_scheme not in ("Bearer", "X-API-Key"):
+            raise ValueError("BOOMPAY_AUTH_SCHEME must be Bearer or X-API-Key.")
 
     @property
     def configured(self) -> bool:
@@ -45,7 +49,9 @@ class BoomPayClient:
                  idempotency_key: Optional[str] = None) -> Any:
         if not self.configured:
             raise BoomPayNotConfigured("BoomPay API credentials are not configured.")
-        headers = {"Authorization": f"Bearer {self.api_key}", "Accept": "application/json"}
+        auth_header = "X-API-Key" if self.auth_scheme == "X-API-Key" else "Authorization"
+        auth_value = self.api_key if self.auth_scheme == "X-API-Key" else f"Bearer {self.api_key}"
+        headers = {auth_header: auth_value, "Accept": "application/json"}
         if json_body is not None:
             headers["Content-Type"] = "application/json"
         if idempotency_key:
@@ -128,7 +134,8 @@ def calculate_customer_price(
     quantum = as_decimal(rounding_quantum)
     if quantum <= 0:
         raise ValueError("Rounding quantum must be positive.")
-    return exact.quantize(quantum, rounding=ROUND_HALF_UP)
+    steps = (exact / quantum).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    return steps * quantum
 
 
 def extract_product_list(payload: Any) -> list:
