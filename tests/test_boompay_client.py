@@ -6,7 +6,7 @@ from boompay_client import (
     BoomPayClient, BoomPayNotConfigured, BoomPayError,
     calculate_customer_price, extract_product_list, normalize_product,
     fetch_usd_egp_rate, margin_for_channel, extract_order,
-    classify_order_status, BoomPayConflict, extract_balance_usd, build_order_payload,
+    classify_order_status, BoomPayConflict, extract_balance_usd, build_order_payload, provider_idempotency_key,
 )
 
 
@@ -71,6 +71,16 @@ class BoomPayClientTests(unittest.TestCase):
         self.assertEqual(session.kwargs[0][0], "POST")
         self.assertEqual(session.kwargs[0][1],
                          "https://api.boompay.shop/v1/orders")
+
+    def test_provider_idempotency_key_is_stable_per_hootpay_order(self):
+        first = provider_idempotency_key("order-123")
+        self.assertEqual(first, provider_idempotency_key("order-123"))
+        self.assertNotEqual(first, provider_idempotency_key("order-124"))
+        self.assertTrue(first.startswith("hootpay-"))
+        with self.assertRaises(ValueError):
+            provider_idempotency_key("")
+        with self.assertRaises(ValueError):
+            provider_idempotency_key(None)
 
     def test_order_uses_idempotency_header(self):
         session = FakeSession(FakeResponse(200, {"code": "BP-1"}))
