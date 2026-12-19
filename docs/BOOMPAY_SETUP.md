@@ -8,14 +8,14 @@
   - `BOOMPAY_AUTH_SCHEME=X-API-Key`
 - The BoomPay API key can be added, replaced, tested, or deleted from the Telegram admin panel. It is encrypted with Fernet before being stored in Redis; plaintext is never written to Git or process-local fallback memory.
 - The API base URL and authentication scheme (`Bearer` or `X-API-Key`) can also be changed from the admin panel and are stored in Redis. Custom base URLs must use HTTPS and a public hostname; a trailing `/v1` is normalized away because the client appends `/v1/...` endpoints. The default is `https://api.boompay.shop`.
-- Admins can run a read-only catalog preview to validate the live provider response. It does not import products into the customer storefront or create provider orders.
+- Admins can run a read-only catalog preview, or separately sync the catalog into a dedicated Redis snapshot for the Telegram storefront. The sync includes only products explicitly marked available, with positive stock when stock is supplied, and USD pricing; it refreshes the USD/EGP reference rate and applies the 5% Telegram margin. It does not create provider orders.
 - BoomPay customer prices are rounded to the nearest Egyptian piastre (0.01 EGP) using decimal `ROUND_HALF_UP`; exact half-piastre values round upward. The pricing helper applies this by default.
 - Credential entry is restricted to the administrator's private Telegram chat. The bot attempts to delete the incoming message immediately after reading it; do not paste the key into a group or shared chat.
-- Encryption derives from `WEBHOOK_SECRET` (must be a strong random value of at least 32 characters). Rotating `WEBHOOK_SECRET` makes the previously encrypted key unreadable; re-enter the provider key after rotation.
+- Encryption derives from `WEBHOOK_SECRET` (must be a strong random value of at least 32 characters). Rotating `WEBHOOK_SECRET` makes the previously encrypted provider key and stored BoomPay delivery data unreadable; re-enter the provider key after rotation. Existing encrypted delivery records cannot be decrypted with the new secret.
 - Requests use explicit connect/read timeouts and sanitized error messages.
 - Order creation requires a caller-supplied stable `Idempotency-Key`.
 - Product parsing rejects unknown catalog shapes and does not assume availability.
-- EGP pricing uses `Decimal`; the approved default is nearest Egyptian piastre (0.01 EGP) with `ROUND_HALF_UP`.
+- EGP pricing uses `Decimal`; the approved default is nearest Egyptian piastre (0.01 EGP) with `ROUND_HALF_UP`. Telegram storefront margin is 5%; the 3% Hoot Pay API margin helper exists, but API customer checkout is not implemented yet.
 - Offline unit tests cover missing credentials, sanitized provider errors, idempotency headers, both auth methods, catalog normalization, and pricing.
 
 ## Environment variables
