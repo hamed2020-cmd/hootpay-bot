@@ -79,14 +79,11 @@ def db_set(k, v):
         REDIS_DOWN = True
 
 def wipe_all():
+    # Catalog reset must never discard pending financial operations or orders.
     db_set("hootpay:products", [])
     db_set("hootpay:custom_cats", {})
     db_set("hootpay:hidden_cats", [])
     db_set("hootpay:deleted_cats", [])
-    db_set("hootpay:pending_sell", [])
-    db_set("hootpay:pending_topup", [])
-    db_set("hootpay:pending_withdraw", [])
-    db_set("hootpay:pending_orders", [])
 
 DEFAULT_PRODUCTS = []
 PREVIEW_IDS = {"1","2","3","4","5","6","7","8"}
@@ -112,6 +109,47 @@ def get_products():
         except: pass
     return cleaned
 def save_products(p): db_set("hootpay:products", p)
+PRODUCT_DELETE_LUA = """
+local products_raw = redis.call('GET', KEYS[1])
+local pending_raw = redis.call('GET', KEYS[2])
+local products = products_raw and cjson.decode(products_raw) or {}
+local pending = pending_raw and cjson.decode(pending_raw) or {}
+local mode = ARGV[1]
+local target = ARGV[2]
+local blocked = {}
+for _, order in ipairs(pending) do
+    if order.pid ~= nil then blocked[tostring(order.pid)] = true end
+end
+local kept = {}
+local removed = 0
+for _, product in ipairs(products) do
+    local matches = (mode == 'id' and tostring(product.id) == target)
+        or (mode == 'category' and tostring(product.cat) == target)
+    if matches then
+        if blocked[tostring(product.id)] then return -1 end
+        removed = removed + 1
+    else
+        table.insert(kept, product)
+    end
+end
+redis.call('SET', KEYS[1], cjson.encode(kept))
+return removed
+"""
+
+def delete_products_atomic(mode, target):
+    if not redis or REDIS_DOWN or mode not in ("id", "category"):
+        return None
+    try:
+        result = redis.eval(
+            PRODUCT_DELETE_LUA,
+            keys=["hootpay:products", "hootpay:pending_orders"],
+            args=[mode, str(target)]
+        )
+        return int(result)
+    except Exception:
+        print("PRODUCT DELETE FAILED")
+        return None
+
 def get_hidden_cats():
     v=db_get("hootpay:hidden_cats", [])
     return v if isinstance(v, list) else []
@@ -670,14 +708,18 @@ def handle_cb(uid, chat_id, msg_id, data):
         edit(chat_id, msg_id, f"✅ تم {'إخفاء' if cname in hid else 'إظهار'} القسم {esc(cname)}", [[{"text":"⬅ الأقسام","callback_data":"admin_cats"}]])
     elif data.startswith("cat_del:"):
         cname=data[8:]
-        prods=[x for x in get_products() if x["cat"]!=cname]; save_products(prods)
+        removed=delete_products_atomic("category", cname)
+        if removed is None:
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم حذف القسم أو منتجاته."); return
+        if removed < 0:
+            edit(chat_id, msg_id, "⚠️ لا يمكن حذف القسم الآن لوجود طلب شراء معلق لمنتج بداخله. عالج الطلب أولاً."); return
         cc=get_custom_cats()
         if cname in cc: del cc[cname]; save_custom_cats(cc)
         hid=get_hidden_cats()
         if cname in hid: hid.remove(cname); save_hidden_cats(hid)
         dele=get_deleted_cats()
         if cname not in dele: dele.append(cname); save_deleted_cats(dele)
-        edit(chat_id, msg_id, f"✅ اتحذف القسم {esc(cname)} والمنتجات اللي فيه.", [[{"text":"⬅ الأقسام","callback_data":"admin_cats"}]])
+        edit(chat_id, msg_id, f"✅ اتحذف القسم {esc(cname)} و{removed} منتج.", [[{"text":"⬅ الأقسام","callback_data":"admin_cats"}]])
     elif data.startswith("cat_rename:"):
         cname=data[11:]; save_state(uid, {"step":"cat_rename","old_cat":cname}); edit(chat_id, msg_id, "✏ ابعت الاسم الجديد للقسم:")
     elif data.startswith("cat_emoji:"):
@@ -768,7 +810,12 @@ def handle_cb(uid, chat_id, msg_id, data):
             [{"text":"⬅ رجوع","callback_data":f"mcat:{p['cat']}"}],
         ])
     elif data.startswith("mdel:"):
-        pid=data[5:]; prods=[x for x in get_products() if x["id"]!=pid]; save_products(prods); edit(chat_id, msg_id, "✅ اتحذف واتحفظ في Upstash.")
+        pid=data[5:]
+        removed=delete_products_atomic("id", pid)
+        if removed is None: edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم حذف المنتج."); return
+        if removed < 0: edit(chat_id, msg_id, "⚠️ لا يمكن حذف المنتج لوجود طلب شراء معلق عليه. عالج الطلب أولاً."); return
+        if removed == 0: edit(chat_id, msg_id, "المنتج مش موجود أو اتحذف بالفعل."); return
+        edit(chat_id, msg_id, "✅ اتحذف واتحفظ في Upstash.")
     elif data.startswith("medit_price:"):
         pid=data[12:]; save_state(uid, {"step":"edit_price","pid":pid}); edit(chat_id, msg_id, "ابعت السعر الجديد:")
     elif data.startswith("medit_stock:"):
@@ -918,7 +965,11 @@ def handle_cb(uid, chat_id, msg_id, data):
         for p in prods: kb.append([{"text":f"🗑 {esc(p['name'])}","callback_data":f"del:{p['id']}"}])
         edit(chat_id, msg_id, "اختر خدمة للحذف:", kb)
     elif data.startswith("del:"):
-        pid=data[4:]; prods=[x for x in get_products() if x["id"]!=pid]; save_products(prods); edit(chat_id, msg_id, "✅ اتحذفت.")
+        pid=data[4:]
+        removed=delete_products_atomic("id", pid)
+        if removed is None: edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم حذف المنتج."); return
+        if removed < 0: edit(chat_id, msg_id, "⚠️ لا يمكن حذف المنتج لوجود طلب شراء معلق عليه. عالج الطلب أولاً."); return
+        edit(chat_id, msg_id, "✅ اتحذفت." if removed else "المنتج مش موجود أو اتحذف بالفعل.")
 
 def handle_text(uid, chat_id, text):
     if text in ("🏠 القائمة","القائمة"):
