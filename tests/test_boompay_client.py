@@ -49,6 +49,13 @@ class BoomPayClientTests(unittest.TestCase):
         client.create_order({"product_id": "p1"}, "stable-order-1")
         self.assertEqual(session.kwargs[1]["headers"]["Idempotency-Key"], "stable-order-1")
 
+    def test_redirects_are_not_followed_when_sending_credentials(self):
+        session = FakeSession(FakeResponse(302, {"location": "https://attacker.example"}))
+        client = BoomPayClient(api_key="secret", session=session)
+        with self.assertRaises(BoomPayError):
+            client.get_balance()
+        self.assertFalse(session.kwargs[1]["allow_redirects"])
+
     def test_x_api_key_auth_is_supported(self):
         session = FakeSession(FakeResponse(200, {"balance": "10"}))
         client = BoomPayClient(api_key="secret", auth_scheme="X-API-Key", session=session)
