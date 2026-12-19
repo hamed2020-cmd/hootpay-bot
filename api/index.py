@@ -78,12 +78,33 @@ def db_set(k, v):
         print("REDIS SET FAIL")
         REDIS_DOWN = True
 
+WIPE_CATALOG_LUA = """
+local pending_raw = redis.call('GET', KEYS[2])
+local pending = pending_raw and cjson.decode(pending_raw) or {}
+if #pending > 0 then return 0 end
+redis.call('SET', KEYS[1], '[]')
+redis.call('SET', KEYS[3], '{}')
+redis.call('SET', KEYS[4], '[]')
+redis.call('SET', KEYS[5], '[]')
+return 1
+"""
+
 def wipe_all():
-    # Catalog reset must never discard pending financial operations or orders.
-    db_set("hootpay:products", [])
-    db_set("hootpay:custom_cats", {})
-    db_set("hootpay:hidden_cats", [])
-    db_set("hootpay:deleted_cats", [])
+    # Fail closed: never clear products while a purchase is awaiting settlement.
+    if not redis or REDIS_DOWN:
+        return False
+    try:
+        result = redis.eval(
+            WIPE_CATALOG_LUA,
+            keys=["hootpay:products", "hootpay:pending_orders",
+                  "hootpay:custom_cats", "hootpay:hidden_cats",
+                  "hootpay:deleted_cats"],
+            args=[]
+        )
+        return int(result) == 1
+    except Exception:
+        print("CATALOG WIPE FAILED")
+        return False
 
 DEFAULT_PRODUCTS = []
 PREVIEW_IDS = {"1","2","3","4","5","6","7","8"}
@@ -644,10 +665,14 @@ def handle(upd):
         if text.startswith("/start"):
             send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>", bottom=True); clear_state(uid)
         elif text.startswith("/wipe"):
-            if is_admin(uid): wipe_all(); send(chat_id, "✅ اتمسح كل حاجة - المتجر بقى فاضي خالص.")
+            if is_admin(uid):
+                if wipe_all(): send(chat_id, "✅ اتمسحت منتجات المتجر وأقسامه.")
+                else: send(chat_id, "⚠️ لا يمكن مسح المتجر الآن: قاعدة البيانات غير متاحة أو توجد طلبات شراء معلقة. عالج الطلبات أولاً.")
             else: send(chat_id, "❌ انت مش أدمن.")
         elif text.startswith("/reset"):
-            if is_admin(uid): wipe_all(); send(chat_id, "✅ اتمسحت كل المنتجات، المتجر بقى فاضي.")
+            if is_admin(uid):
+                if wipe_all(): send(chat_id, "✅ اتمسحت منتجات المتجر وأقسامه.")
+                else: send(chat_id, "⚠️ لا يمكن مسح المتجر الآن: قاعدة البيانات غير متاحة أو توجد طلبات شراء معلقة. عالج الطلبات أولاً.")
             else: send(chat_id, "❌ انت مش أدمن.")
         elif text.startswith("/admin"):
             if is_admin(uid): admin_panel(chat_id)
@@ -673,7 +698,8 @@ def handle_cb(uid, chat_id, msg_id, data):
         edit(chat_id, msg_id, "❌ انت مش أدمن.")
         return
     if data=="admin_wipe":
-        wipe_all(); edit(chat_id, msg_id, "✅ اتمسح كل حاجة - المتجر بقى فاضي.")
+        if wipe_all(): edit(chat_id, msg_id, "✅ اتمسحت منتجات المتجر وأقسامه.")
+        else: edit(chat_id, msg_id, "⚠️ لا يمكن مسح المتجر الآن: قاعدة البيانات غير متاحة أو توجد طلبات شراء معلقة. عالج الطلبات أولاً.")
     elif data=="admin_commission":
         rate=get_marketplace_commission_rate()
         total=get_marketplace_commission_total()
