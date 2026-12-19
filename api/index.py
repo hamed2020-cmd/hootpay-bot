@@ -1059,11 +1059,19 @@ def submit_boompay_provider_order(oid):
     if customer_data is None:
         mark_boompay_submission_blocked_atomic(oid, "CUSTOMER_DATA_DECRYPTION_FAILED")
         return {"status": "blocked", "reason": "customer_data_unavailable"}
+    try:
+        required_fields = json.loads(order.get("required_fields_json") or "[]")
+    except (TypeError, ValueError):
+        mark_boompay_submission_blocked_atomic(oid, "INPUT_VALIDATION_FAILED")
+        return {"status": "blocked", "reason": "product_metadata_invalid"}
+    if not isinstance(required_fields, list):
+        mark_boompay_submission_blocked_atomic(oid, "INPUT_VALIDATION_FAILED")
+        return {"status": "blocked", "reason": "product_metadata_invalid"}
     product = {
         "provider_id": order.get("provider_id"),
         "delivery_type": order.get("delivery_type", ""),
         "input_key": order.get("input_key", ""),
-        "required_fields": order.get("required_fields") or [],
+        "required_fields": required_fields,
     }
     supplier_product = (str(product["delivery_type"]).strip().lower() == "supplier"
                         or bool(str(product["input_key"]).strip()))
@@ -1214,7 +1222,7 @@ def reserve_boompay_order_atomic(uid, product, oid, catalog_version, customer_da
         result = redis.eval(
             BOOMPAY_RESERVE_LUA,
             keys=[f"hootpay:user:{uid}", BOOMPAY_PENDING_KEY, BOOMPAY_CATALOG_KEY],
-            args=[str(uid), json.dumps(product, ensure_ascii=False), str(oid), str(int(time.time())), str(catalog_version), provider_idempotency_key(oid), str(customer_data_enc)]
+            args=[str(uid), json.dumps(product, ensure_ascii=False), str(oid), str(int(time.time())), str(catalog_version), provider_idempotency_key(oid), str(customer_data_enc), json.dumps(product.get("required_fields") or [], ensure_ascii=False)]
         )
         if isinstance(result, bytes): result = result.decode()
         if isinstance(result, str):
@@ -1262,7 +1270,7 @@ local order={oid=ARGV[3],uid=ARGV[1],provider='boompay',
  provider_usd=tostring(product.price_usd),fx_rate=tostring(product.fx_rate),
  fx_date=tostring(product.fx_date),margin_percent=5,price=price,
  delivery_type=tostring(product.delivery_type or ''),input_key=tostring(product.input_key or ''),
- required_fields=product.required_fields or {},
+ required_fields_json=ARGV[8],
  use_top=use_top,use_earn=use_earn,status='awaiting_manual_fulfillment',
  fulfillment_mode='manual',provider_idempotency_key=ARGV[6],provider_submission_state='not_submitted',
  customer_data_enc=ARGV[7],created_at=tonumber(ARGV[4])}
