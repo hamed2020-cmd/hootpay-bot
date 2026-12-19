@@ -1116,7 +1116,7 @@ def boompay_store_keyboard():
 def tg(m,d):
     try: requests.post(f"{API}/{m}", json=d, timeout=10)
     except: pass
-BOTTOM_KB = {"keyboard":[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"},{"text":"📋 طلباتي"}],[{"text":"👤 حسابي"},{"text":"💸 بيع"},{"text":"➕ شحن"}],[{"text":"🏧 سحب"},{"text":"🆘 الدعم"}]],"resize_keyboard":True,"is_persistent":True}
+BOTTOM_KB = {"keyboard":[[{"text":"🏠 القائمة"},{"text":"🏪 BoomPay"},{"text":"💰 الرصيد"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"},{"text":"💸 بيع"}],[{"text":"➕ شحن"},{"text":"🏧 سحب"},{"text":"🆘 الدعم"}]],"resize_keyboard":True,"is_persistent":True}
 def send(chat_id, text, kb=None, bottom=False):
     d={"chat_id":chat_id,"text":text,"parse_mode":"HTML"}
     if kb: d["reply_markup"]={"inline_keyboard":kb}
@@ -1222,6 +1222,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             [{"text":"➕ إضافة / تغيير مفتاح API","callback_data":"admin_boompay_set"}],
             [{"text":"🔎 اختبار الاتصال","callback_data":"admin_boompay_test"}],
             [{"text":"📚 معاينة كتالوج BoomPay","callback_data":"admin_boompay_catalog"}],
+            [{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}],
+            [{"text":"📦 طلبات BoomPay اليدوية","callback_data":"admin_boompay_orders"}],
             [{"text":"🔑 طريقة المصادقة: " + get_boompay_auth_scheme(),"callback_data":"admin_boompay_auth"}],
             [{"text":"🌐 تغيير رابط API","callback_data":"admin_boompay_url"}],
             [{"text":"🗑 حذف المفتاح","callback_data":"admin_boompay_clear"}],
@@ -1236,6 +1238,77 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ إعداد WEBHOOK_SECRET غير مكتمل. يلزم سر عشوائي قوي (32 حرفًا على الأقل) لتشفير المفتاح قبل حفظه."); return
         save_state(uid, {"step":"boompay_api_key"})
         edit(chat_id, msg_id, "🔑 ابعت مفتاح BoomPay API في الرسالة التالية.\\n\\nسيتم تشفيره وحفظه في Redis، ومحاولة حذف رسالتك فور استلامها. لن أعرض المفتاح مرة أخرى.")
+
+    elif data=="admin_boompay_sync":
+        try:
+            snapshot=refresh_boompay_catalog()
+            edit(chat_id,msg_id,f"✅ تمت مزامنة كتالوج BoomPay.\\n\\nالمنتجات المتاحة: ${len(snapshot['products'])}\\nسعر الصرف المرجعي: ${esc(snapshot['fx_rate'])} ج لكل دولار\\nتاريخ السعر: ${esc(snapshot['fx_date'])}\\n\\nتم استبعاد المنتجات غير المتاحة أو غير المؤكدة، ولم يتم إنشاء أي طلب لدى المزود.",[[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}]])
+        except BoomPayNotConfigured:
+            edit(chat_id,msg_id,"⚠️ أضف مفتاح BoomPay أولاً.")
+        except BoomPayError:
+            edit(chat_id,msg_id,"❌ تعذرت المزامنة. لم يتم تغيير الكتالوج الحالي.")
+        except Exception:
+            edit(chat_id,msg_id,"❌ تعذرت المزامنة أو حفظ الكتالوج بأمان.")
+    elif data=="admin_boompay_orders":
+        if not redis or REDIS_DOWN:
+            edit(chat_id,msg_id,"⚠️ قاعدة البيانات غير متاحة."); return
+        orders=get_boompay_pending()
+        if not orders:
+            edit(chat_id,msg_id,"📦 لا توجد طلبات BoomPay معلقة.",[[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}]]); return
+        kb=[]
+        for order in orders[:20]:
+            label=f"{order.get('name','منتج')} — {order.get('price',0)} ج — {order.get('uid','')}"
+            kb.append([{"text":"✅ تسجيل التسليم: "+label[:35],"callback_data":"bp_admin_done:"+str(order.get('oid',''))}])
+            kb.append([{"text":"❌ رفض واسترجاع: "+str(order.get('oid','')),"callback_data":"bp_admin_no:"+str(order.get('oid',''))}])
+        kb.append([{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}])
+        edit(chat_id,msg_id,"📦 <b>طلبات BoomPay — تنفيذ يدوي</b>\\n\\nنفّذ الطلب من لوحة المزود خارج Hoot Pay أولًا. عند النجاح سجّل المرجع وبيانات التسليم. لا يوجد إرسال تلقائي للمزود.",kb)
+    elif data.startswith("bp_admin_done:"):
+        oid=data.split(":",1)[1]
+        order=next((x for x in get_boompay_pending() if str(x.get("oid"))==oid),None)
+        if not order:
+            edit(chat_id,msg_id,"الطلب غير موجود أو اتعالج بالفعل."); return
+        save_state(uid,{"step":"boompay_fulfill","oid":oid})
+        edit(chat_id,msg_id,"ابعت في رسالة واحدة: رقم مرجع الطلب عند المزود ثم | ثم بيانات التسليم للعميل.\\nمثال: BP-123 | كود التفعيل أو بيانات الحساب")
+    elif data.startswith("bp_admin_no:"):
+        oid=data.split(":",1)[1]
+        order=next((x for x in get_boompay_pending() if str(x.get("oid"))==oid),None)
+        if not order:
+            edit(chat_id,msg_id,"الطلب غير موجود أو اتعالج بالفعل."); return
+        save_state(uid,{"step":"boompay_reject_reason","oid":oid})
+        edit(chat_id,msg_id,"ابعت سبب رفض الطلب. سيتم إرجاع المبلغ المحجوز للعميل بعد تسجيل السبب.")
+    elif data.startswith("bp_item:"):
+        snapshot=get_boompay_catalog()
+        products=snapshot.get("products",[]) if snapshot else []
+        try: index=int(data.split(":",1)[1])
+        except: index=-1
+        if index<0 or index>=len(products) or time.time()-int(snapshot.get("updated_at",0))>21600:
+            edit(chat_id,msg_id,"⚠️ الكتالوج غير متاح أو انتهت صلاحيته. اطلب من الأدمن تحديثه."); return
+        item=products[index]
+        edit(chat_id,msg_id,f"🛍 <b>${esc(item.get('name') or item.get('provider_id'))}</b>\\n\\n💵 سعر المزود: ${esc(item.get('price_usd'))}\\n💰 سعر العميل: ${esc(item.get('customer_price_egp'))} ج\\n📅 سعر الصرف بتاريخ: ${esc(item.get('fx_date'))}\\n\\nالتنفيذ يدوي بعد حجز المبلغ ومراجعة الأدمن.",[[{"text":"🛒 اطلب المنتج","callback_data":f"bp_buy:{index}"}],[{"text":"⬅ متجر BoomPay","callback_data":"bp_store"}]])
+    elif data.startswith("bp_buy:"):
+        if not redis or REDIS_DOWN:
+            edit(chat_id,msg_id,"⚠️ الشراء متوقف لحماية رصيدك؛ قاعدة البيانات غير متاحة."); return
+        snapshot=get_boompay_catalog()
+        products=snapshot.get("products",[]) if snapshot else []
+        try: index=int(data.split(":",1)[1])
+        except: index=-1
+        if index<0 or index>=len(products) or time.time()-int(snapshot.get("updated_at",0))>21600:
+            edit(chat_id,msg_id,"⚠️ سعر المنتج أو الكتالوج قديم. لم يتم حجز أي مبلغ؛ اطلب تحديث الكتالوج."); return
+        item=products[index]
+        order,error=reserve_boompay_order_atomic(uid,item,uuid.uuid4().hex[:16])
+        if error:
+            messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ."}
+            edit(chat_id,msg_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
+        edit(chat_id,msg_id,f"✅ تم استلام طلب BoomPay وحجز ${esc(order['price'])} ج.\\n\\n🛍 ${esc(order['name'])}\\n🆔 رقم الطلب: <code>${esc(order['oid'])}</code>\\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.\\nلم يتم إرسال أي طلب تلقائي إلى BoomPay.")
+        send(ADMIN_ID,f"📦 <b>طلب BoomPay يدوي جديد</b>\\nالمنتج: ${esc(order['name'])}\\nالسعر: ${esc(order['price'])} ج\\nالعميل: ${esc(uid)}\\nرقم الطلب: <code>${esc(order['oid'])}</code>\\nتكلفة المزود: ${esc(order['provider_usd'])}\\nمرجع سعر الصرف: ${esc(order['fx_rate'])} بتاريخ ${esc(order['fx_date'])}")
+    elif data=="bp_store":
+        snapshot=get_boompay_catalog()
+        products=snapshot.get("products",[]) if snapshot else []
+        if not products or time.time()-int(snapshot.get("updated_at",0))>21600:
+            edit(chat_id,msg_id,"🛍 متجر BoomPay غير متاح حاليًا. اطلب من الأدمن تحديث الكتالوج.")
+            return
+        edit(chat_id,msg_id,f"🛍 <b>متجر BoomPay</b>\\nعدد المنتجات المتاحة: ${len(products)}\\nآخر تحديث: ${time.strftime('%Y-%m-%d %H:%M UTC',time.gmtime(snapshot.get('updated_at',0)))}",boompay_store_keyboard())
+
     elif data=="admin_boompay_catalog":
         try:
             payload = build_boompay_client().get_products()
@@ -1586,6 +1659,12 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         edit(chat_id, msg_id, "✅ اتحذفت." if removed else "المنتج مش موجود أو اتحذف بالفعل.")
 
 def handle_text(uid, chat_id, text):
+    if text in ("🏪 BoomPay","BoomPay","/boompay"):
+        snapshot=get_boompay_catalog()
+        products=snapshot.get("products",[]) if snapshot else []
+        if not products or time.time()-int(snapshot.get("updated_at",0))>21600:
+            send(chat_id,"🛍 متجر BoomPay غير متاح حاليًا. الإدارة تحتاج إلى تحديث الكتالوج أولًا."); return
+        send(chat_id,f"🛍 <b>متجر BoomPay</b>\\nعدد المنتجات المتاحة: ${len(products)}\\nالأسعار بالجنيه وتشمل هامش الخدمة.",boompay_store_keyboard()); return
     if text in ("🏠 القائمة","القائمة"):
         kb=cats_kb()
         if not kb: send(chat_id, "🛒 <b>المتجر فاضي - مفيش منتجات خالص</b>"); return
