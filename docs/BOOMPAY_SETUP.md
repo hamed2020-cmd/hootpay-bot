@@ -54,6 +54,13 @@ The Telegram Manual storefront is implemented on this feature branch: admins syn
 - The BoomPay admin panel includes a read-only readiness report for durable Redis storage, encryption configuration, the encrypted provider key, and `CRON_SECRET` length.
 - External scheduler configuration, provider wallet funding, the live order/delivery/refund lifecycle, and the provider's activation-info follow-up schema are reported as incomplete or requiring external verification. The bot does not guess these states.
 - The report never displays secrets and never changes the effective fulfillment mode. Automatic remains hard-locked to Manual regardless of the diagnostic results.
+## Persistent external worker runner
+
+- `scripts/boompay_worker.py` is a portable long-running runner for a background-service host. It calls `POST /internal/boompay/worker` over HTTPS and defaults to a five-second interval.
+- Configure `HOOTPAY_WORKER_URL` as the full HTTPS endpoint ending in `/internal/boompay/worker`, and configure `CRON_SECRET` to the exact same random value (at least 32 characters) configured on the web deployment. Optionally set `BOOMPAY_WORKER_INTERVAL_SECONDS` (minimum five seconds).
+- Start it as a persistent background process with `python scripts/boompay_worker.py`; do not use a once-per-minute cron for this worker.
+- The runner rejects non-HTTPS or unexpected endpoint URLs, refuses redirects so the bearer secret cannot be forwarded, never logs the secret, and stops on authentication/configuration errors. Temporary network failures are retried.
+- The runner is code only: no external worker host or scheduler has been provisioned. It remains safe while the app is Manual because the protected endpoint returns a no-op. Do not deploy/activate it for live fulfillment until the provider integration gates and test account lifecycle are verified.
 ## Operating safety
 
 - Manual Telegram storefront is available in this feature branch only; it is not live until a deployment is explicitly approved.
