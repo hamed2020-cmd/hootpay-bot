@@ -8,15 +8,19 @@ class FakeRedis:
     def __init__(self):
         self.values = {}
         self.ping_ok = True
+
     def ping(self):
         if not self.ping_ok:
             raise RuntimeError("redis_unavailable")
         return "PONG"
+
     def set(self, key, value):
         self.values[key] = value
         return "OK"
+
     def get(self, key):
         return self.values.get(key)
+
     def delete(self, key):
         self.values.pop(key, None)
         return 1
@@ -28,7 +32,11 @@ class AdminBoomPaySettingsTests(unittest.TestCase):
         self.patches = [
             patch.object(bot, "redis", self.redis),
             patch.object(bot, "REDIS_DOWN", False),
-            patch.object(bot, "WEBHOOK_SECRET", "test-webhook-secret-that-is-long-enough-123456"),
+            patch.object(
+                bot,
+                "BOOMPAY_ENCRYPTION_SECRET",
+                "test-boompay-encryption-secret-long-enough-123456",
+            ),
             patch.object(bot, "CRON_SECRET", "test-cron-secret-that-is-long-enough-123456"),
         ]
         for item in self.patches:
@@ -51,8 +59,8 @@ class AdminBoomPaySettingsTests(unittest.TestCase):
         self.assertTrue(bot.delete_boompay_api_key())
         self.assertIsNone(bot.load_boompay_api_key())
 
-    def test_short_webhook_secret_disables_storage(self):
-        with patch.object(bot, "WEBHOOK_SECRET", "too-short"):
+    def test_short_encryption_secret_disables_storage(self):
+        with patch.object(bot, "BOOMPAY_ENCRYPTION_SECRET", "too-short"):
             self.assertFalse(bot.save_boompay_api_key("secret"))
             self.assertIsNone(bot.load_boompay_api_key())
 
@@ -61,13 +69,14 @@ class AdminBoomPaySettingsTests(unittest.TestCase):
             self.assertFalse(bot.save_boompay_api_key("secret"))
             self.assertIsNone(bot.load_boompay_api_key())
 
-
     def test_global_fulfillment_mode_defaults_and_fails_closed_to_manual(self):
         self.assertEqual(bot.get_boompay_fulfillment_mode(), "manual")
         self.redis.set("hootpay:settings:boompay_fulfillment_mode", "automatic")
         self.assertEqual(bot.get_boompay_fulfillment_mode(), "manual")
         self.assertTrue(bot.save_boompay_fulfillment_mode("manual"))
-        self.assertEqual(self.redis.get("hootpay:settings:boompay_fulfillment_mode"), "manual")
+        self.assertEqual(
+            self.redis.get("hootpay:settings:boompay_fulfillment_mode"), "manual"
+        )
         self.assertFalse(bot.save_boompay_fulfillment_mode("automatic"))
         self.assertEqual(bot.get_boompay_fulfillment_mode(), "manual")
 
@@ -113,8 +122,6 @@ class AdminBoomPaySettingsTests(unittest.TestCase):
 
     def test_base_url_requires_https_public_host_and_is_persisted(self):
         self.assertTrue(bot.save_boompay_base_url("https://sandbox.boompay.example/v1"))
-        # The HTTP client appends /v1 endpoints, so a pasted /v1 suffix
-        # must be normalized rather than duplicated in the final request URL.
         self.assertEqual(bot.get_boompay_base_url(), "https://sandbox.boompay.example")
         self.assertTrue(bot.save_boompay_base_url("https://sandbox.boompay.example/"))
         self.assertEqual(bot.get_boompay_base_url(), "https://sandbox.boompay.example")
@@ -130,7 +137,6 @@ class AdminBoomPaySettingsTests(unittest.TestCase):
             self.assertFalse(bot.save_boompay_auth_scheme("X-API-Key"))
             self.assertFalse(bot.save_boompay_base_url("https://api.example.com"))
 
-
     def test_worker_endpoint_rejects_missing_or_invalid_secret(self):
         client = bot.app.test_client()
         with patch.object(bot, "CRON_SECRET", ""):
@@ -144,7 +150,9 @@ class AdminBoomPaySettingsTests(unittest.TestCase):
 
     def test_worker_endpoint_invokes_worker_only_after_authentication(self):
         client = bot.app.test_client()
-        with patch.object(bot, "run_boompay_worker", return_value={"ok": True, "mode": "manual"}) as run:
+        with patch.object(
+            bot, "run_boompay_worker", return_value={"ok": True, "mode": "manual"}
+        ) as run:
             response = client.post(
                 "/internal/boompay/worker",
                 headers={"Authorization": "Bearer " + bot.CRON_SECRET},
@@ -152,7 +160,6 @@ class AdminBoomPaySettingsTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["mode"], "manual")
         run.assert_called_once_with()
-
 
     def test_worker_is_strict_noop_in_manual_mode(self):
         with patch.object(bot, "get_boompay_fulfillment_mode", return_value="manual"), \
