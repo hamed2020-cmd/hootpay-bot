@@ -987,15 +987,15 @@ def get_boompay_catalog():
 def get_boompay_pending():
     return get_list(BOOMPAY_PENDING_KEY)
 
-def reserve_boompay_order_atomic(uid, product, oid):
+def reserve_boompay_order_atomic(uid, product, oid, catalog_version):
     if not redis or REDIS_DOWN:
         return None, "database"
     try:
         get_user(str(uid))
         result = redis.eval(
             BOOMPAY_RESERVE_LUA,
-            keys=[f"hootpay:user:{uid}", BOOMPAY_PENDING_KEY],
-            args=[str(uid), json.dumps(product, ensure_ascii=False), str(oid), str(int(time.time()))]
+            keys=[f"hootpay:user:{uid}", BOOMPAY_PENDING_KEY, BOOMPAY_CATALOG_KEY],
+            args=[str(uid), json.dumps(product, ensure_ascii=False), str(oid), str(int(time.time())), str(catalog_version)]
         )
         if isinstance(result, bytes): result = result.decode()
         if isinstance(result, str):
@@ -1016,6 +1016,10 @@ BOOMPAY_RESERVE_LUA = """
 local user_raw=redis.call('GET',KEYS[1])
 if not user_raw then return -3 end
 local user=cjson.decode(user_raw)
+local catalog_raw=redis.call('GET',KEYS[3])
+if not catalog_raw then return -3 end
+local catalog=cjson.decode(catalog_raw)
+if tostring(catalog.version or '')~=ARGV[5] then return -3 end
 local pending_raw=redis.call('GET',KEYS[2])
 local pending=pending_raw and cjson.decode(pending_raw) or {}
 local product=cjson.decode(ARGV[2])
@@ -1087,6 +1091,18 @@ redis.call('SET',KEYS[3],cjson.encode(user))
 redis.call('SET',KEYS[4],cjson.encode(history))
 return 1
 """
+
+def decrypt_boompay_delivery(order):
+    encrypted = order.get("delivery")
+    if not encrypted:
+        return ""
+    cipher = boompay_fernet()
+    if cipher is None:
+        return ""
+    try:
+        return cipher.decrypt(str(encrypted).encode("ascii")).decode("utf-8")
+    except Exception:
+        return ""
 
 def settle_boompay_order_atomic(oid, action, reference="", delivery=""):
     if not redis or REDIS_DOWN or action not in ("completed", "rejected"):
@@ -1310,7 +1326,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if version!=str(snapshot.get("version","") if snapshot else "") or index<0 or index>=len(products) or time.time()-int(snapshot.get("updated_at",0))>21600:
             edit(chat_id,msg_id,"⚠️ سعر المنتج أو الكتالوج قديم. لم يتم حجز أي مبلغ؛ اطلب تحديث الكتالوج."); return
         item=products[index]
-        order,error=reserve_boompay_order_atomic(uid,item,uuid.uuid4().hex[:16])
+        order,error=reserve_boompay_order_atomic(uid,item,uuid.uuid4().hex[:16],version)
         if error:
             messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ."}
             edit(chat_id,msg_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
@@ -1695,7 +1711,13 @@ def handle_text(uid, chat_id, text):
         if po: txt+="⏳ <b>طلبات المتجر العادي:</b>\n"+"\n".join([f"- {esc(x['name'])} - {esc(x['price'])} ج (معلق)" for x in po])+"\n\n"
         if bp_pending: txt+="🛍 <b>طلبات BoomPay المعلقة:</b>\n"+"\n".join([f"- {esc(x.get('name'))} - {esc(x.get('price'))} ج (تنفيذ يدوي — {esc(x.get('oid'))})" for x in bp_pending])+"\n\n"
         if u["orders"]: txt+="✅ <b>طلبات مكتملة:</b>\n"+"\n".join([f"- {esc(o['name'])} - {esc(o['price'])} ج" for o in u["orders"]])+"\n"
-        if bp_history: txt+="📚 <b>سجل BoomPay:</b>\n"+"\n".join([f"- {esc(x.get('name'))} - {esc(x.get('price'))} ج — {'مكتمل' if x.get('status')=='completed' else 'مرفوض/مسترجع'}" for x in bp_history])+"\n"
+        if bp_history:
+            txt+="📚 <b>سجل BoomPay:</b>\n"+"\n".join([f"- {esc(x.get('name'))} - {esc(x.get('price'))} ج — {'مكتمل' if x.get('status')=='completed' else 'مرفوض/مسترجع'}" for x in bp_history])+"\n"
+            for completed in bp_history:
+                if completed.get("status")=="completed":
+                    delivery=decrypt_boompay_delivery(completed)
+                    if delivery:
+                        txt+=f"\n🔐 <b>بيانات تسليم {esc(completed.get('name'))}:</b>\n<code>{esc(delivery)}</code>\n"
         if not po and not bp_pending and not u["orders"] and not bp_history: txt="📦 مفيش طلبات."
         send(chat_id, txt); return
     if text in ("👤 حسابي","حسابي"):
