@@ -9,7 +9,8 @@ BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMIN_ID = os.environ.get("ADMIN_ID", "")
 UPSTASH_URL = os.environ.get("UPSTASH_REDIS_REST_URL", "")
 UPSTASH_TOKEN = os.environ.get("UPSTASH_REDIS_REST_TOKEN", "")
-WEBHOOK_SECRET = os.environ.get("WEBHOOK_SECRET", "")
+TELEGRAM_BOOMPAY_ENCRYPTION_SECRET = os.environ.get("TELEGRAM_BOOMPAY_ENCRYPTION_SECRET", "")
+BOOMPAY_ENCRYPTION_SECRET = os.environ.get("BOOMPAY_ENCRYPTION_SECRET", "")
 CRON_SECRET = os.environ.get("CRON_SECRET", "")
 QSTASH_TOKEN = os.environ.get("QSTASH_TOKEN", "")
 QSTASH_CURRENT_SIGNING_KEY = os.environ.get("QSTASH_CURRENT_SIGNING_KEY", "")
@@ -36,12 +37,12 @@ def is_admin(uid):
     return str(ADMIN_ID) != "" and str(uid) == str(ADMIN_ID)
 
 def boompay_fernet():
-    # Reuse the dedicated webhook secret as the encryption root; never store
-    # the provider key in plaintext or in process-local fallback memory.
-    if not WEBHOOK_SECRET or len(WEBHOOK_SECRET) < 32:
+    # BoomPay encryption is deliberately isolated from Telegram webhook auth.
+    # Never store the provider key in plaintext or process-local fallback memory.
+    if not BOOMPAY_ENCRYPTION_SECRET or len(BOOMPAY_ENCRYPTION_SECRET) < 32:
         return None
     derived = base64.urlsafe_b64encode(hashlib.sha256(
-        ("hootpay-boompay-settings:" + WEBHOOK_SECRET).encode("utf-8")
+        ("hootpay-boompay-settings:" + BOOMPAY_ENCRYPTION_SECRET).encode("utf-8")
     ).digest())
     return Fernet(derived)
 
@@ -1247,7 +1248,7 @@ def format_boompay_readiness():
         return "⚪ يحتاج تحقق خارجي"
     rows = [
         ("اتصال Redis الدائم (Ping ناجح)", checks["storage"]),
-        ("مفتاح التشفير WEBHOOK_SECRET", checks["encryption"]),
+        ("مفتاح التشفير BOOMPAY_ENCRYPTION_SECRET", checks["encryption"]),
         ("CRON_SECRET للواجهة القديمة فقط (غير مطلوب مع QStash)", checks["cron_secret"]),
         ("مفتاح BoomPay محفوظ ومشفّر", checks["provider_key"]),
         ("إعدادات Upstash QStash وتوقيع الطلبات", checks["scheduler"]),
@@ -1811,9 +1812,9 @@ def boompay_poll_endpoint():
 @app.route("/api/index", methods=["GET","POST"])
 def webhook():
     if request.method=="GET": return jsonify({"ok":True})
-    if WEBHOOK_SECRET:
+    if TELEGRAM_BOOMPAY_ENCRYPTION_SECRET:
         got = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
-        if not hmac.compare_digest(got, WEBHOOK_SECRET):
+        if not hmac.compare_digest(got, TELEGRAM_BOOMPAY_ENCRYPTION_SECRET):
             return jsonify({"ok":False}), 403
     upd=request.get_json(force=True, silent=True) or {}
     try: handle(upd)
@@ -1906,7 +1907,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not redis or REDIS_DOWN:
             edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم طلب المفتاح أو حفظه."); return
         if boompay_fernet() is None:
-            edit(chat_id, msg_id, "⚠️ إعداد WEBHOOK_SECRET غير مكتمل. يلزم سر عشوائي قوي (32 حرفًا على الأقل) لتشفير المفتاح قبل حفظه."); return
+            edit(chat_id, msg_id, "⚠️ إعداد BOOMPAY_ENCRYPTION_SECRET غير مكتمل. يلزم سر عشوائي قوي (32 حرفًا على الأقل) لتشفير المفتاح قبل حفظه."); return
         save_state(uid, {"step":"boompay_api_key"})
         edit(chat_id, msg_id, "🔑 ابعت مفتاح BoomPay API في الرسالة التالية.\\n\\nسيتم تشفيره وحفظه في Redis، ومحاولة حذف رسالتك فور استلامها. لن أعرض المفتاح مرة أخرى.")
 
@@ -1943,7 +1944,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         save_state(uid,{"step":"boompay_fulfill","oid":oid})
         customer_data=decrypt_boompay_customer_data(order)
         if order.get("customer_data_enc") and customer_data is None:
-            edit(chat_id,msg_id,"⚠️ تعذر فك تشفير بيانات العميل. لا تكمل تنفيذ الطلب؛ راجع WEBHOOK_SECRET وإعدادات التشفير أولًا.")
+            edit(chat_id,msg_id,"⚠️ تعذر فك تشفير بيانات العميل. لا تكمل تنفيذ الطلب؛ راجع BOOMPAY_ENCRYPTION_SECRET وإعدادات التشفير أولًا.")
             return
         if isinstance(customer_data,dict):
             customer_lines="\\n".join("• "+esc(k)+": "+esc(v) for k,v in customer_data.items())
@@ -2483,7 +2484,7 @@ def handle_text(uid, chat_id, text, chat_type=""):
         if not api_key or len(api_key) > 4096 or any(ch.isspace() for ch in api_key):
             send(chat_id, "❌ المفتاح غير صالح. ابعت قيمة API Key فقط بدون مسافات أو أسطر."); return
         if not save_boompay_api_key(api_key):
-            send(chat_id, "⚠️ لم يتم حفظ المفتاح. تأكد من اتصال Redis وإعداد WEBHOOK_SECRET. لم يتم تخزينه في الذاكرة المؤقتة."); return
+            send(chat_id, "⚠️ لم يتم حفظ المفتاح. تأكد من اتصال Redis وإعداد BOOMPAY_ENCRYPTION_SECRET. لم يتم تخزينه في الذاكرة المؤقتة."); return
         clear_state(uid)
         send(chat_id, "✅ تم حفظ مفتاح BoomPay مشفّرًا. استخدم «اختبار الاتصال» للتأكد من صلاحيته.")
         return
