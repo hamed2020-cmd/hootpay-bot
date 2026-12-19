@@ -17,6 +17,7 @@
 - The adapter recognizes documented provider conflict codes (including `IDEMPOTENCY_IN_PROGRESS`) without exposing provider response bodies or credentials.
 - Order response normalization requires a public `code` and `status`; the documented states are classified as pending (`QUEUED`, `PAID_PENDING_DELIVERY`, `MANUAL_PENDING`, `AWAITING_ACTIVATION_INFO`), success (`COMPLETED`), and failure/support (`FAILED`, `CANCELLED`, `SUPPORT_REQUIRED`). Unknown future states remain unknown and must not be treated as success or failure.
 - Product parsing accepts the catalog's `id` (or `product_id`) identifier and preserves `delivery_type`, `input_key`, `required_fields`, and nullable `stock`; it rejects unknown catalog shapes and does not assume availability.
+- `extract_balance_usd` validates the reseller wallet balance as a non-negative USD amount. `build_order_payload` builds the documented supplier `input` or local/manual `customer_data` shape and rejects missing required customer fields before submission.
 - EGP pricing uses `Decimal`; the approved default is nearest Egyptian piastre (0.01 EGP) with `ROUND_HALF_UP`. Telegram storefront margin is 5%; the 3% Hoot Pay API margin helper exists, but API customer checkout is not implemented yet.
 - Offline unit tests cover missing credentials, sanitized provider errors, idempotency headers, both auth methods, catalog normalization, and pricing.
 
