@@ -98,6 +98,38 @@ class BoomPayClient:
             raise BoomPayError("BoomPay returned an unexpected redirect.")
         if response.status_code == 401:
             raise BoomPayError("BoomPay rejected the configured credentials.")
+        if response.status_code == 403:
+            # Surface only a short, sanitized provider diagnostic. Never expose
+            # headers, request data, or arbitrary response bodies to the admin UI.
+            diagnostic = ""
+            try:
+                payload = response.json()
+                if isinstance(payload, dict):
+                    code = payload.get("code")
+                    error = payload.get("error")
+                    message = payload.get("message") or payload.get("detail")
+                    if isinstance(error, dict):
+                        code = code or error.get("code")
+                        message = message or error.get("message")
+                    elif isinstance(error, str):
+                        code = code or error
+                    if isinstance(code, str):
+                        import re
+                        safe_code = re.sub(r"[^A-Za-z0-9_.-]", "", code)[:48]
+                        if safe_code:
+                            diagnostic = f" ({safe_code})"
+                    if isinstance(message, str):
+                        import re
+                        safe_message = message[:240]
+                        safe_message = re.sub(r"(?i)(bearer\\s+)[^\\s,;]+", r"\\1[redacted]", safe_message)
+                        safe_message = re.sub(r"(?i)(api[-_ ]?key\\s*[:=]?\\s*)[^\\s,;]+", r"\\1[redacted]", safe_message)
+                        safe_message = re.sub(r"(?i)bp_[A-Za-z0-9_-]+", "[redacted]", safe_message)
+                        safe_message = re.sub(r"[^\\w\\s.,:;()/_-]", "", safe_message, flags=re.UNICODE)[:180].strip()
+                        if safe_message:
+                            diagnostic += f": {safe_message}"
+            except (ValueError, AttributeError, TypeError):
+                pass
+            raise BoomPayError("BoomPay denied this API request (HTTP 403)" + diagnostic + ".")
         if response.status_code == 402:
             raise BoomPayError("BoomPay reseller wallet has insufficient funds.")
         if response.status_code == 404:
