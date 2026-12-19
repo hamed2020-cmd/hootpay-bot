@@ -37,6 +37,11 @@ class BoomPayNotConfigured(BoomPayError):
     pass
 
 
+class BoomPayUncertainResult(BoomPayError):
+    """A create-order request may have reached the provider; retry only with its same key."""
+    pass
+
+
 class BoomPayConflict(BoomPayError):
     """A documented provider conflict; code is safe to display/log."""
 
@@ -86,6 +91,8 @@ class BoomPayClient:
                 json=json_body, timeout=self.timeout, allow_redirects=False,
             )
         except requests.RequestException:
+            if method.upper() == "POST" and path == "/v1/orders":
+                raise BoomPayUncertainResult("BoomPay order submission outcome is unknown; reuse the same Idempotency-Key.") from None
             raise BoomPayError("BoomPay is temporarily unreachable.") from None
         if 300 <= response.status_code < 400:
             raise BoomPayError("BoomPay returned an unexpected redirect.")
@@ -120,6 +127,8 @@ class BoomPayClient:
                 pass
             raise BoomPayError(f"BoomPay rejected the request ({error_code}).")
         if response.status_code >= 500:
+            if method.upper() == "POST" and path == "/v1/orders":
+                raise BoomPayUncertainResult("BoomPay order submission outcome is unknown; reuse the same Idempotency-Key.")
             raise BoomPayError("BoomPay is temporarily unavailable.")
         if not response.ok:
             raise BoomPayError(f"BoomPay request failed (HTTP {response.status_code}).")
