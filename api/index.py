@@ -1204,7 +1204,13 @@ def get_boompay_fulfillment_mode():
 
 def get_boompay_automatic_readiness():
     """Return non-secret operational checks; this report never unlocks Automatic."""
-    storage_ready = bool(redis) and not REDIS_DOWN
+    storage_ready = False
+    if redis and not REDIS_DOWN:
+        try:
+            ping = getattr(redis, "ping", None)
+            storage_ready = bool(ping and ping())
+        except Exception:
+            storage_ready = False
     encryption_ready = boompay_fernet() is not None
     cron_secret_ready = bool(CRON_SECRET) and len(CRON_SECRET) >= 32
     provider_key_ready = load_boompay_api_key() is not None if storage_ready and encryption_ready else False
@@ -1232,7 +1238,7 @@ def format_boompay_readiness():
             return "❌ غير مكتمل"
         return "⚪ يحتاج تحقق خارجي"
     rows = [
-        ("إعداد Redis للتخزين الدائم (الاتصال يحتاج اختبارًا)", checks["storage"]),
+        ("اتصال Redis الدائم (Ping ناجح)", checks["storage"]),
         ("مفتاح التشفير WEBHOOK_SECRET", checks["encryption"]),
         ("CRON_SECRET بطول آمن", checks["cron_secret"]),
         ("مفتاح BoomPay محفوظ ومشفّر", checks["provider_key"]),
