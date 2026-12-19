@@ -538,7 +538,7 @@ return 1
 
 def settle_regular_order_atomic(order, action):
     if not redis or REDIS_DOWN or action not in ("done", "rejected"):
-        return False
+        return 0
     try:
         oid = str(order.get("oid") or f"legacy-{order.get('uid')}-{order.get('pid')}-{order.get('price')}")
         result = redis.eval(
@@ -554,10 +554,10 @@ def settle_regular_order_atomic(order, action):
                 str(order.get("pid", "")), str(order.get("price", 0))
             ]
         )
-        return int(result) in (1, 2)
+        return int(result)
     except Exception:
         print("REGULAR ORDER SETTLEMENT FAILED")
-        return False
+        return 0
 
 TOPUP_SUBMIT_LUA = """
 local raw=redis.call('GET',KEYS[1])
@@ -933,7 +933,10 @@ def handle_cb(uid, chat_id, msg_id, data):
             seller_net=round(gross-fee,2)
             send(str(x["seller"]), f"💰 تم بيع حسابك: {esc(x['name'])}\nسعر البيع: {gross:.2f} ج\nالعمولة ({rate:g}%): {fee:.2f} ج\nصافي أرباحك المتاح للسحب: {seller_net:.2f} ج")
         else:
-            if not settle_regular_order_atomic(x, "done"):
+            settled=settle_regular_order_atomic(x, "done")
+            if settled == 2:
+                edit(chat_id, msg_id, "الطلب اتعالج بالفعل."); return
+            if settled != 1:
                 edit(chat_id, msg_id, "⚠️ لم يتم تأكيد الطلب. تعذر تحديث الرصيد والطلب بأمان؛ لم يتم اعتماد أي تغيير."); return
         send(str(x["uid"]), f"✅ <b>تم اكتمال طلبك!</b>\n\n🛒 {esc(x['name'])}\n💰 {esc(x['price'])} ج اتخصمت من رصيدك\n\nللاستلام تواصل مع الدعم: {SUPPORT}")
         edit(chat_id, msg_id, f"✅ تم تأكيد الطلب وخصم {esc(x['price'])} ج من العميل {esc(x['uid'])}.")
@@ -949,7 +952,10 @@ def handle_cb(uid, chat_id, msg_id, data):
             if not settle_marketplace_order_atomic(x, "rejected"):
                 edit(chat_id, msg_id, "⚠️ تعذر تنفيذ الاسترجاع بأمان. تأكد من اتصال Upstash Redis، ولم يتم تغيير الأرصدة أو المخزون."); return
         else:
-            if not settle_regular_order_atomic(x, "rejected"):
+            settled=settle_regular_order_atomic(x, "rejected")
+            if settled == 2:
+                edit(chat_id, msg_id, "الطلب اتعالج بالفعل."); return
+            if settled != 1:
                 edit(chat_id, msg_id, "⚠️ تعذر رفض الطلب واسترجاع المبلغ بأمان. لم يتم اعتماد أي تغيير؛ راجع اتصال Upstash وحالة الطلب."); return
         send(str(x["uid"]), f"❌ <b>تم رفض طلبك</b>\n\n🛒 {esc(x['name'])}\n💰 {esc(x['price'])} ج رجعت لرصيدك\n\nتواصل مع الدعم لمعرفة السبب: {SUPPORT}")
         edit(chat_id, msg_id, f"❌ تم رفض الطلب ورجعت الفلوس للعميل {esc(x['uid'])}.")
