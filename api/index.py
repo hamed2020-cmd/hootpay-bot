@@ -1583,13 +1583,34 @@ def settle_boompay_order_atomic(oid, action, reference="", delivery=""):
         print("BOOMPAY SETTLEMENT FAILED")
         return 0
 
-def boompay_store_keyboard(snapshot=None):
-    snapshot=snapshot or get_boompay_catalog()
-    products=snapshot.get("products",[]) if snapshot else []
-    kb=[]
-    for index,item in enumerate(products[:30]):
+BOOMPAY_STORE_PAGE_SIZE = 20
+
+def boompay_store_keyboard(snapshot=None, page=0):
+    snapshot = snapshot or get_boompay_catalog()
+    products = snapshot.get("products", []) if snapshot else []
+    if not isinstance(products, list):
+        products = []
+    try:
+        page = int(page)
+    except (TypeError, ValueError):
+        page = 0
+    page_count = max(1, (len(products) + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
+    page = max(0, min(page, page_count - 1))
+    start = page * BOOMPAY_STORE_PAGE_SIZE
+    end = min(start + BOOMPAY_STORE_PAGE_SIZE, len(products))
+    version = snapshot.get("version", "") if snapshot else ""
+    kb = []
+    for index in range(start, end):
+        item = products[index]
         kb.append([{"text":f"🛍 {item.get('name') or item.get('provider_id')} — {item.get('customer_price_egp')} ج",
-                    "callback_data":f"bp_item:{index}:{snapshot.get('version', '')}"}])
+                    "callback_data":f"bp_item:{index}:{version}:{page}"}])
+    navigation = []
+    if page > 0:
+        navigation.append({"text":"⬅️ السابقة","callback_data":f"bp_page:{page - 1}:{version}"})
+    if page + 1 < page_count:
+        navigation.append({"text":"التالي ➡️","callback_data":f"bp_page:{page + 1}:{version}"})
+    if navigation:
+        kb.append(navigation)
     return kb
 
 def tg(m,d):
@@ -1967,6 +1988,23 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id,msg_id,"الطلب غير موجود أو اتعالج بالفعل."); return
         save_state(uid,{"step":"boompay_reject_reason","oid":oid})
         edit(chat_id,msg_id,"ابعت سبب رفض الطلب. سيتم إرجاع المبلغ المحجوز للعميل بعد تسجيل السبب.")
+    elif data.startswith("bp_page:"):
+        snapshot = get_boompay_catalog()
+        products = snapshot.get("products", []) if snapshot else []
+        parts = data.split(":")
+        try:
+            page = int(parts[1])
+        except (IndexError, TypeError, ValueError):
+            page = -1
+        version = parts[2] if len(parts) > 2 else ""
+        page_count = max(1, (len(products) + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
+        if (not snapshot or version != str(snapshot.get("version", "")) or page < 0
+                or page >= page_count or time.time() - int(snapshot.get("updated_at", 0)) > 21600):
+            edit(chat_id, msg_id, "⚠️ الكتالوج غير متاح أو انتهت صلاحيته. اطلب من الأدمن تحديثه.")
+            return
+        edit(chat_id, msg_id,
+             f"🛍 <b>متجر BoomPay</b>\\nعدد المنتجات المتاحة: {len(products)}\\nالصفحة: {page + 1} من {page_count}",
+             boompay_store_keyboard(snapshot, page))
     elif data.startswith("bp_item:"):
         snapshot=get_boompay_catalog()
         products=snapshot.get("products",[]) if snapshot else []
@@ -1974,10 +2012,14 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         try: index=int(parts[1])
         except: index=-1
         version=parts[2] if len(parts)>2 else ""
+        try:
+            page = int(parts[3]) if len(parts) > 3 else 0
+        except (TypeError, ValueError):
+            page = 0
         if version!=str(snapshot.get("version","") if snapshot else "") or index<0 or index>=len(products) or time.time()-int(snapshot.get("updated_at",0))>21600:
             edit(chat_id,msg_id,"⚠️ الكتالوج غير متاح أو انتهت صلاحيته. اطلب من الأدمن تحديثه."); return
         item=products[index]
-        edit(chat_id,msg_id,f"🛍 <b>{esc(item.get('name') or item.get('provider_id'))}</b>\n\n💵 سعر المزود: ${esc(item.get('price_usd'))}\n💰 سعر العميل: {esc(item.get('customer_price_egp'))} ج\n📅 سعر الصرف بتاريخ: {esc(item.get('fx_date'))}\n\nالتنفيذ يدوي بعد حجز المبلغ ومراجعة الأدمن.",[[{"text":"🛒 اطلب المنتج","callback_data":f"bp_buy:{index}:{version}"}],[{"text":"⬅ متجر BoomPay","callback_data":"bp_store"}]])
+        edit(chat_id,msg_id,f"🛍 <b>{esc(item.get('name') or item.get('provider_id'))}</b>\n\n💵 سعر المزود: ${esc(item.get('price_usd'))}\n💰 سعر العميل: {esc(item.get('customer_price_egp'))} ج\n📅 سعر الصرف بتاريخ: {esc(item.get('fx_date'))}\n\nالتنفيذ يدوي بعد حجز المبلغ ومراجعة الأدمن.",[[{"text":"🛒 اطلب المنتج","callback_data":f"bp_buy:{index}:{version}"}],[{"text":"⬅ متجر BoomPay","callback_data":f"bp_page:{page}:{version}"}]])
     elif data.startswith("bp_buy:"):
         if chat_type != "private":
             edit(chat_id,msg_id,"⚠️ طلبات BoomPay وإدخال بياناتها متاحان في المحادثة الخاصة مع البوت فقط لحماية بياناتك."); return
@@ -2012,7 +2054,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not products or time.time()-int(snapshot.get("updated_at",0))>21600:
             edit(chat_id,msg_id,"🛍 متجر BoomPay غير متاح حاليًا. اطلب من الأدمن تحديث الكتالوج.")
             return
-        edit(chat_id,msg_id,f"🛍 <b>متجر BoomPay</b>\nعدد المنتجات المتاحة: {len(products)}\nآخر تحديث: {time.strftime('%Y-%m-%d %H:%M UTC',time.gmtime(snapshot.get('updated_at',0)))}",boompay_store_keyboard(snapshot))
+        page_count = max(1, (len(products) + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
+        edit(chat_id,msg_id,f"🛍 <b>متجر BoomPay</b>\nعدد المنتجات المتاحة: {len(products)}\nالصفحة: 1 من {page_count}\nآخر تحديث: {time.strftime('%Y-%m-%d %H:%M UTC',time.gmtime(snapshot.get('updated_at',0)))}",boompay_store_keyboard(snapshot, 0))
 
     elif data=="admin_boompay_catalog":
         try:
