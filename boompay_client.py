@@ -6,6 +6,7 @@ an explicit fulfillment-mode decision before calling create_order().
 from __future__ import annotations
 
 import os
+from datetime import date
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, Iterable, Optional
 
@@ -178,6 +179,34 @@ def normalize_product(product: Dict[str, Any]) -> Dict[str, Any]:
         "delivery_type": product.get("delivery_type"),
         "required_fields": product.get("required_fields") or [],
     }
+
+
+
+def fetch_usd_egp_rate(*, session: Optional[requests.Session] = None,
+                       max_age_days: int = 3, today: Optional[date] = None) -> tuple:
+    """Fetch Frankfurter's USD/EGP reference rate and reject stale observations."""
+    if not isinstance(max_age_days, int) or max_age_days < 0:
+        raise ValueError("max_age_days must be a non-negative integer.")
+    http = session or requests
+    try:
+        response = http.get(
+            "https://api.frankfurter.dev/v2/rate/usd/egp",
+            timeout=DEFAULT_TIMEOUT,
+        )
+        if not response.ok:
+            raise BoomPayError("The exchange-rate service is temporarily unavailable.")
+        payload = response.json()
+        rate = as_decimal(payload.get("rate"))
+        observed = date.fromisoformat(str(payload.get("date")))
+    except BoomPayError:
+        raise
+    except (requests.RequestException, ValueError, TypeError, AttributeError):
+        raise BoomPayError("A valid USD/EGP reference rate could not be retrieved.") from None
+    current = today or date.today()
+    age = (current - observed).days
+    if rate <= 0 or age < 0 or age > max_age_days:
+        raise BoomPayError("The USD/EGP reference rate is stale or invalid.")
+    return rate, observed.isoformat()
 
 
 def margin_for_channel(channel: str) -> Decimal:
