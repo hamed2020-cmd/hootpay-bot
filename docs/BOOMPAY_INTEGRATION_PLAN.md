@@ -187,7 +187,7 @@ In Manual mode, Hoot Pay **must not call POST /v1/orders automatically**. Custom
 
 ### Future mode: Automatic
 
-After the BoomPay reseller wallet is funded and the integration has passed its production safety checks, the operator can switch the same global setting to **Automatic** from the admin panel.
+Automatic is a future capability only; it is **not currently switchable from the admin panel or Redis**. The effective mode is hard-locked to Manual in this branch. Even after the wallet is funded, a separate reviewed activation change is required after all operational and provider lifecycle gates have been verified. Do not interpret the readiness screen or the presence of worker code as permission to enable provider purchases.
 
 1. New customer orders are validated and their Hoot Pay amount is reserved.
 2. Hoot Pay submits the order to BoomPay using the provider adapter and a persisted, stable idempotency key.
