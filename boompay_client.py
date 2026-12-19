@@ -123,9 +123,9 @@ def calculate_customer_price(
     usd_egp_rate: Any,
     margin_percent: Any,
     *,
-    rounding_quantum: Optional[str] = None,
+    rounding_quantum: Optional[str] = "0.01",
 ) -> Decimal:
-    """Calculate EGP price. Rounding is mandatory and explicitly supplied by caller."""
+    """Calculate the customer price in EGP, rounded half-up to the nearest piastre by default."""
     cost = as_decimal(provider_usd)
     rate = as_decimal(usd_egp_rate)
     margin = as_decimal(margin_percent)
