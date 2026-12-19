@@ -461,8 +461,13 @@ def build_order_payload(
 
 
 def fetch_usd_egp_rate(*, session: Optional[requests.Session] = None,
-                       max_age_days: int = 3, today: Optional[date] = None) -> tuple:
-    """Fetch Frankfurter's USD/EGP reference rate and reject stale observations."""
+                       max_age_days: int = 7, today: Optional[date] = None) -> tuple:
+    """Fetch Frankfurter's USD/EGP reference rate.
+
+    Frankfurter publishes reference rates on business days, not every calendar
+    day. Allow up to seven calendar days for weekends and public-holiday gaps,
+    while still rejecting future-dated, zero, or older observations.
+    """
     if not isinstance(max_age_days, int) or max_age_days < 0:
         raise ValueError("max_age_days must be a non-negative integer.")
     http = session or requests
