@@ -158,6 +158,23 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         self.assertEqual(result["delivery_missing"], 1)
         settle.assert_not_called()
 
+    def test_polling_keeps_activation_info_and_unknown_states_unsettled(self):
+        order = {"oid": "bp-activation", "provider_submission_state": "accepted",
+                 "provider_order_code": "provider-activation"}
+        class Client:
+            def __init__(self, status):
+                self.status = status
+            def get_order(self, code):
+                return {"order": {"code": code, "status": self.status}}
+        for status, expected_key in (
+            ("AWAITING_ACTIVATION_INFO", "pending"),
+            ("FUTURE_PROVIDER_STATE", "unknown"),
+        ):
+            with self.subTest(status=status), patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), patch.object(bot, "get_boompay_pending", return_value=[order]), patch.object(bot, "claim_boompay_poll_atomic", return_value=order), patch.object(bot, "build_boompay_client", return_value=Client(status)), patch.object(bot, "update_boompay_provider_status_atomic", return_value=True), patch.object(bot, "settle_boompay_order_atomic") as settle:
+                result = bot.poll_boompay_provider_orders()
+            self.assertEqual(result[expected_key], 1)
+            settle.assert_not_called()
+
     def test_polling_refunds_failed_provider_order_exactly_once(self):
         order = {"oid": "bp-4", "provider_submission_state": "accepted",
                  "provider_order_code": "provider-4"}
