@@ -490,7 +490,7 @@ def handle_cb(uid, chat_id, msg_id, data):
             fee=round(gross*rate/100,2)
             seller_net=round(gross-fee,2)
             x=lst.pop(i); save_list("hootpay:pending_orders", lst)
-            send(str(x["seller"]), f"💰 تم بيع حسابك: {esc(x['name'])}\\nسعر البيع: {gross:.2f} ج\\nالعمولة ({rate:g}%): {fee:.2f} ج\\nصافي أرباحك المتاح للسحب: {seller_net:.2f} ج")
+            send(str(x["seller"]), f"💰 تم بيع حسابك: {esc(x['name'])}\nسعر البيع: {gross:.2f} ج\nالعمولة ({rate:g}%): {fee:.2f} ج\nصافي أرباحك المتاح للسحب: {seller_net:.2f} ج")
         else:
             x=lst.pop(i); save_list("hootpay:pending_orders", lst)
             u=get_user(str(x["uid"])); u["held"]=max(0, u.get("held",0)-x["price"]); u["orders"].append({"name":x["name"],"price":x["price"],"status":"done"}); save_user(u)
