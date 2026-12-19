@@ -24,7 +24,7 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
 
     def test_first_page_shows_first_twenty_and_next_button(self):
         keyboard = bot.boompay_store_keyboard(self.snapshot, 0)
-        product_rows = [row for row in keyboard if len(row) == 1]
+        product_rows = [row for row in keyboard if row[0]["callback_data"].startswith("bp_item:")]
         self.assertEqual(len(product_rows), 20)
         self.assertEqual(product_rows[0][0]["callback_data"], "bp_item:0:v1234567:0")
         self.assertEqual(product_rows[-1][0]["callback_data"], "bp_item:19:v1234567:0")
