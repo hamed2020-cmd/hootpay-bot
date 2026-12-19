@@ -319,7 +319,10 @@ local pending_raw = redis.call('GET', KEYS[2])
 local pending = pending_raw and cjson.decode(pending_raw) or {}
 local found = nil
 for i, candidate in ipairs(pending) do
-    if tostring(candidate.oid or '') == ARGV[1] then found = i break end
+    if tostring(candidate.oid or '') == ARGV[1] then
+        found = i
+        break
+    end
 end
 if not found then return 0 end
 if action == 'accept' then
@@ -671,7 +674,7 @@ def handle_cb(uid, chat_id, msg_id, data):
             kb.append([{"text":f"✅ قبول {esc(item.get('platform',''))} - {esc(item.get('price',''))} ج","callback_data":f"as_ok:{oid}"},{"text":"❌ رفض","callback_data":f"as_no:{oid}"}])
         edit(chat_id, msg_id, "⏳ <b>بيع معلق:</b>", kb)
         for item in lst:
-            send(ADMIN_ID, f"📦 <b>طلب بيع {esc(item.get('oid',''))}</b>\\n\\n🖥 <b>المنصة:</b> {esc(item.get('platform',''))}\\n👤 <b>اليوزر:</b> {esc(item.get('username',''))}\\n🔑 <b>الباسورد:</b> {esc(item.get('password',''))}\\n📧 <b>الريكفري:</b> {esc(item.get('recovery',''))}\\n💰 <b>السعر:</b> {esc(item.get('price',''))} ج\\n📝 <b>الوصف:</b> {esc(item.get('desc',''))}\\n🆔 <b>من:</b> {esc(item.get('uid',''))}")
+            send(ADMIN_ID, f"📦 <b>طلب بيع {esc(item.get('oid',''))}</b>\n\n🖥 <b>المنصة:</b> {esc(item.get('platform',''))}\n👤 <b>اليوزر:</b> {esc(item.get('username',''))}\n🔑 <b>الباسورد:</b> {esc(item.get('password',''))}\n📧 <b>الريكفري:</b> {esc(item.get('recovery',''))}\n💰 <b>السعر:</b> {esc(item.get('price',''))} ج\n📝 <b>الوصف:</b> {esc(item.get('desc',''))}\n🆔 <b>من:</b> {esc(item.get('uid',''))}")
     elif data.startswith("as_ok:") or data.startswith("as_no:"):
         if not redis or REDIS_DOWN:
             edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم تغيير طلب البيع."); return
@@ -842,8 +845,8 @@ def handle_text(uid, chat_id, text):
             send(chat_id, "⚠️ تعذر حفظ طلب البيع بأمان بسبب مشكلة في قاعدة البيانات. لم يتم إرسال الطلب؛ حاول مرة أخرى لاحقًا.")
             return
         clear_state(uid)
-        send(chat_id, "⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>\\n⚠ غير الباسورد بعد البيع، ومتشاركش باسوردك الحقيقي في أي مكان تاني.")
-        send(ADMIN_ID, f"💸 <b>بيع جديد - في انتظار المراجعة</b>\\n\\n🖥 <b>المنصة:</b> {esc(st.get('platform',''))}\\n👤 <b>اليوزر:</b> {esc(st.get('username',''))}\\n🔑 <b>الباسورد:</b> {esc(st.get('password',''))}\\n📧 <b>الريكفري:</b> {esc(st.get('recovery',''))}\\n💰 <b>السعر:</b> {esc(st.get('price',''))} ج\\n📝 <b>الوصف:</b> {esc(st.get('desc',''))}\\n🆔 <b>من:</b> {esc(uid)}")
+        send(chat_id, "⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>\n⚠ غير الباسورد بعد البيع، ومتشاركش باسوردك الحقيقي في أي مكان تاني.")
+        send(ADMIN_ID, f"💸 <b>بيع جديد - في انتظار المراجعة</b>\n\n🖥 <b>المنصة:</b> {esc(st.get('platform',''))}\n👤 <b>اليوزر:</b> {esc(st.get('username',''))}\n🔑 <b>الباسورد:</b> {esc(st.get('password',''))}\n📧 <b>الريكفري:</b> {esc(st.get('recovery',''))}\n💰 <b>السعر:</b> {esc(st.get('price',''))} ج\n📝 <b>الوصف:</b> {esc(st.get('desc',''))}\n🆔 <b>من:</b> {esc(uid)}")
     elif step=="withdraw_amount":
         amt=valid_amount(text)
         if amt is None: send(chat_id, "اكتب مبلغ أكبر من صفر"); return
