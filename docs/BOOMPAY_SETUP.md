@@ -49,6 +49,11 @@ The Telegram Manual storefront is implemented on this feature branch: admins syn
 8. Confirm the Vercel deployment target and a reliable scheduler for polling.
 10. Complete integration tests with a provider test product/account before production activation.
 
+## Admin readiness diagnostics
+
+- The BoomPay admin panel includes a read-only readiness report for durable Redis storage, encryption configuration, the encrypted provider key, and `CRON_SECRET` length.
+- External scheduler configuration, provider wallet funding, the live order/delivery/refund lifecycle, and the provider's activation-info follow-up schema are reported as incomplete or requiring external verification. The bot does not guess these states.
+- The report never displays secrets and never changes the effective fulfillment mode. Automatic remains hard-locked to Manual regardless of the diagnostic results.
 ## Operating safety
 
 - Manual Telegram storefront is available in this feature branch only; it is not live until a deployment is explicitly approved.
