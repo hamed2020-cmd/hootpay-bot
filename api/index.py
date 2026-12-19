@@ -230,7 +230,7 @@ else
     products = cjson.decode(products_raw)
 end
 
-local price = tonumber(ARGV[11]) or 0
+local price = tonumber(ARGV[10]) or 0
 buyer.held = math.max(0, (tonumber(buyer.held) or 0) - price)
 if action == 'done' then
     local orders = buyer.orders or {}
@@ -244,7 +244,7 @@ else
     buyer.earnings = (tonumber(buyer.earnings) or 0) + (tonumber(ARGV[9]) or 0)
     local found = false
     for _, product in ipairs(products) do
-        if tostring(product.id) == ARGV[10] then
+        if tostring(product.id) == ARGV[11] then
             product.stock = (tonumber(product.stock) or 0) + 1
             found = true
             break
