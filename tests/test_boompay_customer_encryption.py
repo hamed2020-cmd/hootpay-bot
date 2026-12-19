@@ -58,7 +58,7 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
             "oid": "bp-supplier", "provider_id": "product-9",
             "provider_idempotency_key": "saved-stable-key",
             "delivery_type": "supplier", "input_key": "email",
-            "required_fields": ["email"], "customer_data_enc": "encrypted",
+            "required_fields": ["email"], "required_fields_json": "[\"email\"]", "customer_data_enc": "encrypted",
         }
         class Client:
             def __init__(self):
