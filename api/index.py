@@ -2039,18 +2039,33 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         save_state(uid, {"step":"boompay_base_url"})
         edit(chat_id, msg_id, "🌐 ابعت رابط API الأساسي باستخدام HTTPS فقط. الافتراضي: https://api.boompay.shop")
     elif data=="admin_boompay_test":
-        try:
-            balance_payload = build_boompay_client().get_balance()
-            balance_usd = extract_balance_usd(balance_payload)
-            edit(chat_id, msg_id, f"✅ اتصال BoomPay ناجح والمفتاح مقبول.\\n\\n💵 رصيد محفظة المزوّد: <b>${esc(format(balance_usd, '.2f'))} USD</b>\\n\\nهذا فحص قراءة فقط؛ لم يتم إنشاء أي طلب أو خصم رصيد.")
-        except BoomPayNotConfigured:
+        client = build_boompay_client()
+        if not client.configured:
             edit(chat_id, msg_id, "⚠️ إعداد المفتاح غير مكتمل.")
-        except BoomPayError as e:
-            # BoomPayError messages are sanitized by boompay_client; show the
-            # safe diagnostic to distinguish auth, URL, availability, and format failures.
-            edit(chat_id, msg_id, f"❌ فشل اختبار BoomPay: {esc(str(e))}")
-        except Exception:
-            edit(chat_id, msg_id, "❌ تعذر اختبار الاتصال حاليًا.")
+        else:
+            # Both calls are read-only. Comparing two documented GET routes
+            # helps distinguish a route-specific issue from host-level WAF blocking.
+            checks = []
+            balance_usd = None
+            try:
+                balance_payload = client.get_balance()
+                balance_usd = extract_balance_usd(balance_payload)
+                checks.append("✅ GET /v1/balance: نجح")
+            except BoomPayError as e:
+                checks.append("❌ GET /v1/balance: " + str(e))
+            except Exception:
+                checks.append("❌ GET /v1/balance: تعذر تنفيذ الفحص")
+            try:
+                client.get_products()
+                checks.append("✅ GET /v1/products: نجح")
+            except BoomPayError as e:
+                checks.append("❌ GET /v1/products: " + str(e))
+            except Exception:
+                checks.append("❌ GET /v1/products: تعذر تنفيذ الفحص")
+            if balance_usd is not None:
+                checks.append("💵 رصيد محفظة المزوّد: <b>$" + esc(format(balance_usd, '.2f')) + " USD</b>")
+            checks.append("هذا فحص قراءة فقط؛ لم يتم إنشاء أي طلب أو خصم رصيد.")
+            edit(chat_id, msg_id, "🔎 <b>نتيجة فحص BoomPay:</b>\\n\\n" + "\\n".join(esc(line) if not line.startswith(("✅", "❌", "💵", "هذا")) else line for line in checks))
     elif data=="admin_boompay_clear":
         if delete_boompay_api_key():
             edit(chat_id, msg_id, "✅ تم حذف مفتاح BoomPay المحفوظ.")
