@@ -131,5 +131,28 @@ class AdminBoomPaySettingsTests(unittest.TestCase):
             self.assertFalse(bot.save_boompay_base_url("https://api.example.com"))
 
 
+    def test_worker_endpoint_rejects_missing_or_invalid_secret(self):
+        client = bot.app.test_client()
+        with patch.object(bot, "CRON_SECRET", ""):
+            response = client.post("/internal/boompay/worker")
+            self.assertEqual(response.status_code, 503)
+        response = client.post(
+            "/internal/boompay/worker",
+            headers={"Authorization": "Bearer wrong-secret"},
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_worker_endpoint_invokes_worker_only_after_authentication(self):
+        client = bot.app.test_client()
+        with patch.object(bot, "run_boompay_worker", return_value={"ok": True, "mode": "manual"}) as run:
+            response = client.post(
+                "/internal/boompay/worker",
+                headers={"Authorization": "Bearer " + bot.CRON_SECRET},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["mode"], "manual")
+        run.assert_called_once_with()
+
+
 if __name__ == "__main__":
     unittest.main()
