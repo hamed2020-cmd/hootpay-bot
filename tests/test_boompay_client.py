@@ -74,6 +74,16 @@ class BoomPayClientTests(unittest.TestCase):
             Decimal("1.05"),
         )
 
+    def test_default_customer_price_rounds_half_up_to_nearest_piastre(self):
+        self.assertEqual(
+            calculate_customer_price("1", "50.123", "0"),
+            Decimal("50.12"),
+        )
+        self.assertEqual(
+            calculate_customer_price("1", "50.125", "0"),
+            Decimal("50.13"),
+        )
+
     def test_margin_math_and_explicit_rounding(self):
         self.assertEqual(
             calculate_customer_price("2.50", "50", "5", rounding_quantum="0.01"),
