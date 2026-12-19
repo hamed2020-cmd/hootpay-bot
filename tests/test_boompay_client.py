@@ -1,0 +1,69 @@
+import unittest
+from decimal import Decimal
+
+from boompay_client import (
+    BoomPayClient, BoomPayNotConfigured, BoomPayError,
+    calculate_customer_price, extract_product_list, normalize_product,
+)
+
+
+class FakeResponse:
+    def __init__(self, status_code=200, payload=None):
+        self.status_code = status_code
+        self.ok = status_code < 400
+        self.content = b"{}"
+        self._payload = payload or {}
+    def json(self):
+        return self._payload
+
+
+class FakeSession:
+    def __init__(self, response):
+        self.response = response
+        self.kwargs = None
+    def request(self, *args, **kwargs):
+        self.kwargs = (args, kwargs)
+        return self.response
+
+
+class BoomPayClientTests(unittest.TestCase):
+    def test_missing_credentials_fail_closed(self):
+        client = BoomPayClient(api_key="")
+        with self.assertRaises(BoomPayNotConfigured):
+            client.get_products()
+
+    def test_provider_401_is_sanitized(self):
+        client = BoomPayClient(api_key="secret", session=FakeSession(FakeResponse(401)))
+        with self.assertRaises(BoomPayError) as ctx:
+            client.get_balance()
+        self.assertNotIn("secret", str(ctx.exception))
+
+    def test_order_uses_idempotency_header(self):
+        session = FakeSession(FakeResponse(200, {"code": "BP-1"}))
+        client = BoomPayClient(api_key="secret", session=session)
+        client.create_order({"product_id": "p1"}, "stable-order-1")
+        self.assertEqual(session.kwargs[1]["headers"]["Idempotency-Key"], "stable-order-1")
+
+    def test_margin_math_and_explicit_rounding(self):
+        self.assertEqual(
+            calculate_customer_price("2.50", "50", "5", rounding_quantum="0.01"),
+            Decimal("131.25"),
+        )
+        self.assertEqual(
+            calculate_customer_price("2.50", "50", "3", rounding_quantum="0.01"),
+            Decimal("128.75"),
+        )
+
+    def test_catalog_envelope(self):
+        products = extract_product_list({"data": {"products": [{"id": "p1", "price": "2"}]}})
+        normalized = normalize_product(products[0])
+        self.assertEqual(normalized["provider_id"], "p1")
+        self.assertFalse(normalized["available"])
+
+    def test_unknown_catalog_shape_rejected(self):
+        with self.assertRaises(BoomPayError):
+            extract_product_list({"items": []})
+
+
+if __name__ == "__main__":
+    unittest.main()
