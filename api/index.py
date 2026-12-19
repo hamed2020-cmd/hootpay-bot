@@ -503,6 +503,7 @@ def handle_cb(uid, chat_id, msg_id, data):
             try: i=int(order_ref)
             except: i=None
         if i is None or i<0 or i>=len(lst): edit(chat_id, msg_id, "اتعالج خلاص."); return
+        x=lst[i]
         if x.get("seller"):
             if not settle_marketplace_order_atomic(x, "rejected"):
                 edit(chat_id, msg_id, "⚠️ تعذر تنفيذ الاسترجاع بأمان. تأكد من اتصال Upstash Redis، ولم يتم تغيير الأرصدة أو المخزون."); return
