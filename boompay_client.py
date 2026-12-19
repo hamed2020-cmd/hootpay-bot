@@ -25,6 +25,17 @@ class BoomPayNotConfigured(BoomPayError):
     pass
 
 
+class BoomPayConflict(BoomPayError):
+    """A documented provider conflict; code is safe to display/log."""
+
+    def __init__(self, code: str = "CONFLICT"):
+        self.code = code if code in {
+            "PRODUCT_UNAVAILABLE", "OUT_OF_STOCK", "ORDER_ALREADY_PENDING",
+            "IDEMPOTENCY_CONFLICT", "IDEMPOTENCY_IN_PROGRESS",
+        } else "CONFLICT"
+        super().__init__(f"BoomPay order conflict ({self.code}).")
+
+
 class BoomPayClient:
     def __init__(
         self,
@@ -73,7 +84,29 @@ class BoomPayClient:
         if response.status_code == 404:
             raise BoomPayError("BoomPay resource was not found.")
         if response.status_code == 409:
-            raise BoomPayError("BoomPay reported a conflict for this request.")
+            error_code = "CONFLICT"
+            try:
+                error_payload = response.json()
+                candidate = error_payload.get("code") or error_payload.get("error")
+                if isinstance(candidate, dict):
+                    candidate = candidate.get("code")
+                if isinstance(candidate, str):
+                    error_code = candidate.upper()
+            except (ValueError, AttributeError):
+                pass
+            raise BoomPayConflict(error_code)
+        if response.status_code == 400:
+            error_code = "BAD_REQUEST"
+            try:
+                error_payload = response.json()
+                candidate = error_payload.get("code") or error_payload.get("error")
+                if isinstance(candidate, str) and candidate.upper() in {
+                    "IDEMPOTENCY_KEY_REQUIRED", "INVALID_IDEMPOTENCY_KEY",
+                }:
+                    error_code = candidate.upper()
+            except (ValueError, AttributeError):
+                pass
+            raise BoomPayError(f"BoomPay rejected the request ({error_code}).")
         if response.status_code >= 500:
             raise BoomPayError("BoomPay is temporarily unavailable.")
         if not response.ok:
@@ -102,10 +135,69 @@ class BoomPayClient:
     def create_order(self, payload: dict, idempotency_key: str) -> Any:
         if not isinstance(payload, dict) or not payload:
             raise ValueError("A non-empty order payload is required.")
-        if not idempotency_key or len(idempotency_key) > 200:
+        product_id = payload.get("product_id")
+        if product_id is None or str(product_id).strip() == "":
+            raise ValueError("A BoomPay product_id is required.")
+        quantity = payload.get("quantity")
+        if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity < 1:
+            raise ValueError("BoomPay quantity must be a positive integer.")
+        if "input" in payload and not isinstance(payload["input"], str):
+            raise ValueError("BoomPay input must be a string.")
+        if "customer_data" in payload and not isinstance(payload["customer_data"], dict):
+            raise ValueError("BoomPay customer_data must be an object.")
+        if "input" in payload and "customer_data" in payload:
+            raise ValueError("Use input or customer_data, not both.")
+        if not isinstance(idempotency_key, str) or not idempotency_key.strip() or len(idempotency_key) > 200:
             raise ValueError("A stable idempotency key is required.")
         return self._request("POST", "/v1/orders", json_body=payload,
-                             idempotency_key=idempotency_key)
+                             idempotency_key=idempotency_key.strip())
+
+
+def extract_order(payload: Any) -> Dict[str, Any]:
+    """Extract one documented BoomPay order from common response envelopes."""
+    candidate = payload
+    if isinstance(candidate, dict) and isinstance(candidate.get("order"), dict):
+        candidate = candidate["order"]
+    elif isinstance(candidate, dict) and isinstance(candidate.get("data"), dict):
+        nested = candidate["data"]
+        candidate = nested.get("order", nested)
+    if not isinstance(candidate, dict):
+        raise BoomPayError("BoomPay order response has an unexpected format.")
+    code = candidate.get("code")
+    status = candidate.get("status")
+    if code is None or not str(code).strip() or not isinstance(status, str) or not status.strip():
+        raise BoomPayError("BoomPay order response is missing its code or status.")
+    normalized = dict(candidate)
+    normalized["code"] = str(code)
+    normalized["status"] = status.strip().upper()
+    delivery = normalized.get("delivery")
+    if delivery is not None and not isinstance(delivery, (str, dict, list)):
+        raise BoomPayError("BoomPay order delivery has an unexpected format.")
+    return normalized
+
+
+BOOMPAY_PENDING_STATUSES = frozenset({
+    "QUEUED", "PAID_PENDING_DELIVERY", "MANUAL_PENDING",
+    "AWAITING_ACTIVATION_INFO",
+})
+BOOMPAY_TERMINAL_SUCCESS_STATUSES = frozenset({"COMPLETED"})
+BOOMPAY_TERMINAL_FAILURE_STATUSES = frozenset({
+    "FAILED", "CANCELLED", "SUPPORT_REQUIRED",
+})
+
+
+def classify_order_status(status: Any) -> str:
+    """Return pending/completed/failed/unknown without guessing unknown provider states."""
+    if not isinstance(status, str):
+        return "unknown"
+    value = status.strip().upper()
+    if value in BOOMPAY_PENDING_STATUSES:
+        return "pending"
+    if value in BOOMPAY_TERMINAL_SUCCESS_STATUSES:
+        return "completed"
+    if value in BOOMPAY_TERMINAL_FAILURE_STATUSES:
+        return "failed"
+    return "unknown"
 
 
 def as_decimal(value: Any) -> Decimal:
