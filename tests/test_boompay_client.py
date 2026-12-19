@@ -225,11 +225,26 @@ class BoomPayClientTests(unittest.TestCase):
         self.assertEqual(rate, Decimal("50.25"))
         self.assertEqual(observed, "2026-12-19")
 
+    def test_fx_rate_accepts_business_day_gap_within_seven_calendar_days(self):
+        session = FakeSession(FakeResponse(200, {"date": "2026-12-12", "rate": "50.25"}))
+        rate, observed = fetch_usd_egp_rate(
+            session=session, today=date(2026, 12, 19)
+        )
+        self.assertEqual(rate, Decimal("50.25"))
+        self.assertEqual(observed, "2026-12-12")
+
     def test_stale_fx_rate_is_rejected(self):
         session = FakeSession(FakeResponse(200, {"date": "2026-12-01", "rate": "50.25"}))
         with self.assertRaises(BoomPayError):
             fetch_usd_egp_rate(
-                session=session, max_age_days=3, today=date(2026, 12, 19)
+                session=session, today=date(2026, 12, 19)
+            )
+
+    def test_future_fx_rate_is_rejected(self):
+        session = FakeSession(FakeResponse(200, {"date": "2026-12-20", "rate": "50.25"}))
+        with self.assertRaises(BoomPayError):
+            fetch_usd_egp_rate(
+                session=session, today=date(2026, 12, 19)
             )
 
 
