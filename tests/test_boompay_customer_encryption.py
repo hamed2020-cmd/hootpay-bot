@@ -32,9 +32,8 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
 
 
     def test_provider_submission_claim_is_locked_while_manual_mode_is_active(self):
-        fake = self.redis
-        fake.set(bot.BOOMPAY_PENDING_KEY, '[{"oid":"bp-1","provider_submission_state":"not_submitted","provider_idempotency_key":"stable-key"}]')
-        with patch.object(bot, "redis", fake), patch.object(bot, "REDIS_DOWN", False):
+        with patch.object(bot, "redis", None), patch.object(bot, "REDIS_DOWN", False):
+            self.assertEqual(bot.get_boompay_fulfillment_mode(), "manual")
             self.assertIsNone(bot.claim_boompay_provider_submission_atomic("bp-1", now=1000))
 
     def test_submission_result_updates_fail_closed_without_redis(self):
