@@ -72,6 +72,39 @@ class BoomPayWorkerRunnerTests(unittest.TestCase):
         self.assertTrue(stop.stopped)
         self.assertIsNotNone(session.kwargs)
 
+
+    def test_run_once_rejects_invalid_json_shape_and_failed_worker_result(self):
+        with self.assertRaisesRegex(RuntimeError, "worker_invalid_response"):
+            run_once(URL, SECRET, session=FakeSession(FakeResponse(payload=["not", "an", "object"])))
+        with self.assertRaisesRegex(RuntimeError, "worker_reported_failure"):
+            run_once(URL, SECRET, session=FakeSession(FakeResponse(payload={"ok": False})))
+
+    def test_run_forever_retries_transient_network_errors(self):
+        import requests
+
+        class FlakySession:
+            def __init__(self):
+                self.calls = 0
+            def post(self, url, **kwargs):
+                self.calls += 1
+                if self.calls == 1:
+                    raise requests.ConnectionError("temporary network failure")
+                return FakeResponse()
+
+        class StopAfterTwoWaits:
+            def __init__(self):
+                self.waits = 0
+            def is_set(self):
+                return self.waits >= 2
+            def wait(self, _seconds):
+                self.waits += 1
+
+        session = FlakySession()
+        stop = StopAfterTwoWaits()
+        run_forever(URL, SECRET, stop_event=stop, session=session)
+        self.assertEqual(session.calls, 2)
+        self.assertEqual(stop.waits, 2)
+
     def test_run_forever_refuses_sub_five_second_interval(self):
         with self.assertRaisesRegex(ValueError, "at_least_five"):
             run_forever(URL, SECRET, interval=1, stop_event=StopAfterOneWait())
