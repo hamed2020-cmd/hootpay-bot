@@ -8,6 +8,7 @@
   - `BOOMPAY_AUTH_SCHEME=X-API-Key`
 - The BoomPay API key can be added, replaced, tested, or deleted from the Telegram admin panel. It is encrypted with Fernet before being stored in Redis; plaintext is never written to Git or process-local fallback memory.
 - The API base URL and authentication scheme (`Bearer` or `X-API-Key`) can also be changed from the admin panel and are stored in Redis. Custom base URLs must use HTTPS and a public hostname; the default is `https://api.boompay.shop`.
+- Admins can run a read-only catalog preview to validate the live provider response. It does not import products into the customer storefront or create provider orders.
 - Credential entry is restricted to the administrator's private Telegram chat. The bot attempts to delete the incoming message immediately after reading it; do not paste the key into a group or shared chat.
 - Encryption derives from `WEBHOOK_SECRET` (must be a strong random value of at least 32 characters). Rotating `WEBHOOK_SECRET` makes the previously encrypted key unreadable; re-enter the provider key after rotation.
 - Requests use explicit connect/read timeouts and sanitized error messages.
