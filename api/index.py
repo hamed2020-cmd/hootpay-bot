@@ -301,6 +301,70 @@ def settle_marketplace_order_atomic(order, action):
         return False
 
 
+MARKETPLACE_PURCHASE_LUA = """
+local user_raw = redis.call('GET', KEYS[1])
+if not user_raw then return -3 end
+local user = cjson.decode(user_raw)
+local products_raw = redis.call('GET', KEYS[2])
+if not products_raw then return -4 end
+local products = cjson.decode(products_raw)
+local orders_raw = redis.call('GET', KEYS[3])
+local orders = orders_raw and cjson.decode(orders_raw) or {}
+local product = nil
+for _, candidate in ipairs(products) do
+    if tostring(candidate.id) == ARGV[2] then product = candidate break end
+end
+if not product then return -4 end
+if (tonumber(product.stock) or 0) <= 0 then return -2 end
+local seller = product.seller
+if seller ~= nil and seller ~= cjson.null and tostring(seller) == ARGV[1] then return -5 end
+local price = math.floor((tonumber(product.price) or 0) * 100 + 0.5) / 100
+if price <= 0 then return -6 end
+local topup = tonumber(user.topup) or 0
+local earnings = tonumber(user.earnings) or 0
+if topup + earnings < price then return -1 end
+local use_top = math.min(topup, price)
+local use_earn = price - use_top
+user.topup = math.floor((topup - use_top) * 100 + 0.5) / 100
+user.earnings = math.floor((earnings - use_earn) * 100 + 0.5) / 100
+user.held = math.floor(((tonumber(user.held) or 0) + price) * 100 + 0.5) / 100
+product.stock = (tonumber(product.stock) or 0) - 1
+local order = {
+    oid=ARGV[3], uid=ARGV[1], pid=ARGV[2], name=tostring(product.name or ''),
+    price=price, use_top=use_top, use_earn=use_earn
+}
+if seller ~= nil and seller ~= cjson.null and tostring(seller) ~= '' then
+    order.seller = tostring(seller)
+    order.commission_rate = tonumber(ARGV[4]) or 10
+end
+table.insert(orders, order)
+redis.call('SET', KEYS[1], cjson.encode(user))
+redis.call('SET', KEYS[2], cjson.encode(products))
+redis.call('SET', KEYS[3], cjson.encode(orders))
+return cjson.encode(order)
+"""
+
+def purchase_product_atomic(uid, pid, oid):
+    if not redis or REDIS_DOWN:
+        return None, "database"
+    try:
+        get_user(str(uid))
+        rate=get_marketplace_commission_rate()
+        result=redis.eval(
+            MARKETPLACE_PURCHASE_LUA,
+            keys=[f"hootpay:user:{uid}", "hootpay:products", "hootpay:pending_orders"],
+            args=[str(uid), str(pid), str(oid), str(rate)]
+        )
+        if isinstance(result, bytes): result=result.decode()
+        if isinstance(result, str):
+            try: return json.loads(result), None
+            except Exception: pass
+        code=int(result)
+        return None, { -1:"balance", -2:"stock", -3:"user", -4:"product", -5:"self", -6:"price" }.get(code,"failed")
+    except Exception:
+        print("MARKETPLACE PURCHASE FAILED")
+        return None, "database"
+
 MARKETPLACE_SELL_SUBMIT_LUA = """
 local raw = redis.call('GET', KEYS[1])
 local pending = raw and cjson.decode(raw) or {}
@@ -635,22 +699,21 @@ def handle_cb(uid, chat_id, msg_id, data):
     elif data.startswith("buy:"):
         if not redis or REDIS_DOWN:
             edit(chat_id, msg_id, "⚠️ الشراء متوقف مؤقتًا لحماية الأرصدة. قاعدة البيانات غير متاحة، حاول لاحقًا."); return
-        pid=data[4:]; prods=get_products(); p=next((x for x in prods if x["id"]==pid), None)
-        if not p or p["stock"]<=0: edit(chat_id, msg_id, "🔴 المنتج خلص."); return
-        if p.get("seller") and str(p.get("seller")) == str(uid):
-            edit(chat_id, msg_id, "❌ مينفعش تشتري الحساب اللي انت عارضه للبيع."); return
-        u=get_user(uid); total=u["topup"]+u["earnings"]
-        if total < p["price"]:
-            edit(chat_id, msg_id, f"❌ رصيدك مش كافي.\nرصيدك المتاح: {esc(total)} ج\nالمطلوب: {esc(p['price'])} ج\nمحجوز: {esc(u.get('held',0))} ج"); return
-        need=p["price"]; use_top=min(u["topup"], need); use_earn=need-use_top
-        u["topup"]-=use_top; u["earnings"]-=use_earn; u["held"]=u.get("held",0)+p["price"]; save_user(u)
-        p["stock"]-=1; save_products(prods)
-        lst=get_list("hootpay:pending_orders"); oid=uuid.uuid4().hex[:16]
-        order={"oid":oid,"uid":uid,"pid":pid,"name":p["name"],"price":p["price"],"use_top":use_top,"use_earn":use_earn,"seller":p.get("seller")}
-        if p.get("seller"): order["commission_rate"]=get_marketplace_commission_rate()
-        lst.append(order); save_list("hootpay:pending_orders", lst)
-        edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\n\n🛒 {esc(p['name'])}\n💰 {esc(p['price'])} ج\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
-        send(ADMIN_ID, f"📦 <b>طلب شراء جديد</b>\n\n🛒 {esc(p['name'])}\n💰 {esc(p['price'])} ج\n🆔 ID العميل: {esc(uid)}\n📦 ID المنتج: {esc(pid)}")
+        pid=data[4:]
+        order, error=purchase_product_atomic(uid, pid, uuid.uuid4().hex[:16])
+        if error:
+            messages={
+                "balance":"❌ رصيدك مش كافي لإتمام الشراء.",
+                "stock":"🔴 المنتج خلص.",
+                "product":"المنتج مش موجود.",
+                "self":"❌ مينفعش تشتري الحساب اللي انت عارضه للبيع.",
+                "price":"⚠️ سعر المنتج غير صالح. تواصل مع الدعم.",
+                "database":"⚠️ تعذر إتمام الشراء بأمان بسبب مشكلة في قاعدة البيانات. لم يتم تنفيذ العملية."
+            }
+            edit(chat_id, msg_id, messages.get(error, "⚠️ تعذر إتمام الشراء. حاول مرة أخرى."))
+            return
+        edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\\n\\n🛒 {esc(order['name'])}\\n💰 {esc(order['price'])} ج\\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
+        send(ADMIN_ID, f"📦 <b>طلب شراء جديد</b>\\n\\n🛒 {esc(order['name'])}\\n💰 {esc(order['price'])} ج\\n🆔 ID العميل: {esc(uid)}\\n📦 ID المنتج: {esc(pid)}")
     elif data=="menu_topup": edit(chat_id, msg_id, "➕ <b>شحن رصيد</b>", [[{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}]])
     elif data in ("topup_vod","topup_ets"):
         method="فودافون كاش" if data=="topup_vod" else "اتصالات كاش"; num=VOD_NUMBER if data=="topup_vod" else ETS_NUMBER; save_state(uid, {"step":"topup_amount","method":method}); edit(chat_id, msg_id, f"حول على الرقم ده:\n{num}\n\nاكتب المبلغ اللي عايز تشحنه بـ {method}:")
