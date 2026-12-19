@@ -6,7 +6,7 @@ from boompay_client import (
     BoomPayClient, BoomPayNotConfigured, BoomPayError, BoomPayUncertainResult,
     calculate_customer_price, extract_product_list, normalize_product,
     fetch_usd_egp_rate, margin_for_channel, extract_order,
-    classify_order_status, BoomPayConflict, extract_balance_usd, build_order_payload, provider_idempotency_key,
+    classify_order_status, BoomPayConflict, extract_balance_usd, build_order_payload, provider_idempotency_key, customer_input_fields,
 )
 
 
@@ -249,6 +249,24 @@ class BoomPayClientTests(unittest.TestCase):
             with self.subTest(payload=payload):
                 with self.assertRaises(BoomPayError):
                     extract_balance_usd(payload)
+
+    def test_supplier_customer_input_metadata_fails_closed_without_exact_single_key(self):
+        self.assertEqual(
+            customer_input_fields({
+                "delivery_type": "supplier", "input_key": " email ",
+                "required_fields": ["email"],
+            }),
+            ["email"],
+        )
+        with self.assertRaises(ValueError):
+            customer_input_fields({"delivery_type": "supplier", "required_fields": ["email"]})
+        with self.assertRaises(ValueError):
+            customer_input_fields({
+                "delivery_type": "supplier", "input_key": "email",
+                "required_fields": ["email", "region"],
+            })
+        with self.assertRaises(ValueError):
+            customer_input_fields({"delivery_type": "manual", "required_fields": ["email", "email"]})
 
     def test_build_supplier_order_payload_requires_documented_single_input(self):
         product = {

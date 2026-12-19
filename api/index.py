@@ -3,7 +3,7 @@ from urllib.parse import urlsplit
 import ipaddress
 from flask import Flask, request, jsonify
 from cryptography.fernet import Fernet, InvalidToken
-from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured, extract_product_list, normalize_product, extract_balance_usd, provider_idempotency_key
+from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured, extract_product_list, normalize_product, extract_balance_usd, provider_idempotency_key, customer_input_fields
 app = Flask(__name__)
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMIN_ID = os.environ.get("ADMIN_ID", "")
@@ -1355,11 +1355,10 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if version!=str(snapshot.get("version","") if snapshot else "") or index<0 or index>=len(products) or time.time()-int(snapshot.get("updated_at",0))>21600:
             edit(chat_id,msg_id,"⚠️ سعر المنتج أو الكتالوج قديم. لم يتم حجز أي مبلغ؛ اطلب تحديث الكتالوج."); return
         item=products[index]
-        required_fields=item.get("required_fields") or []
-        if not isinstance(required_fields,list) or any(not isinstance(x,str) or not x.strip() for x in required_fields):
-            edit(chat_id,msg_id,"⚠️ بيانات المنتج المطلوبة غير صالحة. لم يتم حجز أي مبلغ."); return
-        if item.get("input_key") and item.get("input_key") not in required_fields:
-            required_fields=[item.get("input_key")]
+        try:
+            required_fields=customer_input_fields(item)
+        except ValueError:
+            edit(chat_id,msg_id,"⚠️ بيانات إدخال المنتج غير مكتملة أو غير متوافقة مع توثيق BoomPay. لم يتم حجز أي مبلغ."); return
         if required_fields:
             save_state(uid,{"step":"boompay_customer_data","product_index":index,"catalog_version":version,"fields":required_fields,"values":{},"field_index":0})
             edit(chat_id,msg_id,f"📝 المنتج يحتاج بيانات قبل تأكيد الحجز.\\nاكتب قيمة: <b>{esc(required_fields[0])}</b>\\nلن يتم خصم أي مبلغ إلا بعد استكمال البيانات.")
@@ -1797,7 +1796,15 @@ def handle_text(uid, chat_id, text):
         if version!=str(snapshot.get("version","") if snapshot else "") or product_index<0 or product_index>=len(products) or time.time()-int(snapshot.get("updated_at",0))>21600:
             clear_state(uid); send(chat_id,"⚠️ تغير الكتالوج أو انتهت صلاحيته. لم يتم حجز أي مبلغ؛ ابدأ من جديد."); return
         item=products[product_index]
-        customer_value=values.get(str(item.get("input_key"))) if item.get("input_key") else values
+        try:
+            product_fields=customer_input_fields(item)
+        except ValueError:
+            clear_state(uid); send(chat_id,"⚠️ بيانات المنتج غير متوافقة مع توثيق BoomPay. لم يتم حجز أي مبلغ."); return
+        if [str(field).strip() for field in fields] != product_fields:
+            clear_state(uid); send(chat_id,"⚠️ تغيرت بيانات المنتج المطلوبة. لم يتم حجز أي مبلغ؛ ابدأ من جديد."); return
+        supplier_product=(str(item.get("delivery_type") or "").strip().lower()=="supplier"
+                          or bool(str(item.get("input_key") or "").strip()))
+        customer_value=values.get(product_fields[0]) if supplier_product else values
         encrypted=encrypt_boompay_customer_data(customer_value)
         if encrypted is None:
             clear_state(uid); send(chat_id,"⚠️ تعذر تشفير بيانات الطلب بأمان. لم يتم حجز أي مبلغ."); return

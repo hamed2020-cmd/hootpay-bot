@@ -322,6 +322,34 @@ def extract_balance_usd(payload: Any) -> Decimal:
     return balance
 
 
+def customer_input_fields(product: Dict[str, Any]) -> list:
+    """Validate customer-input metadata without guessing supplier input semantics."""
+    if not isinstance(product, dict):
+        raise ValueError("A normalized BoomPay product is required.")
+    raw_required = product.get("required_fields") or []
+    if not isinstance(raw_required, list) or any(
+        not isinstance(field, str) or not field.strip() for field in raw_required
+    ):
+        raise ValueError("Product required_fields metadata is invalid.")
+    required = [field.strip() for field in raw_required]
+    if len(set(required)) != len(required):
+        raise ValueError("Product required_fields metadata contains duplicates.")
+    raw_input_key = product.get("input_key")
+    if raw_input_key is not None and (
+        not isinstance(raw_input_key, str) or not raw_input_key.strip()
+    ):
+        raise ValueError("Product input_key metadata is invalid.")
+    input_key = raw_input_key.strip() if isinstance(raw_input_key, str) else ""
+    delivery_type = str(product.get("delivery_type") or "").strip().lower()
+    supplier_product = delivery_type == "supplier" or bool(input_key)
+    if supplier_product:
+        if not input_key:
+            raise ValueError("Supplier product is missing its documented input_key.")
+        if required and required != [input_key]:
+            raise ValueError("Supplier required_fields must match its single input_key.")
+        return [input_key]
+    return required
+
 def build_order_payload(
     product: Dict[str, Any],
     *,
@@ -334,13 +362,10 @@ def build_order_payload(
         raise ValueError("A normalized BoomPay product is required.")
     if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity < 1:
         raise ValueError("Quantity must be a positive integer.")
-    required = product.get("required_fields") or []
-    if not isinstance(required, list) or any(not isinstance(x, str) or not x.strip() for x in required):
-        raise ValueError("Product required_fields metadata is invalid.")
-    required = [field.strip() for field in required]
+    required = customer_input_fields(product)
     payload: Dict[str, Any] = {"product_id": product["provider_id"], "quantity": quantity}
     delivery_type = str(product.get("delivery_type") or "").strip().lower()
-    input_key = product.get("input_key")
+    input_key = str(product.get("input_key") or "").strip()
     supplier_product = delivery_type == "supplier" or bool(input_key)
     if supplier_product:
         if customer_data is not None:

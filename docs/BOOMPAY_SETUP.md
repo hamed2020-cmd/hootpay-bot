@@ -56,3 +56,7 @@ The Telegram Manual storefront is implemented on this feature branch: admins syn
 - Automatic fulfillment must remain disabled until every activation gate above is verified.
 - If Redis is unavailable, new financial orders must fail closed; process-local memory is not an acceptable balance ledger.
 - A successful Vercel build is not evidence that real Telegram, Redis, or BoomPay financial flows have passed integration testing.
+
+## Supplier input metadata validation
+
+Supplier products must declare one valid `input_key`; if `required_fields` is present, it must identify exactly that same field. Missing or conflicting metadata is rejected before a customer's balance is reserved. Hoot Pay does not guess supplier input semantics.
