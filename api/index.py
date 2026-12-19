@@ -270,6 +270,20 @@ if marker then
     if marker == action then return 2 else return 0 end
 end
 
+-- Locate the exact pending order before changing any balance or stock.
+local pending_raw = redis.call('GET', KEYS[7])
+local pending = pending_raw and cjson.decode(pending_raw) or {}
+local pending_index = nil
+for i, candidate in ipairs(pending) do
+    local same_id = tostring(candidate.oid or '') == ARGV[1]
+    local legacy_match = (candidate.oid == nil or candidate.oid == '')
+        and tostring(candidate.uid or '') == ARGV[14]
+        and tostring(candidate.pid or '') == ARGV[11]
+        and tostring(candidate.price or '') == tostring(ARGV[10])
+    if same_id or legacy_match then pending_index = i break end
+end
+if not pending_index then return -5 end
+
 -- Decode and validate every record before writing anything.
 local buyer_raw = redis.call('GET', KEYS[2])
 if not buyer_raw then return -1 end
@@ -319,6 +333,8 @@ if action == 'done' then
 else
     redis.call('SET', KEYS[6], cjson.encode(products))
 end
+table.remove(pending, pending_index)
+redis.call('SET', KEYS[7], cjson.encode(pending))
 redis.call('SET', KEYS[2], cjson.encode(buyer))
 redis.call('SET', KEYS[1], action)
 return 1
@@ -344,14 +360,15 @@ def settle_marketplace_order_atomic(order, action):
                 f"hootpay:user:{order['seller']}",
                 "hootpay:marketplace:commission_total",
                 "hootpay:marketplace:commission_ledger",
-                "hootpay:products"
+                "hootpay:products",
+                "hootpay:pending_orders"
             ],
             args=[
                 order_id, action, str(gross), str(rate), str(fee),
                 str(seller_net), json.dumps(buyer_order, ensure_ascii=False),
                 str(order.get("use_top", 0)), str(order.get("use_earn", 0)),
                 str(gross), str(order.get("pid", "")), str(order["seller"]),
-                str(int(time.time()))
+                str(int(time.time())), str(order.get("uid", ""))
             ]
         )
         return result in (1, 2, "1", "2")
@@ -778,7 +795,6 @@ def handle_cb(uid, chat_id, msg_id, data):
             rate=float(x.get("commission_rate", 10))
             fee=round(gross*rate/100,2)
             seller_net=round(gross-fee,2)
-            x=lst.pop(i); save_list("hootpay:pending_orders", lst)
             send(str(x["seller"]), f"💰 تم بيع حسابك: {esc(x['name'])}\nسعر البيع: {gross:.2f} ج\nالعمولة ({rate:g}%): {fee:.2f} ج\nصافي أرباحك المتاح للسحب: {seller_net:.2f} ج")
         else:
             x=lst.pop(i); save_list("hootpay:pending_orders", lst)
@@ -796,7 +812,6 @@ def handle_cb(uid, chat_id, msg_id, data):
         if x.get("seller"):
             if not settle_marketplace_order_atomic(x, "rejected"):
                 edit(chat_id, msg_id, "⚠️ تعذر تنفيذ الاسترجاع بأمان. تأكد من اتصال Upstash Redis، ولم يتم تغيير الأرصدة أو المخزون."); return
-            x=lst.pop(i); save_list("hootpay:pending_orders", lst)
         else:
             x=lst.pop(i); save_list("hootpay:pending_orders", lst)
             u=get_user(str(x["uid"])); u["topup"]+=x.get("use_top",0); u["earnings"]+=x.get("use_earn",0); u["held"]=max(0, u.get("held",0)-x["price"]); save_user(u)
