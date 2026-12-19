@@ -1241,12 +1241,12 @@ def format_boompay_readiness():
         ("اختبار دورة الطلب والتسليم والاسترجاع", checks["live_lifecycle"]),
         ("توثيق متابعة AWAITING_ACTIVATION_INFO", checks["activation_info_schema"]),
     ]
-    body = "\\n".join(f"{label(value)} {name}" for name, value in rows)
+    body = "\n".join(f"{label(value)} {name}" for name, value in rows)
     return (
-        "🧪 <b>فحص جاهزية BoomPay</b>\\n\\n"
+        "🧪 <b>فحص جاهزية BoomPay</b>\n\n"
         + body
-        + "\\n\\n🔒 <b>وضع التنفيذ الفعلي: يدوي فقط</b>"
-        + "\\nهذه الشاشة للفحص فقط ولا تفعّل التنفيذ التلقائي. "
+        + "\n\n🔒 <b>وضع التنفيذ الفعلي: يدوي فقط</b>"
+        + "\nهذه الشاشة للفحص فقط ولا تفعّل التنفيذ التلقائي. "
           "يلزم التحقق من الـ Scheduler والمحفظة والاختبارات مع المزود خارج البوت."
     )
 
