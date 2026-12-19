@@ -211,3 +211,9 @@ Automatic means automatic submission and tracking; it does not guarantee instant
 - COMPLETED requires delivery data before settlement; FAILED/CANCELLED/SUPPORT_REQUIRED use the existing atomic refund path. Unknown and pending states do not settle.
 - This endpoint is not a provider submission trigger. Automatic remains locked to Manual; no scheduler or Production deployment is configured. A separate external worker is required for the provider's few-second polling cadence.
 - AWAITING_ACTIVATION_INFO remains blocked until BoomPay supplies its follow-up endpoint and schema.
+## Automatic submission dispatcher stage
+
+- The guarded dispatcher now prepares provider payloads from encrypted customer data and uses the order's persisted Idempotency-Key for POST /v1/orders.
+- Preflight/decryption/metadata failures are marked blocked before network I/O. Ambiguous network/provider results are marked uncertain and retain the original key.
+- Unknown provider statuses are persisted without being treated as success/failure.
+- The dispatcher remains disconnected from customer checkout and external workers; the global effective mode is hard-locked to Manual, so no live provider POST is currently possible. A worker trigger and full integration tests remain before activation.
