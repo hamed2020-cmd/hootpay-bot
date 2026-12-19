@@ -1179,7 +1179,7 @@ def handle_cb(uid, chat_id, msg_id, data):
         for item in lst:
             oid=str(item["oid"])
             kb.append([{"text":f"✅ {esc(item['amount'])} ج - {esc(item['uid'])}","callback_data":f"aw_ok:{oid}"},{"text":"❌","callback_data":f"aw_no:{oid}"}])
-        edit(chat_id, msg_id, "⏳ <b>سحب معلق:</b>", kb)
+        edit(chat_id, msg_id, "⏳ <b>طلبات سحب معلقة:</b>\n\n⚠️ <b>مهم:</b> حوّل المبلغ يدويًا للمستخدم أولًا، وبعد نجاح التحويل فقط اضغط زر التأكيد. زر التأكيد يسجل إتمام السحب ولا ينفذ تحويلًا ماليًا تلقائيًا.", kb)
     elif data.startswith("aw_ok:") or data.startswith("aw_no:"):
         if not redis or REDIS_DOWN:
             edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم تغيير طلب السحب."); return
