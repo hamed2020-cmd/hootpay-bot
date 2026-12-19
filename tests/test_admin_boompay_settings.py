@@ -68,6 +68,8 @@ class AdminBoomPaySettingsTests(unittest.TestCase):
         self.assertFalse(bot.save_boompay_base_url("http://api.example.com"))
         self.assertFalse(bot.save_boompay_base_url("https://user:pass@api.example.com"))
         self.assertFalse(bot.save_boompay_base_url("https://localhost"))
+        self.assertFalse(bot.save_boompay_base_url("https://127.0.0.1"))
+        self.assertFalse(bot.save_boompay_base_url("https://169.254.169.254"))
 
     def test_connection_settings_fail_closed_when_redis_is_unavailable(self):
         with patch.object(bot, "redis", None):
