@@ -2170,6 +2170,64 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         page_count = max(1, (len(products) + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
         edit(chat_id,msg_id,f"🛍 <b>متجر BoomPay</b>\nعدد المنتجات المتاحة: {len(products)}\nالصفحة: 1 من {page_count}\nآخر تحديث: {time.strftime('%Y-%m-%d %H:%M UTC',time.gmtime(snapshot.get('updated_at',0)))}",boompay_store_keyboard(snapshot, 0))
 
+    elif data=="admin_boompay_categories":
+        snapshot = get_boompay_catalog()
+        products = snapshot.get("products", []) if snapshot else []
+        if not products:
+            edit(chat_id, msg_id, "لا يوجد كتالوج متاح. حدّث الكتالوج أولًا.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+            return
+        version = str(snapshot.get("version", ""))
+        overrides = get_boompay_category_overrides()
+        kb = []
+        for index, item in enumerate(products):
+            category = boompay_product_category(item, overrides)
+            label = BOOMPAY_CATEGORIES.get(category, BOOMPAY_CATEGORIES["other"])
+            name = str(item.get("name") or item.get("provider_id") or "منتج")[:34]
+            kb.append([{"text":f"{name} — {label}", "callback_data":f"bp_admin_product:{index}:{version}"}])
+        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
+        edit(chat_id, msg_id, "🗂 <b>تصنيف منتجات المتجر</b>\\nالتصنيف تلقائي حسب اسم المنتج، ويمكنك تغييره يدويًا لكل منتج:", kb)
+    elif data.startswith("bp_admin_product:"):
+        snapshot = get_boompay_catalog()
+        parts = data.split(":")
+        try:
+            index = int(parts[1])
+        except (IndexError, TypeError, ValueError):
+            index = -1
+        version = parts[2] if len(parts) > 2 else ""
+        products = snapshot.get("products", []) if snapshot else []
+        if not snapshot or version != str(snapshot.get("version", "")) or index < 0 or index >= len(products):
+            edit(chat_id, msg_id, "الكتالوج تغير. افتح قائمة التصنيفات مرة أخرى.")
+            return
+        item = products[index]
+        current = boompay_product_category(item)
+        kb = [[{"text":label, "callback_data":f"bp_admin_set:{index}:{version}:{category}"}]
+              for category, label in BOOMPAY_CATEGORIES.items()]
+        kb.append([{"text":"🔄 رجوع للتصنيف التلقائي","callback_data":f"bp_admin_set:{index}:{version}:auto"}])
+        kb.append([{"text":"⬅ قائمة المنتجات","callback_data":"admin_boompay_categories"}])
+        edit(chat_id, msg_id, f"🛍 <b>{esc(item.get('name') or item.get('provider_id'))}</b>\\nالقسم الحالي: {BOOMPAY_CATEGORIES[current]}\\nاختر القسم الجديد:", kb)
+    elif data.startswith("bp_admin_set:"):
+        snapshot = get_boompay_catalog()
+        parts = data.split(":")
+        try:
+            index = int(parts[1])
+        except (IndexError, TypeError, ValueError):
+            index = -1
+        version = parts[2] if len(parts) > 2 else ""
+        category = parts[3] if len(parts) > 3 else ""
+        products = snapshot.get("products", []) if snapshot else []
+        if not snapshot or version != str(snapshot.get("version", "")) or index < 0 or index >= len(products) or (category != "auto" and category not in BOOMPAY_CATEGORIES):
+            edit(chat_id, msg_id, "الكتالوج تغير أو القسم غير صالح. لم يتم حفظ أي تعديل.")
+            return
+        overrides = get_boompay_category_overrides()
+        provider_id = str(products[index].get("provider_id") or "")
+        if category == "auto":
+            overrides.pop(provider_id, None)
+        else:
+            overrides[provider_id] = category
+        if not save_boompay_category_overrides(overrides):
+            edit(chat_id, msg_id, "تعذر حفظ التصنيف. لم يتم تغيير أي شيء.")
+            return
+        edit(chat_id, msg_id, "✅ تم تحديث تصنيف المنتج.", [[{"text":"⬅ قائمة المنتجات","callback_data":"admin_boompay_categories"}]])
     elif data=="admin_boompay_catalog":
         try:
             payload = build_boompay_client().get_products()
