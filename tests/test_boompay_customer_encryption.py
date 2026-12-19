@@ -44,6 +44,11 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
                 "bp-1", {"code": "provider-1", "status": "QUEUED"}, now=1000
             ))
 
+    def test_accepted_submission_rejects_unknown_provider_status(self):
+        self.assertFalse(bot.mark_boompay_submission_accepted_atomic(
+            "bp-1", {"code": "provider-1", "status": "MAYBE_DONE"}, now=1000
+        ))
+
     def test_accepted_submission_requires_provider_code_and_status(self):
         self.assertFalse(bot.mark_boompay_submission_accepted_atomic(
             "bp-1", {"status": "QUEUED"}, now=1000
