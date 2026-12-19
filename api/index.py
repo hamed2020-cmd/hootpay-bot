@@ -382,7 +382,17 @@ def handle_cb(uid, chat_id, msg_id, data):
         x=lst.pop(i); save_list("hootpay:pending_orders", lst)
         u=get_user(str(x["uid"])); u["held"]=max(0, u.get("held",0)-x["price"]); u["orders"].append({"name":x["name"],"price":x["price"],"status":"done"}); save_user(u)
         if x.get("seller"):
-            s=get_user(str(x["seller"])); s["earnings"]+=x["price"]; save_user(s); send(str(x["seller"]), f"💰 تم بيع منتجك: {esc(x['name'])} - {esc(x['price'])} ج")
+            gross=round(float(x["price"]),2)
+            rate=float(x.get("commission_rate", get_marketplace_commission_rate()))
+            fee=round(gross*rate/100,2)
+            seller_net=round(gross-fee,2)
+            s=get_user(str(x["seller"])); s["earnings"]=round(float(s["earnings"])+seller_net,2); save_user(s)
+            total=round(float(db_get("hootpay:marketplace:commission_total",0))+fee,2)
+            db_set("hootpay:marketplace:commission_total",total)
+            ledger=get_list("hootpay:marketplace:commission_ledger")
+            ledger.append({"order":x.get("oid"),"seller":str(x["seller"]),"gross":gross,"rate":rate,"commission":fee,"seller_net":seller_net,"time":int(time.time())})
+            save_list("hootpay:marketplace:commission_ledger",ledger)
+            send(str(x["seller"]), f"💰 تم بيع حسابك: {esc(x['name'])}\nسعر البيع: {gross:.2f} ج\nالعمولة ({rate:g}%): {fee:.2f} ج\nصافي أرباحك المتاح للسحب: {seller_net:.2f} ج")
         send(str(x["uid"]), f"✅ <b>تم اكتمال طلبك!</b>\n\n🛒 {esc(x['name'])}\n💰 {esc(x['price'])} ج اتخصمت من رصيدك\n\nللاستلام تواصل مع الدعم: {SUPPORT}")
         edit(chat_id, msg_id, f"✅ تم تأكيد الطلب وخصم {esc(x['price'])} ج من العميل {esc(x['uid'])}.")
     elif data.startswith("ao_no:"):
@@ -463,7 +473,9 @@ def handle_cb(uid, chat_id, msg_id, data):
         u["topup"]-=use_top; u["earnings"]-=use_earn; u["held"]=u.get("held",0)+p["price"]; save_user(u)
         p["stock"]-=1; save_products(prods)
         lst=get_list("hootpay:pending_orders"); oid=str(len(lst)+1000)+str(uid)[-3:]
-        lst.append({"oid":oid,"uid":uid,"pid":pid,"name":p["name"],"price":p["price"],"use_top":use_top,"use_earn":use_earn,"seller":p.get("seller")}); save_list("hootpay:pending_orders", lst)
+        order={"oid":oid,"uid":uid,"pid":pid,"name":p["name"],"price":p["price"],"use_top":use_top,"use_earn":use_earn,"seller":p.get("seller")}
+        if p.get("seller"): order["commission_rate"]=get_marketplace_commission_rate()
+        lst.append(order); save_list("hootpay:pending_orders", lst)
         edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\n\n🛒 {esc(p['name'])}\n💰 {esc(p['price'])} ج\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
         send(ADMIN_ID, f"📦 <b>طلب شراء جديد</b>\n\n🛒 {esc(p['name'])}\n💰 {esc(p['price'])} ج\n🆔 ID العميل: {esc(uid)}\n📦 ID المنتج: {esc(pid)}")
     elif data=="menu_topup": edit(chat_id, msg_id, "➕ <b>شحن رصيد</b>", [[{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}]])
