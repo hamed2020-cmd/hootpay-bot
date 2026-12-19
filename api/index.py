@@ -572,9 +572,23 @@ def review_financial_atomic(kind,oid,action,uid):
         return 0
 
 MARKETPLACE_SELL_SUBMIT_LUA = """
-local raw = redis.call('GET', KEYS[1])
-local pending = raw and cjson.decode(raw) or {}
-table.insert(pending, cjson.decode(ARGV[1]))
+local item = cjson.decode(ARGV[1])
+local pending_raw = redis.call('GET', KEYS[1])
+local pending = pending_raw and cjson.decode(pending_raw) or {}
+local products_raw = redis.call('GET', KEYS[2])
+local products = products_raw and cjson.decode(products_raw) or {}
+local platform = string.lower(tostring(item.platform or ''))
+local username = string.lower(tostring(item.username or ''))
+if platform == '' or username == '' then return -2 end
+for _, candidate in ipairs(pending) do
+    if string.lower(tostring(candidate.platform or '')) == platform
+        and string.lower(tostring(candidate.username or '')) == username then return -1 end
+end
+for _, product in ipairs(products) do
+    if string.lower(tostring(product.seller_platform or '')) == platform
+        and string.lower(tostring(product.seller_username or '')) == username then return -1 end
+end
+table.insert(pending, item)
 redis.call('SET', KEYS[1], cjson.encode(pending))
 return 1
 """
@@ -596,9 +610,20 @@ for i, candidate in ipairs(pending) do
 end
 if not found then return 0 end
 if action == 'accept' then
+    local product = cjson.decode(ARGV[3])
+    local platform = string.lower(tostring(product.seller_platform or ''))
+    local username = string.lower(tostring(product.seller_username or ''))
+    for i, candidate in ipairs(pending) do
+        if i ~= found and string.lower(tostring(candidate.platform or '')) == platform
+            and string.lower(tostring(candidate.username or '')) == username then return -2 end
+    end
     local products_raw = redis.call('GET', KEYS[3])
     local products = products_raw and cjson.decode(products_raw) or {}
-    table.insert(products, cjson.decode(ARGV[3]))
+    for _, candidate in ipairs(products) do
+        if string.lower(tostring(candidate.seller_platform or '')) == platform
+            and string.lower(tostring(candidate.seller_username or '')) == username then return -2 end
+    end
+    table.insert(products, product)
     redis.call('SET', KEYS[3], cjson.encode(products))
 end
 table.remove(pending, found)
@@ -608,13 +633,17 @@ return 1
 """
 
 def submit_pending_sell_atomic(item):
-    if not redis or REDIS_DOWN: return False
+    if not redis or REDIS_DOWN: return 0
     try:
-        result=redis.eval(MARKETPLACE_SELL_SUBMIT_LUA, keys=["hootpay:pending_sell"], args=[json.dumps(item, ensure_ascii=False)])
-        return result in (1, "1")
+        result=redis.eval(
+            MARKETPLACE_SELL_SUBMIT_LUA,
+            keys=["hootpay:pending_sell", "hootpay:products"],
+            args=[json.dumps(item, ensure_ascii=False)]
+        )
+        return int(result)
     except Exception:
         print("MARKETPLACE SELL SUBMIT FAILED")
-        return False
+        return 0
 
 def review_pending_sell_atomic(oid, action, product=None):
     if not redis or REDIS_DOWN or action not in ("accept", "reject"): return 0
@@ -967,13 +996,15 @@ def handle_cb(uid, chat_id, msg_id, data):
         product=None
         if action=="accept":
             cat=find_cat(pending.get("platform",""), include_hidden=True) or pending.get("platform","TikTok")
-            product={"id":"u"+uuid.uuid4().hex[:12],"name":f"{cat} - {pending.get('desc','حساب')[:25]}","cat":cat,"price":float(pending.get("price",100)),"stock":1,"desc":pending.get("desc",""),"emoji":cat_emoji(cat),"seller":str(pending["uid"])}
+            product={"id":"u"+uuid.uuid4().hex[:12],"name":f"{cat} - {pending.get('desc','حساب')[:25]}","cat":cat,"price":float(pending.get("price",100)),"stock":1,"desc":pending.get("desc",""),"emoji":cat_emoji(cat),"seller":str(pending["uid"]),"seller_platform":pending.get("platform",""),"seller_username":pending.get("username","")}
         result=review_pending_sell_atomic(oid, action, product)
         if result==1:
             send(str(pending["uid"]), "✅ تم قبول حسابك ونزوله في المتجر." if action=="accept" else "❌ تم رفض حسابك.")
             edit(chat_id, msg_id, "✅ تم قبول طلب البيع وإضافة الحساب للمتجر." if action=="accept" else "❌ تم رفض طلب البيع.")
         elif result==2:
             edit(chat_id, msg_id, "الطلب اتعالج بالفعل.")
+        elif result==-2:
+            edit(chat_id, msg_id, "⚠️ الحساب ده موجود بالفعل في طلب بيع آخر أو في المتجر. لم تتم إضافته مرة ثانية.")
         else:
             edit(chat_id, msg_id, "⚠️ تعذر معالجة الطلب. لم يتم اعتماد أي تغيير؛ حدّث قائمة طلبات البيع وحاول مرة أخرى.")
     elif data=="admin_topup":
@@ -1180,8 +1211,12 @@ def handle_text(uid, chat_id, text):
     elif step=="sell_desc":
         st["desc"]=text.strip()[:300]
         item={"oid":uuid.uuid4().hex[:16],"uid":uid,"platform":st.get("platform",""),"username":st.get("username",""),"password":st.get("password",""),"recovery":st.get("recovery",""),"price":st.get("price",100),"desc":st.get("desc","")}
-        if not submit_pending_sell_atomic(item):
-            send(chat_id, "⚠️ تعذر حفظ طلب البيع بأمان بسبب مشكلة في قاعدة البيانات. لم يتم إرسال الطلب؛ حاول مرة أخرى لاحقًا.")
+        sell_result=submit_pending_sell_atomic(item)
+        if sell_result != 1:
+            if sell_result == -1:
+                send(chat_id, "⚠️ الحساب ده موجود بالفعل في طلب بيع معلق أو في المتجر. مينفعش تعرض نفس الحساب للبيع مرتين.")
+            else:
+                send(chat_id, "⚠️ تعذر حفظ طلب البيع بأمان بسبب مشكلة في قاعدة البيانات. لم يتم إرسال الطلب؛ حاول مرة أخرى لاحقًا.")
             return
         clear_state(uid)
         send(chat_id, "⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>\n⚠ غير الباسورد بعد البيع، ومتشاركش باسوردك الحقيقي في أي مكان تاني.")
