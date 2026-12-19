@@ -1105,11 +1105,11 @@ def encrypt_boompay_customer_data(value):
 def decrypt_boompay_customer_value(encrypted):
     if not encrypted: return {}
     cipher=boompay_fernet()
-    if cipher is None: return {}
+    if cipher is None: return None
     try:
         value=json.loads(cipher.decrypt(str(encrypted).encode("ascii")).decode("utf-8"))
-        return value if isinstance(value,(dict,str)) else {}
-    except Exception: return {}
+        return value if isinstance(value,(dict,str)) else None
+    except Exception: return None
 
 def decrypt_boompay_customer_data(order):
     return decrypt_boompay_customer_value(order.get("customer_data_enc"))
@@ -1316,6 +1316,9 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id,msg_id,"الطلب غير موجود أو اتعالج بالفعل."); return
         save_state(uid,{"step":"boompay_fulfill","oid":oid})
         customer_data=decrypt_boompay_customer_data(order)
+        if order.get("customer_data_enc") and customer_data is None:
+            edit(chat_id,msg_id,"⚠️ تعذر فك تشفير بيانات العميل. لا تكمل تنفيذ الطلب؛ راجع WEBHOOK_SECRET وإعدادات التشفير أولًا.")
+            return
         if isinstance(customer_data,dict):
             customer_lines="\\n".join("• "+esc(k)+": "+esc(v) for k,v in customer_data.items())
         elif isinstance(customer_data,str):
@@ -1771,6 +1774,8 @@ def handle_text(uid, chat_id, text):
         snapshot=get_boompay_catalog()
         fields=st.get("fields") or []
         values=decrypt_boompay_customer_value(st.get("values_enc"))
+        if st.get("values_enc") and not isinstance(values,dict):
+            clear_state(uid); send(chat_id,"⚠️ تعذر استعادة بياناتك المشفرة بأمان. لم يتم حجز أي مبلغ؛ ابدأ الطلب من جديد."); return
         if not isinstance(values,dict): values={}
         try: field_index=int(st.get("field_index",0))
         except (TypeError,ValueError):
