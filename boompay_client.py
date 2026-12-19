@@ -131,21 +131,21 @@ class BoomPayClient:
             elif isinstance(response.text, str):
                 raw = response.text[:1200]
                 # Strip markup commonly returned by reverse proxies/WAF pages.
-                raw = re.sub(r"(?is)<(script|style).*?</\\1>", " ", raw)
+                raw = re.sub(r"(?is)<(script|style).*?</\1>", " ", raw)
                 raw = re.sub(r"(?s)<[^>]+>", " ", raw)
                 raw = html.unescape(raw)
-                raw = re.sub(r"\\s+", " ", raw).strip()
+                raw = re.sub(r"\s+", " ", raw).strip()
                 if raw:
                     diagnostic_parts.append(raw[:240])
 
             safe_parts = []
             for item in diagnostic_parts:
                 value = str(item)[:300]
-                value = re.sub(r"(?i)(bearer\\s+)[^\\s,;]+", r"\\1[redacted]", value)
-                value = re.sub(r"(?i)(api[-_ ]?key\\s*[:=]?\\s*)[^\\s,;]+", r"\\1[redacted]", value)
+                value = re.sub(r"(?i)(bearer\s+)[^\s,;]+", r"\1[redacted]", value)
+                value = re.sub(r"(?i)(api[-_ ]?key\s*[:=]?\s*)[^\s,;]+", r"\1[redacted]", value)
                 value = re.sub(r"(?i)bp_[A-Za-z0-9_-]+", "[redacted]", value)
-                value = re.sub(r"(?i)(token|secret|password)(\\s*[:=]\\s*)[^\\s,;]+", r"\\1\\2[redacted]", value)
-                value = re.sub(r"[^\\w\\s.,:;()/_-]", "", value, flags=re.UNICODE)
+                value = re.sub(r"(?i)(token|secret|password)(\s*[:=]\s*)[^\s,;]+", r"\1\2[redacted]", value)
+                value = re.sub(r"[^\w\s.,:;()/_-]", "", value, flags=re.UNICODE)
                 value = value.strip()
                 if value and value not in safe_parts:
                     safe_parts.append(value)
