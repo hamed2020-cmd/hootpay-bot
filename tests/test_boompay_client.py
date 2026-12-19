@@ -3,7 +3,7 @@ from datetime import date
 from decimal import Decimal
 
 from boompay_client import (
-    BoomPayClient, BoomPayNotConfigured, BoomPayError,
+    BoomPayClient, BoomPayNotConfigured, BoomPayError, BoomPayUncertainResult,
     calculate_customer_price, extract_product_list, normalize_product,
     fetch_usd_egp_rate, margin_for_channel, extract_order,
     classify_order_status, BoomPayConflict, extract_balance_usd, build_order_payload, provider_idempotency_key,
@@ -118,6 +118,23 @@ class BoomPayClientTests(unittest.TestCase):
         self.assertEqual(classify_order_status("NEW_PROVIDER_STATE"), "unknown")
         with self.assertRaises(BoomPayError):
             extract_order({"ok": True, "order": {"status": "COMPLETED"}})
+
+    def test_create_order_transport_failure_is_marked_uncertain(self):
+        class TimeoutSession:
+            def request(self, *args, **kwargs):
+                import requests
+                raise requests.Timeout("private transport details")
+        client = BoomPayClient(api_key="secret", session=TimeoutSession())
+        with self.assertRaises(BoomPayUncertainResult) as ctx:
+            client.create_order({"product_id": 5, "quantity": 1}, "stable-same-key")
+        self.assertIn("same Idempotency-Key", str(ctx.exception))
+        self.assertNotIn("private", str(ctx.exception))
+        self.assertNotIn("secret", str(ctx.exception))
+
+    def test_create_order_server_error_is_marked_uncertain(self):
+        client = BoomPayClient(api_key="secret", session=FakeSession(FakeResponse(500, {"message": "private"})))
+        with self.assertRaises(BoomPayUncertainResult):
+            client.create_order({"product_id": 5, "quantity": 1}, "stable-same-key")
 
     def test_provider_conflicts_are_classified_without_exposing_response(self):
         session = FakeSession(FakeResponse(409, {"code": "IDEMPOTENCY_IN_PROGRESS", "message": "private"}))
