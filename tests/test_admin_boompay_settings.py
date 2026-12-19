@@ -56,5 +56,24 @@ class AdminBoomPaySettingsTests(unittest.TestCase):
             self.assertIsNone(bot.load_boompay_api_key())
 
 
+    def test_auth_scheme_is_persisted_and_validated(self):
+        self.assertEqual(bot.get_boompay_auth_scheme(), "Bearer")
+        self.assertTrue(bot.save_boompay_auth_scheme("X-API-Key"))
+        self.assertEqual(bot.get_boompay_auth_scheme(), "X-API-Key")
+        self.assertFalse(bot.save_boompay_auth_scheme("Basic"))
+
+    def test_base_url_requires_https_public_host_and_is_persisted(self):
+        self.assertTrue(bot.save_boompay_base_url("https://sandbox.boompay.example/v1"))
+        self.assertEqual(bot.get_boompay_base_url(), "https://sandbox.boompay.example/v1")
+        self.assertFalse(bot.save_boompay_base_url("http://api.example.com"))
+        self.assertFalse(bot.save_boompay_base_url("https://user:pass@api.example.com"))
+        self.assertFalse(bot.save_boompay_base_url("https://localhost"))
+
+    def test_connection_settings_fail_closed_when_redis_is_unavailable(self):
+        with patch.object(bot, "redis", None):
+            self.assertFalse(bot.save_boompay_auth_scheme("X-API-Key"))
+            self.assertFalse(bot.save_boompay_base_url("https://api.example.com"))
+
+
 if __name__ == "__main__":
     unittest.main()
