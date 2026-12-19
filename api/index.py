@@ -209,6 +209,32 @@ def update_product_field_atomic(pid, field, value):
         print("PRODUCT UPDATE FAILED")
         return None
 
+PRODUCT_ADD_LUA = """
+local raw = redis.call('GET', KEYS[1])
+local products = raw and cjson.decode(raw) or {}
+local product = cjson.decode(ARGV[1])
+for _, existing in ipairs(products) do
+    if tostring(existing.id) == tostring(product.id) then return 0 end
+end
+table.insert(products, product)
+redis.call('SET', KEYS[1], cjson.encode(products))
+return 1
+"""
+
+def add_product_atomic(product):
+    if not redis or REDIS_DOWN:
+        return False
+    try:
+        result = redis.eval(
+            PRODUCT_ADD_LUA,
+            keys=["hootpay:products"],
+            args=[json.dumps(product, ensure_ascii=False)]
+        )
+        return int(result) == 1
+    except Exception:
+        print("PRODUCT ADD FAILED")
+        return False
+
 def get_hidden_cats():
     v=db_get("hootpay:hidden_cats", [])
     return v if isinstance(v, list) else []
@@ -1353,5 +1379,9 @@ def handle_text(uid, chat_id, text):
         if v is None: send(chat_id, "اكتب رقم أكبر من صفر"); return
         st["stock"]=int(v); st["step"]="add_desc"; save_state(uid, st); send(chat_id, "ابعت الوصف:")
     elif step=="add_desc":
-        prods=get_products(); nid="p"+uuid.uuid4().hex[:12]; cat=find_cat(st.get("cat",""), include_hidden=True) or st.get("cat","【entity-Canva¦canonical_name=Canva】")
-        prods.append({"id":nid,"name":st["name"],"cat":cat,"price":st["price"],"stock":st["stock"],"desc":text.strip()[:500],"emoji":cat_emoji(cat),"seller":None}); save_products(prods); clear_state(uid); send(chat_id, f"✅ اتحفظت: {esc(st['name'])} - {esc(st['price'])} ج في قسم {esc(cat)}")
+        nid="p"+uuid.uuid4().hex[:12]; cat=find_cat(st.get("cat",""), include_hidden=True) or st.get("cat","【entity-Canva¦canonical_name=Canva】")
+        product={"id":nid,"name":st["name"],"cat":cat,"price":st["price"],"stock":st["stock"],"desc":text.strip()[:500],"emoji":cat_emoji(cat),"seller":None}
+        if not add_product_atomic(product):
+            send(chat_id, "⚠️ تعذر حفظ المنتج في قاعدة البيانات. لم تتم إضافته؛ حاول مرة أخرى.")
+            return
+        clear_state(uid); send(chat_id, f"✅ اتحفظت: {esc(st['name'])} - {esc(st['price'])} ج في قسم {esc(cat)}")
