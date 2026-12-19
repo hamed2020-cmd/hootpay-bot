@@ -5,7 +5,7 @@ from decimal import Decimal
 from boompay_client import (
     BoomPayClient, BoomPayNotConfigured, BoomPayError,
     calculate_customer_price, extract_product_list, normalize_product,
-    fetch_usd_egp_rate,
+    fetch_usd_egp_rate, margin_for_channel,
 )
 
 
@@ -83,6 +83,12 @@ class BoomPayClientTests(unittest.TestCase):
             calculate_customer_price("1", "50.125", "0"),
             Decimal("50.13"),
         )
+
+    def test_channel_margins_are_separate(self):
+        self.assertEqual(margin_for_channel("telegram"), Decimal("5"))
+        self.assertEqual(margin_for_channel("api"), Decimal("3"))
+        with self.assertRaises(ValueError):
+            margin_for_channel("unknown")
 
     def test_margin_math_and_explicit_rounding(self):
         self.assertEqual(
