@@ -415,8 +415,7 @@ end
 if not idx then return 0 end
 if ARGV[3]=='topup' and action=='approve' then
     local ur=redis.call('GET',KEYS[3])
-    if not ur then return -1 end
-    local u=cjson.decode(ur)
+    local u=ur and cjson.decode(ur) or {id=tostring(item.uid),topup=0,earnings=0,held=0,orders={}}
     u.topup=(tonumber(u.topup) or 0)+(tonumber(item.amount) or 0)
     redis.call('SET',KEYS[3],cjson.encode(u))
 elseif ARGV[3]=='withdraw' and action=='reject' then
