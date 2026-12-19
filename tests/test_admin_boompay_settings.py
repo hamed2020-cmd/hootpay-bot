@@ -24,6 +24,7 @@ class AdminBoomPaySettingsTests(unittest.TestCase):
             patch.object(bot, "redis", self.redis),
             patch.object(bot, "REDIS_DOWN", False),
             patch.object(bot, "WEBHOOK_SECRET", "test-webhook-secret-that-is-long-enough-123456"),
+            patch.object(bot, "CRON_SECRET", "test-cron-secret-that-is-long-enough-123456"),
         ]
         for item in self.patches:
             item.start()
@@ -70,6 +71,28 @@ class AdminBoomPaySettingsTests(unittest.TestCase):
             self.assertEqual(bot.get_boompay_fulfillment_mode(), "manual")
             self.assertFalse(bot.save_boompay_fulfillment_mode("manual"))
             self.assertFalse(bot.save_boompay_fulfillment_mode("automatic"))
+
+    def test_automatic_readiness_report_never_unlocks_automatic(self):
+        self.assertTrue(bot.save_boompay_api_key("boompay-test-key"))
+        checks = bot.get_boompay_automatic_readiness()
+        self.assertTrue(checks["storage"])
+        self.assertTrue(checks["encryption"])
+        self.assertTrue(checks["cron_secret"])
+        self.assertTrue(checks["provider_key"])
+        self.assertFalse(checks["scheduler"])
+        self.assertIsNone(checks["provider_wallet"])
+        self.assertFalse(checks["live_lifecycle"])
+        self.assertFalse(checks["activation_info_schema"])
+        self.assertEqual(checks["effective_mode"], "manual")
+        self.assertFalse(bot.save_boompay_fulfillment_mode("automatic"))
+        self.assertEqual(bot.get_boompay_fulfillment_mode(), "manual")
+
+    def test_readiness_report_does_not_expose_secrets(self):
+        self.assertTrue(bot.save_boompay_api_key("private-provider-key"))
+        report = bot.format_boompay_readiness()
+        self.assertNotIn("private-provider-key", report)
+        self.assertNotIn("test-cron-secret", report)
+        self.assertIn("يدوي فقط", report)
 
     def test_auth_scheme_is_persisted_and_validated(self):
         self.assertEqual(bot.get_boompay_auth_scheme(), "Bearer")
