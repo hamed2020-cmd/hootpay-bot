@@ -918,7 +918,7 @@ def handle(upd):
         q=upd["callback_query"]; uid=str(q["from"]["id"]); data=q.get("data",""); chat_id=q["message"]["chat"]["id"]; msg_id=q["message"]["message_id"]
         if not check_rate(uid): return
         tg("answerCallbackQuery", {"callback_query_id":q["id"]})
-        handle_cb(uid, chat_id, msg_id, data); return
+        handle_cb(uid, chat_id, msg_id, data, q.get("message", {}).get("chat", {}).get("type", "")); return
     if "message" in upd:
         m=upd["message"]; uid=str(m["from"]["id"]); chat_id=m["chat"]["id"]; text=m.get("text","") or ""
         if not check_rate(uid): return
@@ -953,7 +953,7 @@ def admin_panel(chat_id):
         [{"text":"🗑 مسح كل المنتجات","callback_data":"admin_wipe"}],
     ])
 
-def handle_cb(uid, chat_id, msg_id, data):
+def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     admin_prefixes = ("admin_","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
     if data.startswith(admin_prefixes) and not is_admin(uid):
         edit(chat_id, msg_id, "❌ انت مش أدمن.")
@@ -971,6 +971,8 @@ def handle_cb(uid, chat_id, msg_id, data):
             [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}],
         ])
     elif data=="admin_boompay_set":
+        if chat_type != "private":
+            edit(chat_id, msg_id, "⚠️ لأمان المفتاح، افتح البوت في محادثة خاصة مع الأدمن لإضافته."); return
         if not redis or REDIS_DOWN:
             edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم طلب المفتاح أو حفظه."); return
         if boompay_fernet() is None:
@@ -1324,10 +1326,18 @@ def handle_text(uid, chat_id, text):
     st=get_state(uid); step=st.get("step")
     if not step: send(chat_id, "استخدم القائمة بالأسفل."); return
     if step=="boompay_api_key":
+        update = request.get_json(silent=True) or {}
+        message = update.get("message", {})
+        message_id = message.get("message_id")
+        if message.get("chat", {}).get("type") != "private":
+            clear_state(uid)
+            telegram_delete_message(chat_id, message_id)
+            send(chat_id, "⚠️ لا ترسل مفتاح API في مجموعة. أعد العملية من المحادثة الخاصة مع البوت.")
+            return
         if not is_admin(uid):
-            clear_state(uid); telegram_delete_message(chat_id, request.json.get("message", {}).get("message_id")); return
+            clear_state(uid); telegram_delete_message(chat_id, message_id); return
         api_key = text.strip()
-        telegram_delete_message(chat_id, request.json.get("message", {}).get("message_id"))
+        telegram_delete_message(chat_id, message_id)
         if not api_key or len(api_key) > 4096 or any(ch.isspace() for ch in api_key):
             send(chat_id, "❌ المفتاح غير صالح. ابعت قيمة API Key فقط بدون مسافات أو أسطر."); return
         if not save_boompay_api_key(api_key):
