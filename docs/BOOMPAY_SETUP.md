@@ -83,3 +83,10 @@ Supplier products must declare one valid `input_key`; if `required_fields` is pr
 - Pending and unknown provider states remain pending. COMPLETED is settled only when delivery data is present; missing delivery is left unresolved for support instead of falsely completing. FAILED, CANCELLED, and SUPPORT_REQUIRED use the existing atomic rejection/refund operation, which is idempotent.
 - An external scheduler/worker must call the endpoint at the provider's recommended cadence. Do not rely on a once-per-minute Vercel Cron schedule for a five-second polling requirement. No scheduler is configured by this code change.
 - AWAITING_ACTIVATION_INFO remains pending because the supplied provider documentation does not define the follow-up endpoint or request schema.
+## Guarded automatic submission dispatcher
+
+- A provider submission dispatcher now builds the documented supplier input or local customer_data payload from the encrypted customer fields, then submits with the exact persisted provider Idempotency-Key.
+- Customer-data decryption or payload validation failures mark the attempt blocked before any provider request. Missing provider credentials also block before submission.
+- Network ambiguity, provider conflicts, malformed accepted responses, and other provider errors retain the same key and move the attempt to uncertain. The dispatcher never generates a replacement key.
+- The dispatcher is not currently reachable from a customer checkout or worker route, and the global effective mode remains hard-locked to Manual. Therefore this code cannot currently issue POST /v1/orders. A future activation still requires a reviewed worker trigger, durable recovery behavior, and integration testing.
+- Unknown provider statuses are preserved with the provider code; polling classifies them as unknown and never treats them as success or failure.
