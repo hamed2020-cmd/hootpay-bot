@@ -56,6 +56,21 @@ class AdminBoomPaySettingsTests(unittest.TestCase):
             self.assertIsNone(bot.load_boompay_api_key())
 
 
+    def test_global_fulfillment_mode_defaults_and_fails_closed_to_manual(self):
+        self.assertEqual(bot.get_boompay_fulfillment_mode(), "manual")
+        self.redis.set("hootpay:settings:boompay_fulfillment_mode", "automatic")
+        self.assertEqual(bot.get_boompay_fulfillment_mode(), "manual")
+        self.assertTrue(bot.save_boompay_fulfillment_mode("manual"))
+        self.assertEqual(self.redis.get("hootpay:settings:boompay_fulfillment_mode"), "manual")
+        self.assertFalse(bot.save_boompay_fulfillment_mode("automatic"))
+        self.assertEqual(bot.get_boompay_fulfillment_mode(), "manual")
+
+    def test_global_fulfillment_mode_fails_closed_without_redis(self):
+        with patch.object(bot, "redis", None):
+            self.assertEqual(bot.get_boompay_fulfillment_mode(), "manual")
+            self.assertFalse(bot.save_boompay_fulfillment_mode("manual"))
+            self.assertFalse(bot.save_boompay_fulfillment_mode("automatic"))
+
     def test_auth_scheme_is_persisted_and_validated(self):
         self.assertEqual(bot.get_boompay_auth_scheme(), "Bearer")
         self.assertTrue(bot.save_boompay_auth_scheme("X-API-Key"))
