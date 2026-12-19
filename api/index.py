@@ -130,7 +130,13 @@ def save_boompay_base_url(value):
             pass
         if parsed.hostname.lower().endswith((".localhost", ".local")):
             return False
-        redis.set("hootpay:settings:boompay_base_url", normalized.rstrip("/"))
+        # The client appends /v1/... to this value. Accept a commonly pasted
+        # trailing /v1, but normalize it away to prevent /v1/v1/... requests.
+        path = parsed.path.rstrip("/")
+        if path not in ("", "/v1"):
+            return False
+        normalized = f"{parsed.scheme}://{parsed.netloc}"
+        redis.set("hootpay:settings:boompay_base_url", normalized)
         return True
     except Exception:
         return False
