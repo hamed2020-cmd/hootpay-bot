@@ -2132,7 +2132,38 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if version!=str(snapshot.get("version","") if snapshot else "") or index<0 or index>=len(products) or time.time()-int(snapshot.get("updated_at",0))>21600:
             edit(chat_id,msg_id,"⚠️ الكتالوج غير متاح أو انتهت صلاحيته. اطلب من الأدمن تحديثه."); return
         item=products[index]
-        edit(chat_id,msg_id,f"🛍 <b>{esc(item.get('name') or item.get('provider_id'))}</b>\n\n💰 <b>السعر:</b> {esc(item.get('customer_price_egp'))} ج\n📅 <b>تاريخ تحديث السعر:</b> {esc(item.get('fx_date'))}\n\nالطلب يخضع لمراجعة الإدارة قبل التنفيذ.",[[{"text":"🛒 اطلب المنتج","callback_data":f"bp_buy:{index}:{version}"}],[{"text":"⬅️ رجوع للقسم","callback_data":f"bp_cat_page:{page}:{version}:{category}" if category in BOOMPAY_CATEGORIES else "menu_shop"}]])
+        detail_lines = [
+            f"🛍 <b>{esc(item.get('name') or item.get('provider_id'))}</b>",
+            "",
+            f"💰 <b>السعر:</b> {esc(item.get('customer_price_egp'))} ج",
+        ]
+        detail_fields = [
+            ("description", "📝 الوصف"),
+            ("duration", "⏳ المدة"),
+            ("warranty", "🛡 الضمان"),
+            ("instructions", "📋 التعليمات"),
+            ("delivery_instructions", "📦 تعليمات التسليم"),
+            ("usage_instructions", "ℹ️ طريقة الاستخدام"),
+            ("how_to_use", "ℹ️ طريقة الاستخدام"),
+            ("terms", "📌 الشروط"),
+            ("notes", "📎 ملاحظات"),
+        ]
+        for field, label in detail_fields:
+            value = item.get(field)
+            if isinstance(value, (str, int, float)) and str(value).strip():
+                detail_lines.extend(["", f"<b>{label}:</b>", esc(value)])
+        required = item.get("required_fields") or []
+        if required:
+            detail_lines.extend(["", "<b>البيانات المطلوبة لإتمام الطلب:</b>",
+                                 esc("، ".join(str(value) for value in required))])
+        delivery_type = item.get("delivery_type") or item.get("fulfillment")
+        if delivery_type:
+            delivery_label = {"supplier": "تسليم إلكتروني", "local": "تنفيذ بواسطة المتجر"}.get(
+                str(delivery_type).lower(), str(delivery_type)
+            )
+            detail_lines.extend(["", f"🚚 <b>طريقة التسليم:</b> {esc(delivery_label)}"])
+        detail_lines.extend(["", "الطلب يخضع لمراجعة الإدارة قبل التنفيذ."])
+        edit(chat_id, msg_id, "\\n".join(detail_lines), [[{"text":"🛒 اطلب المنتج","callback_data":f"bp_buy:{index}:{version}"}],[{"text":"⬅️ رجوع للقسم","callback_data":f"bp_cat_page:{page}:{version}:{category}" if category in BOOMPAY_CATEGORIES else "menu_shop"}]])
     elif data.startswith("bp_buy:"):
         if chat_type != "private":
             edit(chat_id,msg_id,"⚠️ إتمام الطلب وإدخال البيانات متاحان في المحادثة الخاصة مع البوت فقط لحماية بياناتك."); return
