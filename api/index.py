@@ -3,13 +3,14 @@ from urllib.parse import urlsplit
 import ipaddress
 from flask import Flask, request, jsonify
 from cryptography.fernet import Fernet, InvalidToken
-from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured, extract_product_list, normalize_product, extract_balance_usd, provider_idempotency_key, customer_input_fields
+from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured, extract_product_list, normalize_product, extract_balance_usd, provider_idempotency_key, customer_input_fields, extract_order, classify_order_status
 app = Flask(__name__)
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMIN_ID = os.environ.get("ADMIN_ID", "")
 UPSTASH_URL = os.environ.get("UPSTASH_REDIS_REST_URL", "")
 UPSTASH_TOKEN = os.environ.get("UPSTASH_REDIS_REST_TOKEN", "")
 WEBHOOK_SECRET = os.environ.get("WEBHOOK_SECRET", "")
+CRON_SECRET = os.environ.get("CRON_SECRET", "")
 SUPPORT = "@hamedanany"
 API = f"https://api.telegram.org/bot{BOT_TOKEN}"
 VOD_NUMBER = "01001399284"
@@ -1273,6 +1274,141 @@ def decrypt_boompay_delivery(order):
     except Exception:
         return None
 
+
+def claim_boompay_poll_atomic(oid, now=None, min_interval=5):
+    """Claim one due status lookup for an accepted provider order."""
+    if not redis or REDIS_DOWN:
+        return None
+    try:
+        timestamp = int(time.time() if now is None else now)
+        interval = max(5, min(int(min_interval), 300))
+        result = redis.eval(
+            BOOMPAY_POLL_LUA,
+            keys=[BOOMPAY_PENDING_KEY],
+            args=[str(oid), "claim", str(timestamp), str(interval), ""]
+        )
+        if isinstance(result, bytes):
+            result = result.decode("utf-8")
+        if isinstance(result, str) and result.startswith("{"):
+            value = json.loads(result)
+            return value if isinstance(value, dict) else None
+        return None
+    except Exception:
+        print("BOOMPAY POLL CLAIM FAILED")
+        return None
+
+
+def update_boompay_provider_status_atomic(oid, status, now=None):
+    allowed = {
+        "QUEUED", "PAID_PENDING_DELIVERY", "MANUAL_PENDING",
+        "AWAITING_ACTIVATION_INFO", "COMPLETED", "FAILED",
+        "CANCELLED", "SUPPORT_REQUIRED",
+    }
+    normalized = str(status or "").strip().upper()
+    if normalized not in allowed or not redis or REDIS_DOWN:
+        return False
+    try:
+        timestamp = int(time.time() if now is None else now)
+        result = redis.eval(
+            BOOMPAY_POLL_LUA,
+            keys=[BOOMPAY_PENDING_KEY],
+            args=[str(oid), "status", str(timestamp), "0", normalized]
+        )
+        if isinstance(result, bytes):
+            result = result.decode("utf-8")
+        return str(result) == "1"
+    except Exception:
+        print("BOOMPAY POLL STATUS UPDATE FAILED")
+        return False
+
+
+BOOMPAY_POLL_LUA = """
+local pending_raw=redis.call('GET',KEYS[1])
+if not pending_raw then return 0 end
+local pending=cjson.decode(pending_raw)
+local idx,order=nil,nil
+for i,v in ipairs(pending) do
+  if tostring(v.oid)==ARGV[1] then idx,order=i,v break end
+end
+if not idx then return 0 end
+local action=ARGV[2]
+local now=tonumber(ARGV[3]) or 0
+if action=='claim' then
+  if tostring(order.provider_submission_state or '')~='accepted' then return 0 end
+  if not order.provider_order_code or tostring(order.provider_order_code)=='' then return 0 end
+  local last=tonumber(order.last_polled_at) or 0
+  local interval=tonumber(ARGV[4]) or 5
+  if now-last<interval then return 0 end
+  order.last_polled_at=now
+elseif action=='status' then
+  order.provider_order_status=ARGV[5]
+  order.provider_status_checked_at=now
+else
+  return -1
+end
+pending[idx]=order
+redis.call('SET',KEYS[1],cjson.encode(pending))
+if action=='claim' then return cjson.encode(order) end
+return 1
+"""
+
+
+def poll_boompay_provider_orders(limit=50):
+    """Poll only accepted orders with provider codes; settle terminal states once."""
+    if not redis or REDIS_DOWN:
+        return {"ok": False, "error": "storage_unavailable"}
+    try:
+        candidates = [
+            item for item in get_boompay_pending()
+            if item.get("provider_submission_state") == "accepted"
+            and item.get("provider_order_code")
+        ][:max(1, min(int(limit), 100))]
+        if not candidates:
+            return {"ok": True, "checked": 0, "pending": 0, "completed": 0,
+                    "refunded": 0, "unknown": 0, "errors": 0, "delivery_missing": 0}
+        client = build_boompay_client()
+        result = {"ok": True, "checked": 0, "pending": 0, "completed": 0,
+                  "refunded": 0, "unknown": 0, "errors": 0, "delivery_missing": 0}
+        for candidate in candidates:
+            order = claim_boompay_poll_atomic(candidate.get("oid"))
+            if not order:
+                continue
+            result["checked"] += 1
+            oid = str(order.get("oid"))
+            try:
+                provider_order = extract_order(client.get_order(str(order.get("provider_order_code"))))
+                status = provider_order["status"]
+                update_boompay_provider_status_atomic(oid, status)
+                classification = classify_order_status(status)
+                if classification == "pending":
+                    result["pending"] += 1
+                elif classification == "completed":
+                    delivery = provider_order.get("delivery")
+                    if delivery is None or delivery == "" or delivery == {} or delivery == []:
+                        result["delivery_missing"] += 1
+                        continue
+                    if not isinstance(delivery, str):
+                        delivery = json.dumps(delivery, ensure_ascii=False, separators=(",", ":"))
+                    if settle_boompay_order_atomic(oid, "completed",
+                                                   reference=provider_order["code"],
+                                                   delivery=delivery) == 1:
+                        result["completed"] += 1
+                elif classification == "failed":
+                    if settle_boompay_order_atomic(oid, "rejected",
+                                                   reference=status) == 1:
+                        result["refunded"] += 1
+                else:
+                    result["unknown"] += 1
+            except BoomPayError:
+                result["errors"] += 1
+            except Exception:
+                result["errors"] += 1
+        return result
+    except Exception:
+        print("BOOMPAY POLLING FAILED")
+        return {"ok": False, "error": "poll_failed"}
+
+
 def settle_boompay_order_atomic(oid, action, reference="", delivery=""):
     if not redis or REDIS_DOWN or action not in ("completed", "rejected"):
         return 0
@@ -1339,6 +1475,18 @@ def product_card(p, show_admin=False):
     status="🟢 متوفر" if p["stock"]>0 else "🔴 نفذ"
     admin_info = f"\n🆔 <b>ID المنتج:</b> {esc(p['id'])}\n👤 <b>صاحبه:</b> {seller_label(p)}" if show_admin else ""
     return f"━━━━━━━━━━━━━━\n{esc(p['emoji'])} <b>{esc(p['name'])}</b>\n━━━━━━━━━━━━━━\n\n💰 <b>السعر:</b> {esc(p['price'])} ج\n📦 <b>المخزون:</b> {esc(p['stock'])}  |  {status}\n📂 <b>القسم:</b> {esc(p['cat'])}{admin_info}\n\n📝 <b>الوصف:</b>\n{esc(p['desc'])}\n\n⚠ <b>تنبيه:</b>\nتأكد قبل الشراء، والاستلام عن طريق الدعم {SUPPORT}"
+
+@app.route("/internal/boompay/poll", methods=["POST"])
+def boompay_poll_endpoint():
+    if not CRON_SECRET or len(CRON_SECRET) < 32:
+        return jsonify({"ok": False, "error": "polling_not_configured"}), 503
+    expected = "Bearer " + CRON_SECRET
+    supplied = request.headers.get("Authorization", "")
+    if not hmac.compare_digest(supplied, expected):
+        return jsonify({"ok": False}), 403
+    result = poll_boompay_provider_orders()
+    return jsonify(result), (200 if result.get("ok") else 503)
+
 
 @app.route("/", methods=["GET","POST"])
 @app.route("/webhook", methods=["GET","POST"])
