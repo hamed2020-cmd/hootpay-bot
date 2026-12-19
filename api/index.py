@@ -171,6 +171,37 @@ def delete_products_atomic(mode, target):
         print("PRODUCT DELETE FAILED")
         return None
 
+PRODUCT_FIELD_UPDATE_LUA = """
+local raw = redis.call('GET', KEYS[1])
+if not raw then return -1 end
+local products = cjson.decode(raw)
+local field = ARGV[2]
+if field ~= 'price' and field ~= 'stock' and field ~= 'name' and field ~= 'desc' then return -2 end
+local value = cjson.decode(ARGV[3])
+for _, product in ipairs(products) do
+    if tostring(product.id) == ARGV[1] then
+        product[field] = value
+        redis.call('SET', KEYS[1], cjson.encode(products))
+        return 1
+    end
+end
+return -1
+"""
+
+def update_product_field_atomic(pid, field, value):
+    if not redis or REDIS_DOWN:
+        return None
+    try:
+        result = redis.eval(
+            PRODUCT_FIELD_UPDATE_LUA,
+            keys=["hootpay:products"],
+            args=[str(pid), field, json.dumps(value, ensure_ascii=False)]
+        )
+        return int(result)
+    except Exception:
+        print("PRODUCT UPDATE FAILED")
+        return None
+
 def get_hidden_cats():
     v=db_get("hootpay:hidden_cats", [])
     return v if isinstance(v, list) else []
@@ -1083,19 +1114,32 @@ def handle_text(uid, chat_id, text):
         save_products(prods)
         clear_state(uid); send(chat_id, f"✅ اتعدل الايموجي بتاع قسم {esc(cname)} لـ {esc(text.strip())}"); return
     if step in ("edit_price","edit_stock","edit_name","edit_desc"):
-        pid=st.get("pid"); prods=get_products(); p=next((x for x in prods if x["id"]==pid), None)
-        if not p: send(chat_id, "المنتج مش موجود."); clear_state(uid); return
+        pid=st.get("pid")
         if step=="edit_price":
-            v=valid_amount(text)
-            if v is None: send(chat_id, "اكتب رقم أكبر من صفر"); return
-            p["price"]=v
+            value=valid_amount(text)
+            if value is None: send(chat_id, "اكتب رقم أكبر من صفر"); return
+            field="price"
         elif step=="edit_stock":
-            v=valid_amount(text)
-            if v is None: send(chat_id, "اكتب رقم أكبر من صفر"); return
-            p["stock"]=int(v)
-        elif step=="edit_name": p["name"]=text.strip()[:80]
-        elif step=="edit_desc": p["desc"]=text.strip()[:500]
-        save_products(prods); clear_state(uid); send(chat_id, f"✅ اتعدل واتحفظ: {esc(p['name'])}")
+            try:
+                value=int(text.strip())
+                if value < 0: raise ValueError()
+            except:
+                send(chat_id, "اكتب رقم صحيح أكبر من أو يساوي صفر"); return
+            field="stock"
+        elif step=="edit_name":
+            value=text.strip()[:80]
+            if not value: send(chat_id, "الاسم مينفعش يكون فاضي"); return
+            field="name"
+        else:
+            value=text.strip()[:500]
+            field="desc"
+        result=update_product_field_atomic(pid, field, value)
+        if result is None:
+            send(chat_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم تعديل المنتج."); return
+        if result < 0:
+            send(chat_id, "المنتج مش موجود أو التعديل غير صالح."); clear_state(uid); return
+        clear_state(uid)
+        send(chat_id, "✅ تم تعديل المنتج وحفظ التغيير بأمان.")
         return
     if step=="search_user":
         target=text.strip(); prods=[x for x in get_products() if str(x.get("seller"))==target]
