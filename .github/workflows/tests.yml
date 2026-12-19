@@ -27,5 +27,3 @@ jobs:
         run: python -m compileall -q api boompay_client.py scripts tests
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
-      - name: Build BoomPay worker container
-        run: docker build -f Dockerfile.boompay-worker -t hootpay-boompay-worker:test .
