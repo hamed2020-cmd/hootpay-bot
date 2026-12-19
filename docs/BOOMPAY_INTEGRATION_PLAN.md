@@ -204,3 +204,10 @@ Automatic means automatic submission and tracking; it does not guarantee instant
 - Store a mode snapshot on each order at creation. Switching the global mode affects **new orders only**; it must not silently change the fulfillment path of existing orders.
 - Do not allow a switch to Automatic until provider credentials, provider wallet funding, FX availability, durable storage, idempotency, polling, delivery, and refund tests have been verified.
 - If durable storage is unavailable, disable new financial orders rather than falling back to process-local memory.
+## Polling and settlement stage
+
+- The feature branch now includes a CRON_SECRET-protected POST /internal/boompay/poll endpoint for externally scheduled status checks.
+- It polls only accepted provider orders with a stored provider order code, uses a per-order Redis claim with a minimum five-second interval, and never creates provider orders.
+- COMPLETED requires delivery data before settlement; FAILED/CANCELLED/SUPPORT_REQUIRED use the existing atomic refund path. Unknown and pending states do not settle.
+- This endpoint is not a provider submission trigger. Automatic remains locked to Manual; no scheduler or Production deployment is configured. A separate external worker is required for the provider's few-second polling cadence.
+- AWAITING_ACTIVATION_INFO remains blocked until BoomPay supplies its follow-up endpoint and schema.
