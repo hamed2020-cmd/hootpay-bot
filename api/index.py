@@ -1,4 +1,4 @@
-import os, json, requests, re, html, time, hmac
+import os, json, requests, re, html, time, hmac, uuid
 from flask import Flask, request, jsonify
 app = Flask(__name__)
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
@@ -188,6 +188,39 @@ def get_list(k):
     return v if isinstance(v, list) else []
 def save_list(k,v): db_set(k, v)
 
+def get_marketplace_commission_rate():
+    value = db_get("hootpay:marketplace:commission_rate", 10)
+    try:
+        rate = float(value)
+        return rate if 0 <= rate <= 100 else 10
+    except:
+        return 10
+
+def get_marketplace_commission_total():
+    value = db_get("hootpay:marketplace:commission_total", 0)
+    try:
+        return round(max(0, float(value)), 2)
+    except:
+        return 0
+
+def claim_marketplace_settlement(oid):
+    if not redis or REDIS_DOWN:
+        return False
+    try:
+        result = redis.set(f"hootpay:marketplace:settlement:{oid}", "processing", nx=True)
+        return result in (True, "OK", b"OK")
+    except Exception:
+        return False
+
+def finish_marketplace_settlement(oid):
+    if not redis or REDIS_DOWN:
+        return False
+    try:
+        redis.set(f"hootpay:marketplace:settlement:{oid}", "done")
+        return True
+    except Exception:
+        return False
+
 def tg(m,d):
     try: requests.post(f"{API}/{m}", json=d, timeout=10)
     except: pass
@@ -272,6 +305,7 @@ def admin_panel(chat_id):
         [{"text":"🛠 إدارة المنتجات","callback_data":"admin_manage"}],
         [{"text":f"بيع معلق ({len(ps)})","callback_data":"admin_sell"},{"text":f"شحن معلق ({len(pt)})","callback_data":"admin_topup"}],
         [{"text":f"سحب معلق ({len(pw)})","callback_data":"admin_withdraw"},{"text":"➕ إضافة خدمة","callback_data":"admin_add"}],
+        [{"text":f"💸 عمولة السوق: {get_marketplace_commission_rate():g}%","callback_data":"admin_commission"}],
         [{"text":"🔍 بحث ب ID مستخدم","callback_data":"admin_search"}],
         [{"text":"🗑 مسح كل المنتجات","callback_data":"admin_wipe"}],
     ])
@@ -283,6 +317,11 @@ def handle_cb(uid, chat_id, msg_id, data):
         return
     if data=="admin_wipe":
         wipe_all(); edit(chat_id, msg_id, "✅ اتمسح كل حاجة - المتجر بقى فاضي.")
+    elif data=="admin_commission":
+        rate=get_marketplace_commission_rate()
+        total=get_marketplace_commission_total()
+        save_state(uid, {"step":"market_commission"})
+        edit(chat_id, msg_id, f"💸 <b>إعداد عمولة سوق المستخدمين</b>\n\nالنسبة الحالية: <b>{rate:g}%</b>\nإجمالي عمولات المنصة المسجلة: <b>{total:.2f} ج</b>\n\nابعت النسبة الجديدة من 0 إلى 100.\nمثال: 10 أو 7.5", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
     elif data=="admin_cats":
         cats=get_all_cats()
         hidden=get_hidden_cats()
@@ -501,6 +540,18 @@ def handle_text(uid, chat_id, text):
     if text in ("🆘 الدعم","الدعم"): send(chat_id, f"🆘 الدعم: {SUPPORT}"); return
     st=get_state(uid); step=st.get("step")
     if not step: send(chat_id, "استخدم القائمة بالأسفل."); return
+    if step=="market_commission":
+        if not is_admin(uid):
+            clear_state(uid); send(chat_id, "❌ انت مش أدمن."); return
+        try:
+            new_rate=float(text.strip().replace(",", "."))
+            if not 0 <= new_rate <= 100: raise ValueError()
+        except:
+            send(chat_id, "❌ النسبة غير صحيحة. ابعت رقم من 0 إلى 100، مثال 10 أو 7.5:"); return
+        db_set("hootpay:marketplace:commission_rate", round(new_rate, 4))
+        clear_state(uid)
+        send(chat_id, f"✅ تم تحديث عمولة سوق المستخدمين إلى <b>{new_rate:g}%</b>.\nالتغيير هيطبق على الطلبات الجديدة فقط.")
+        return
     if step=="cat_add_name":
         new_name=text.strip()
         if find_cat(new_name, include_hidden=True):
