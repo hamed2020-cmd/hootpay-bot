@@ -595,7 +595,14 @@ def settle_regular_order_atomic(order, action):
 TOPUP_SUBMIT_LUA = """
 local raw=redis.call('GET',KEYS[1])
 local list=raw and cjson.decode(raw) or {}
-table.insert(list,cjson.decode(ARGV[1]))
+local item=cjson.decode(ARGV[1])
+for _,existing in ipairs(list) do
+    if tostring(existing.uid or '')==tostring(item.uid or '')
+        and tostring(existing.method or '')==tostring(item.method or '')
+        and tostring(existing.proof or '')==tostring(item.proof or '')
+        and tonumber(existing.amount)==tonumber(item.amount) then return 2 end
+end
+table.insert(list,item)
 redis.call('SET',KEYS[1],cjson.encode(list))
 return 1
 """
@@ -609,7 +616,14 @@ local earnings=tonumber(user.earnings) or 0
 if amount<=0 or earnings<amount then return -2 end
 local raw=redis.call('GET',KEYS[2])
 local list=raw and cjson.decode(raw) or {}
-table.insert(list,cjson.decode(ARGV[1]))
+local item=cjson.decode(ARGV[1])
+for _,existing in ipairs(list) do
+    if tostring(existing.uid or '')==tostring(item.uid or '')
+        and tostring(existing.method or '')==tostring(item.method or '')
+        and tostring(existing.number or '')==tostring(item.number or '')
+        and tonumber(existing.amount)==amount then return 2 end
+end
+table.insert(list,item)
 user.earnings=math.floor((earnings-amount)*100+0.5)/100
 redis.call('SET',KEYS[1],cjson.encode(user))
 redis.call('SET',KEYS[2],cjson.encode(list))
@@ -651,7 +665,7 @@ def submit_topup_atomic(item):
     if not redis or REDIS_DOWN: return False
     try:
         r=redis.eval(TOPUP_SUBMIT_LUA,keys=["hootpay:pending_topup"],args=[json.dumps(item,ensure_ascii=False)])
-        return r in (1,"1")
+        return int(r) == 1
     except Exception:
         print("TOPUP SUBMIT FAILED")
         return False
@@ -661,7 +675,7 @@ def submit_withdraw_atomic(item):
     try:
         r=redis.eval(WITHDRAW_SUBMIT_LUA,keys=[f"hootpay:user:{item['uid']}","hootpay:pending_withdraw"],args=[json.dumps(item,ensure_ascii=False),str(item["amount"])])
         code=int(r)
-        return (True,None) if code==1 else (False,"balance" if code==-2 else "database")
+        return (True,None) if code==1 else (False,"duplicate" if code==2 else ("balance" if code==-2 else "database"))
     except Exception:
         print("WITHDRAW SUBMIT FAILED")
         return False, "database"
@@ -1306,7 +1320,7 @@ def handle_text(uid, chat_id, text):
     elif step=="topup_proof":
         item={"oid":uuid.uuid4().hex[:16],"uid":uid,"amount":st["amount"],"method":st["method"],"proof":text[:100]}
         if not submit_topup_atomic(item):
-            send(chat_id,"⚠️ تعذر إرسال طلب الشحن بأمان بسبب مشكلة في قاعدة البيانات. حاول لاحقًا.")
+            send(chat_id,"⚠️ طلب الشحن ده موجود بالفعل وفي انتظار المراجعة، أو تعذر الاتصال بقاعدة البيانات. راجع طلباتك قبل إعادة الإرسال.")
             return
         clear_state(uid)
         send(chat_id, f"⏳ اتبعت للأدمن وفي انتظار التأكيد.\n\nلو مستعجل تواصل مع الدعم: {SUPPORT}")
@@ -1359,7 +1373,10 @@ def handle_text(uid, chat_id, text):
         item={"oid":uuid.uuid4().hex[:16],"uid":uid,"amount":st["amount"],"method":st["method"],"number":text.strip()[:20]}
         ok,error=submit_withdraw_atomic(item)
         if not ok:
-            send(chat_id,"❌ رصيد الأرباح المتاح لم يعد كافيًا، أو تعذر الاتصال بقاعدة البيانات. لم يتم إرسال طلب السحب.")
+            if error=="duplicate":
+                send(chat_id,"⏳ عندك بالفعل طلب سحب مطابق في انتظار المراجعة. لم يتم خصم أي مبلغ إضافي.")
+            else:
+                send(chat_id,"❌ رصيد الأرباح المتاح لم يعد كافيًا، أو تعذر الاتصال بقاعدة البيانات. لم يتم إرسال طلب السحب.")
             return
         clear_state(uid)
         send(chat_id, "⏳ اتبعت للأدمن وتم حجز المبلغ من أرباحك.")
