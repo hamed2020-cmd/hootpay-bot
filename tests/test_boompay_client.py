@@ -67,7 +67,7 @@ class BoomPayClientTests(unittest.TestCase):
 
         session = FakeSession(FakeResponse(200, {"code": "BP-1"}))
         client = BoomPayClient(api_key="secret", session=session)
-        client.create_order({"product_id": "p1"}, "stable-1")
+        client.create_order({"product_id": "p1", "quantity": 1}, "stable-1")
         self.assertEqual(session.kwargs[0][0], "POST")
         self.assertEqual(session.kwargs[0][1],
                          "https://api.boompay.shop/v1/orders")
@@ -75,7 +75,7 @@ class BoomPayClientTests(unittest.TestCase):
     def test_order_uses_idempotency_header(self):
         session = FakeSession(FakeResponse(200, {"code": "BP-1"}))
         client = BoomPayClient(api_key="secret", session=session)
-        client.create_order({"product_id": "p1"}, "stable-order-1")
+        client.create_order({"product_id": "p1", "quantity": 1}, "stable-order-1")
         self.assertEqual(session.kwargs[1]["headers"]["Idempotency-Key"], "stable-order-1")
 
     def test_create_order_validates_documented_payload(self):
