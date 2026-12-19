@@ -360,10 +360,18 @@ def purchase_product_atomic(uid, pid, oid):
         )
         if isinstance(result, bytes): result=result.decode()
         if isinstance(result, str):
-            try: return json.loads(result), None
-            except Exception: pass
-        code=int(result)
-        return None, { -1:"balance", -2:"stock", -3:"user", -4:"product", -5:"self", -6:"price" }.get(code,"failed")
+            try:
+                parsed=json.loads(result)
+                if isinstance(parsed, dict):
+                    return parsed, None
+                code=int(parsed)
+            except Exception:
+                try: code=int(result)
+                except Exception: return None, "failed"
+        else:
+            try: code=int(result)
+            except Exception: return None, "failed"
+        return None, {-1:"balance", -2:"stock", -3:"user", -4:"product", -5:"self", -6:"price"}.get(code, "failed")
     except Exception:
         print("MARKETPLACE PURCHASE FAILED")
         return None, "database"
