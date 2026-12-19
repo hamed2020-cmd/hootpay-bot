@@ -75,3 +75,11 @@ Supplier products must declare one valid `input_key`; if `required_fields` is pr
 - Ambiguous outcomes can be marked uncertain; a validated provider response can be recorded as accepted with its provider order code and status. Repeating the same accepted result is idempotent; a conflicting provider code is rejected.
 - The claim helper is deliberately gated by the effective global mode. Since Automatic remains locked to Manual in this branch, the claim cannot currently authorize a provider POST. These helpers do not themselves send requests, poll, or settle/refund customer orders.
 - Do not infer a provider order code from a timeout. The supplied API documentation does not define lookup by idempotency key, so an uncertain order must retain its original key and be reconciled only through a documented provider operation.
+## Provider status polling endpoint
+
+- A protected POST endpoint is available at /internal/boompay/poll. It requires CRON_SECRET to be set to a random secret of at least 32 characters and the exact Authorization: Bearer header. It is disabled with HTTP 503 when the secret is absent/too short and rejects invalid credentials with HTTP 403.
+- Polling considers only orders whose durable submission state is accepted and which have a provider order code. It uses GET /v1/orders/{code}; it never submits a provider order.
+- A per-order Redis Lua claim enforces a minimum five-second interval and prevents overlapping poll workers from checking the same order simultaneously.
+- Pending and unknown provider states remain pending. COMPLETED is settled only when delivery data is present; missing delivery is left unresolved for support instead of falsely completing. FAILED, CANCELLED, and SUPPORT_REQUIRED use the existing atomic rejection/refund operation, which is idempotent.
+- An external scheduler/worker must call the endpoint at the provider's recommended cadence. Do not rely on a once-per-minute Vercel Cron schedule for a five-second polling requirement. No scheduler is configured by this code change.
+- AWAITING_ACTIVATION_INFO remains pending because the supplied provider documentation does not define the follow-up endpoint or request schema.
