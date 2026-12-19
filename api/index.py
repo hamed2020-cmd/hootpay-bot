@@ -1270,6 +1270,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         kb.append([{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}])
         edit(chat_id,msg_id,"📦 <b>طلبات BoomPay — تنفيذ يدوي</b>\\n\\nنفّذ الطلب من لوحة المزود خارج Hoot Pay أولًا. عند النجاح سجّل المرجع وبيانات التسليم. لا يوجد إرسال تلقائي للمزود.",kb)
     elif data.startswith("bp_admin_done:"):
+        if chat_type != "private":
+            edit(chat_id,msg_id,"⚠️ معالجة بيانات التسليم متاحة في المحادثة الخاصة مع البوت فقط."); return
         oid=data.split(":",1)[1]
         order=next((x for x in get_boompay_pending() if str(x.get("oid"))==oid),None)
         if not order:
@@ -1277,6 +1279,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         save_state(uid,{"step":"boompay_fulfill","oid":oid})
         edit(chat_id,msg_id,"ابعت في رسالة واحدة: رقم مرجع الطلب عند المزود ثم | ثم بيانات التسليم للعميل.\\nمثال: BP-123 | كود التفعيل أو بيانات الحساب")
     elif data.startswith("bp_admin_no:"):
+        if chat_type != "private":
+            edit(chat_id,msg_id,"⚠️ معالجة طلبات BoomPay متاحة في المحادثة الخاصة مع البوت فقط."); return
         oid=data.split(":",1)[1]
         order=next((x for x in get_boompay_pending() if str(x.get("oid"))==oid),None)
         if not order:
