@@ -3,7 +3,7 @@ from urllib.parse import urlsplit
 import ipaddress
 from flask import Flask, request, jsonify
 from cryptography.fernet import Fernet, InvalidToken
-from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured, extract_product_list, normalize_product
+from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured, extract_product_list, normalize_product, extract_balance_usd
 app = Flask(__name__)
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMIN_ID = os.environ.get("ADMIN_ID", "")
@@ -1371,12 +1371,13 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         edit(chat_id, msg_id, "🌐 ابعت رابط API الأساسي باستخدام HTTPS فقط. الافتراضي: https://api.boompay.shop")
     elif data=="admin_boompay_test":
         try:
-            build_boompay_client().get_balance()
-            edit(chat_id, msg_id, "✅ اتصال BoomPay ناجح والمفتاح مقبول.")
+            balance_payload = build_boompay_client().get_balance()
+            balance_usd = extract_balance_usd(balance_payload)
+            edit(chat_id, msg_id, f"✅ اتصال BoomPay ناجح والمفتاح مقبول.\\n\\n💵 رصيد محفظة المزوّد: <b>${esc(format(balance_usd, '.2f'))} USD</b>\\n\\nهذا فحص قراءة فقط؛ لم يتم إنشاء أي طلب أو خصم رصيد.")
         except BoomPayNotConfigured:
             edit(chat_id, msg_id, "⚠️ إعداد المفتاح غير مكتمل.")
         except BoomPayError:
-            edit(chat_id, msg_id, "❌ تعذر التحقق من اتصال BoomPay. راجع المفتاح أو حالة خدمة المزوّد.")
+            edit(chat_id, msg_id, "❌ تعذر التحقق من اتصال BoomPay أو قراءة رصيد المحفظة. راجع المفتاح أو حالة خدمة المزوّد.")
         except Exception:
             edit(chat_id, msg_id, "❌ تعذر اختبار الاتصال حاليًا.")
     elif data=="admin_boompay_clear":
