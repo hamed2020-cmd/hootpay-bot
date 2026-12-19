@@ -987,6 +987,33 @@ def get_boompay_catalog():
 def get_boompay_pending():
     return get_list(BOOMPAY_PENDING_KEY)
 
+def get_boompay_fulfillment_mode():
+    """Return the effective global mode; fail closed to Manual."""
+    if not redis or REDIS_DOWN:
+        return "manual"
+    try:
+        value = redis.get("hootpay:settings:boompay_fulfillment_mode")
+        if isinstance(value, bytes):
+            value = value.decode("utf-8")
+        # Automatic is intentionally locked until submission, recovery,
+        # polling, delivery, and refund paths have all been implemented.
+        return "manual" if value != "automatic" else "manual"
+    except Exception:
+        return "manual"
+
+
+def save_boompay_fulfillment_mode(mode):
+    """Persist Manual only; Automatic cannot be enabled by a setting flip."""
+    if mode != "manual" or not redis or REDIS_DOWN:
+        return False
+    try:
+        redis.set("hootpay:settings:boompay_fulfillment_mode", "manual")
+        return True
+    except Exception:
+        return False
+
+
+
 def reserve_boompay_order_atomic(uid, product, oid, catalog_version, customer_data_enc=""):
     if not redis or REDIS_DOWN:
         return None, "database"
@@ -1264,7 +1291,10 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data=="admin_boompay":
         configured = load_boompay_api_key() is not None
         status = "🔐 مفتاح محفوظ ومشفّر" if configured else "⚪ لم يتم ضبط المفتاح"
-        edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\\n\\nالحالة: {status}\\nالمصادقة: {esc(get_boompay_auth_scheme())}\\nرابط API: {esc(get_boompay_base_url())}\\nالمفتاح لا يظهر بعد الحفظ.\\n\\nاختر الإجراء:", [
+        mode = get_boompay_fulfillment_mode()
+        mode_label = "يدوي — نشط" if mode == "manual" else "تلقائي"
+        edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\\n\\nالحالة: {status}\\nوضع التنفيذ العام: <b>{mode_label}</b>\\nالتلقائي مقفول لحين اكتمال الإرسال الآمن والمتابعة والاسترجاع.\\nالمصادقة: {esc(get_boompay_auth_scheme())}\\nرابط API: {esc(get_boompay_base_url())}\\nالمفتاح لا يظهر بعد الحفظ.\\n\\nاختر الإجراء:", [
+            [{"text":"⚙️ وضع التنفيذ: يدوي (التلقائي مقفول)","callback_data":"admin_boompay_mode_auto"}],
             [{"text":"➕ إضافة / تغيير مفتاح API","callback_data":"admin_boompay_set"}],
             [{"text":"🔎 اختبار الاتصال","callback_data":"admin_boompay_test"}],
             [{"text":"📚 معاينة كتالوج BoomPay","callback_data":"admin_boompay_catalog"}],
@@ -1275,6 +1305,10 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             [{"text":"🗑 حذف المفتاح","callback_data":"admin_boompay_clear"}],
             [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}],
         ])
+    elif data=="admin_boompay_mode_auto":
+        # Never allow a UI/configuration toggle to activate a partially
+        # implemented provider submission path.
+        edit(chat_id, msg_id, "🔒 <b>التنفيذ التلقائي غير متاح حاليًا</b>\\n\\nالوضع الحالي: يدوي. لم يتم تغيير أي إعداد.\\nلن يتم فتح التلقائي إلا بعد اكتمال واختبار إرسال الطلب بمفتاح ثابت، واستعادة حالات timeout، ومتابعة حالة المزود، وتسليم البيانات، والاسترجاع مرة واحدة.")
     elif data=="admin_boompay_set":
         if chat_type != "private":
             edit(chat_id, msg_id, "⚠️ لأمان المفتاح، افتح البوت في محادثة خاصة مع الأدمن لإضافته."); return
