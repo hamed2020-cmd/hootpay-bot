@@ -31,20 +31,22 @@ Set these in the deployment platform, not in Git:
 
 ## Not activated yet
 
-The adapter is intentionally not connected to customer checkout yet. The following gates remain:
+The Telegram Manual storefront is implemented on this feature branch: admins sync the provider catalog, customers reserve the EGP price from their Hoot Pay balance, and admins manually fulfill or reject each order. Manual fulfillment does not call `POST /v1/orders`; completed delivery data is encrypted in Redis. This branch is not deployed to Production. The following gates remain:
 
 1. The EGP rounding policy is confirmed: nearest piastre (0.01 EGP), `ROUND_HALF_UP`.
 2. Add the BoomPay API key through the private Telegram admin panel, select the provider's actual authentication scheme, confirm the API base URL, and verify the connection. The defaults are Bearer and `https://api.boompay.shop`.
 3. Verify the live provider catalog and exact response schema against the reseller account.
-4. Verify the provider wallet is funded before enabling automatic submission.
-5. Implement and test catalog sync, durable FX-rate caching/freshness, order reservation, provider submission, status polling, delivery ownership, and exactly-once refunds.
-6. Confirm the Vercel deployment target and a reliable scheduler for polling.
-7. Complete integration tests with a provider test product/account before production activation.
+4. Verify the live reseller account, catalog response, exchange-rate service, and the complete Manual Telegram order/refund lifecycle with Redis.
+5. Add the Hoot Pay customer API order endpoints and authentication/ledger integration before offering the 3% API-channel price to API customers; currently the 3% margin helper exists, but customer API checkout is not implemented.
+6. Verify the provider wallet is funded before enabling Automatic fulfillment.
+7. Implement and test automatic provider submission, idempotency recovery, status polling, delivery ownership, and exactly-once refunds.
+8. Confirm the Vercel deployment target and a reliable scheduler for polling.
+9. Complete integration tests with a provider test product/account before production activation.
 
 ## Operating safety
 
-- Manual fulfillment remains the only safe initial operating mode.
-- Manual orders must not call `POST /v1/orders`.
+- Manual Telegram storefront is available in this feature branch only; it is not live until a deployment is explicitly approved.
+- Manual fulfillment is the only implemented customer checkout mode and must not call `POST /v1/orders`.
 - Automatic fulfillment must remain disabled until every activation gate above is verified.
 - If Redis is unavailable, new financial orders must fail closed; process-local memory is not an acceptable balance ledger.
 - A successful Vercel build is not evidence that real Telegram, Redis, or BoomPay financial flows have passed integration testing.
