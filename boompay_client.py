@@ -60,10 +60,12 @@ class BoomPayClient:
         try:
             response = self.session.request(
                 method, f"{self.base_url}{path}", headers=headers,
-                json=json_body, timeout=self.timeout,
+                json=json_body, timeout=self.timeout, allow_redirects=False,
             )
         except requests.RequestException:
             raise BoomPayError("BoomPay is temporarily unreachable.") from None
+        if 300 <= response.status_code < 400:
+            raise BoomPayError("BoomPay returned an unexpected redirect.")
         if response.status_code == 401:
             raise BoomPayError("BoomPay rejected the configured credentials.")
         if response.status_code == 402:
