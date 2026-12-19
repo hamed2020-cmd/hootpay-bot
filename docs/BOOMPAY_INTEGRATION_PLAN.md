@@ -142,13 +142,13 @@ or
 - Persist provider cost, customer charge, margin, FX snapshot, provider order code, status, and timestamps.
 - Use atomic Redis operations / a durable ledger for reserve, settle, and refund. Never perform a financial transaction through the current `MEM` fallback.
 
-BoomPay's supplied OpenAPI does not document a provider webhook. Automatic Telegram delivery notifications therefore need a reliable polling mechanism (for example, a protected scheduled job). Vercel Cron availability and deployment plan must be checked; otherwise use an external scheduler or customer-triggered status polling.
+BoomPay's supplied OpenAPI does not document a provider webhook. Automatic delivery notifications therefore use protected polling dispatched by Upstash QStash to the Vercel serverless endpoint; no always-on worker host is required.
 
 ## Required environment variables
 
 - `BOOMPAY_API_KEY` — BoomPay reseller API credential.
 - `FX_RATE_API_BASE` — optional override for the FX provider base URL; default can be the Frankfurter v2 endpoint.
-- `CRON_SECRET` — protect any scheduled order-polling endpoint.
+- `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY`, and `QSTASH_WORKER_URL` — publish delayed tasks and verify signed QStash deliveries. `CRON_SECRET` is retained only for legacy endpoints.
 - Existing `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` must be configured and healthy for financial operations.
 
 Never put any of these secrets in source code, commits, issues, or chat messages. Add them through the deployment platform's environment-variable settings.
@@ -206,10 +206,10 @@ Automatic means automatic submission and tracking; it does not guarantee instant
 - If durable storage is unavailable, disable new financial orders rather than falling back to process-local memory.
 ## Polling and settlement stage
 
-- The feature branch now includes a CRON_SECRET-protected POST /internal/boompay/poll endpoint for externally scheduled status checks.
+- The feature branch includes a QStash-signature-protected POST /internal/boompay/qstash-worker endpoint; QStash schedules delayed follow-up calls while automatic provider orders remain active.
 - It polls only accepted provider orders with a stored provider order code, uses a per-order Redis claim with a minimum five-second interval, and never creates provider orders.
 - COMPLETED requires delivery data before settlement; FAILED/CANCELLED/SUPPORT_REQUIRED use the existing atomic refund path. Unknown and pending states do not settle.
-- This endpoint is not a provider submission trigger. Automatic remains locked to Manual; no scheduler or Production deployment is configured. A separate external worker is required for the provider's few-second polling cadence.
+- The QStash endpoint invokes the existing guarded worker, verifies the signed raw body and exact destination, and deduplicates successor messages. Automatic remains locked to Manual; QStash credentials and a live delivery still require configuration/verification.
 - AWAITING_ACTIVATION_INFO remains blocked until BoomPay supplies its follow-up endpoint and schema.
 ## Automatic submission dispatcher stage
 
@@ -217,20 +217,17 @@ Automatic means automatic submission and tracking; it does not guarantee instant
 - Preflight/decryption/metadata failures are marked blocked before network I/O. Ambiguous network/provider results are marked uncertain and retain the original key.
 - Unknown provider statuses are persisted without being treated as success/failure.
 - The dispatcher remains disconnected from customer checkout and external workers; the global effective mode is hard-locked to Manual, so no live provider POST is currently possible. A worker trigger and full integration tests remain before activation.
-## Worker connectivity verification and portable packaging
+## Serverless scheduling with Upstash QStash
 
-- The admin readiness report now requires an actual successful Redis `PING`, not merely a configured Redis client, before reporting storage as ready. Provider-key presence is only checked after that ping succeeds.
-- Added `Dockerfile.boompay-worker` and `compose.boompay-worker.yml` for portable deployment on an always-on container host. The container runs as a non-root user and requires the endpoint URL and matching CRON_SECRET at startup.
-- CI now builds the worker container in addition to compiling Python and running unit tests. This validates the image build but does not provision or deploy a worker host.
-## Admin readiness and persistent runner
+- Replaced the always-on runner/container approach with QStash delayed HTTP messages delivered directly to Vercel.
+- QStash request verification checks the HS256 signature against current and next signing keys, issuer, exact destination URL, expiration/not-before, and the raw request-body digest.
+- The worker schedules a deduplicated follow-up only while eligible automatic orders remain. The default delay is 10 seconds (configurable from 5 to 300 seconds); the chain stops when no eligible work remains or effective mode is Manual.
+- Removed the persistent worker script, Docker deployment files, and their CI tests/build step. CI now compiles the app and runs unit tests only.
+- Admin readiness checks the presence and shape of QStash configuration but cannot prove live QStash delivery. Automatic remains hard-locked to Manual.
 
-- The Telegram admin panel now exposes a read-only readiness report for Redis configuration, encryption configuration, encrypted provider credentials, and CRON_SECRET length. It explicitly marks scheduler deployment, provider wallet funding, full lifecycle verification, and activation-info schema as externally unverified/incomplete.
-- `scripts/boompay_worker.py` provides a persistent HTTPS runner for a background-service host. It calls the protected worker endpoint every five seconds by default, rejects redirects, and never logs the bearer secret.
-- The runner is not deployed to an external host. A service host and its environment variables still need to be configured; Vercel Cron at one-minute granularity is not sufficient for the provider's five-second polling recommendation.
-- CI now includes worker-runner unit tests and compiles the runner source. Automatic remains hard-locked to Manual; adding the runner does not authorize provider POST requests.
 ## Protected worker trigger
 
-- Added POST /internal/boompay/worker, protected by CRON_SECRET bearer authentication, to coordinate automatic submissions and provider polling.
+- Added POST /internal/boompay/qstash-worker, protected by QStash request signatures, to coordinate automatic submissions and provider polling.
 - The worker is an explicit no-op in Manual mode. It only considers not_submitted/uncertain orders when the global Automatic gate is open.
 - In-flight submissions use atomic claims and a 90-second lease; uncertain retries are delayed at least 30 seconds and reuse the exact persisted idempotency key.
-- No scheduler is configured and Automatic remains locked. External scheduling and integration verification remain before activation.
+- QStash credentials must be added to Vercel and a signed delivery verified. Automatic remains locked until the separate provider lifecycle and financial-safety gates are reviewed.
