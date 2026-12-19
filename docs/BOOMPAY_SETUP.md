@@ -33,7 +33,7 @@ Set these in the deployment platform, not in Git:
 | `WEBHOOK_SECRET` | Yes | Strong random secret, at least 32 characters; used for webhook validation and deriving the encryption key for the admin-managed BoomPay credential |
 | `UPSTASH_REDIS_REST_URL` | Yes for financial operations | Durable shared storage |
 | `UPSTASH_REDIS_REST_TOKEN` | Yes for financial operations | Upstash authentication |
-| `CRON_SECRET` | Required before scheduled polling | Protects a future polling endpoint |
+| `CRON_SECRET` | No for QStash | Legacy protection for the older worker and poll endpoints only |
 
 ## Not activated yet
 
@@ -79,7 +79,7 @@ Add these environment variables to the Vercel project (never commit their values
 
 Get the token and both signing keys from the Upstash QStash Console. Set `QSTASH_WORKER_URL` to the deployed Vercel domain and exact route. The code readiness check reports QStash configured only when all four required values are present and the URL passes HTTPS/path validation.
 
-QStash is pay-per-message. A 10-second active chain can create up to 8,640 scheduled deliveries per day for one continuously pending chain, before retries; choose a longer delay if the provider's service level allows it. No always-on worker, Docker host, or extra server is needed. The legacy `CRON_SECRET` endpoints and Docker runner remain for compatibility but are not used by this QStash path.
+QStash is pay-per-message. A 10-second active chain can create up to 8,640 scheduled deliveries per day for one continuously pending chain, before retries; choose a longer delay if the provider's service level allows it. No always-on worker, Docker host, or extra server is needed. The legacy `CRON_SECRET`-protected HTTP endpoints remain for compatibility, but the always-on runner script and Docker deployment files have been removed. They are not used by this QStash path.
 
 ## Operating safety
 
