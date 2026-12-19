@@ -30,6 +30,15 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
     def test_missing_customer_data_remains_an_empty_value(self):
         self.assertEqual(bot.decrypt_boompay_customer_value(""), {})
 
+    def test_delivery_decryption_distinguishes_missing_from_failure(self):
+        self.assertEqual(bot.decrypt_boompay_delivery({}), "")
+        with patch.object(bot, "boompay_fernet", return_value=None):
+            self.assertIsNone(bot.decrypt_boompay_delivery({"delivery": "ciphertext"}))
+        cipher = Fernet(Fernet.generate_key())
+        encrypted = cipher.encrypt("DELIVERY-CODE".encode("utf-8")).decode("ascii")
+        with patch.object(bot, "boompay_fernet", return_value=cipher):
+            self.assertEqual(bot.decrypt_boompay_delivery({"delivery": encrypted}), "DELIVERY-CODE")
+            self.assertIsNone(bot.decrypt_boompay_delivery({"delivery": "invalid"}))
 
 if __name__ == "__main__":
     unittest.main()

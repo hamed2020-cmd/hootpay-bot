@@ -1115,16 +1115,17 @@ def decrypt_boompay_customer_data(order):
     return decrypt_boompay_customer_value(order.get("customer_data_enc"))
 
 def decrypt_boompay_delivery(order):
+    """Return delivery text, empty when absent, or None when decryption fails."""
     encrypted = order.get("delivery")
     if not encrypted:
         return ""
     cipher = boompay_fernet()
     if cipher is None:
-        return ""
+        return None
     try:
         return cipher.decrypt(str(encrypted).encode("ascii")).decode("utf-8")
     except Exception:
-        return ""
+        return None
 
 def settle_boompay_order_atomic(oid, action, reference="", delivery=""):
     if not redis or REDIS_DOWN or action not in ("completed", "rejected"):
@@ -1759,8 +1760,12 @@ def handle_text(uid, chat_id, text, chat_type=""):
             for completed in bp_history:
                 if completed.get("status")=="completed":
                     delivery=decrypt_boompay_delivery(completed)
-                    if delivery:
+                    if delivery is None:
+                        txt+=f"\n⚠️ <b>تعذر فك تشفير بيانات تسليم {esc(completed.get('name'))}.</b> البيانات لم تُعرض لحماية حسابك. تواصل مع الدعم لمراجعة إعدادات التشفير.\n"
+                    elif delivery:
                         txt+=f"\n🔐 <b>بيانات تسليم {esc(completed.get('name'))}:</b>\n<code>{esc(delivery)}</code>\n"
+                    else:
+                        txt+=f"\n⚠️ لا توجد بيانات تسليم محفوظة للطلب {esc(completed.get('oid'))}. تواصل مع الدعم.\n"
         if not po and not bp_pending and not u["orders"] and not bp_history: txt="📦 مفيش طلبات."
         send(chat_id, txt); return
     if text in ("👤 حسابي","حسابي"):
