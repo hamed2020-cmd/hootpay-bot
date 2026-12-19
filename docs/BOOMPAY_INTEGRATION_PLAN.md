@@ -1,6 +1,6 @@
 # BoomPay Integration — Technical Review and Implementation Plan
 
-Status: integration foundation and admin-side configuration implemented on `feature/boompay-integration`; customer checkout remains disabled and Production has not been deployed.
+Status: BoomPay admin configuration, cached catalog, customer storefront, Manual-only order reservation, admin fulfillment/rejection, and exactly-once refund flow are implemented on `feature/boompay-integration`. Automatic provider order submission remains disabled. Production has not been deployed.
 
 ## Approved business settings
 
