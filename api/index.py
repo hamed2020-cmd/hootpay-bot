@@ -1002,7 +1002,15 @@ def claim_boompay_provider_submission_atomic(oid, now=None):
             result = result.decode("utf-8")
         if isinstance(result, str) and result.startswith("{"):
             value = json.loads(result)
-            return value if isinstance(value, dict) else None
+            if not isinstance(value, dict):
+                return None
+            # Lua also returns the existing order when it is already accepted;
+            # that is a result to inspect, never permission to send another POST.
+            if value.get("provider_submission_state") != "submitting":
+                return None
+            if int(value.get("last_submission_attempt_at") or 0) != timestamp:
+                return None
+            return value
         return None
     except Exception:
         print("BOOMPAY SUBMISSION CLAIM FAILED")
@@ -1020,7 +1028,13 @@ def mark_boompay_submission_accepted_atomic(oid, provider_order, now=None):
         return False
     code = str(provider_order.get("code") or "").strip()
     status = str(provider_order.get("status") or "").strip().upper()
-    if not code or not status or len(code) > 160 or len(status) > 80:
+    documented_statuses = {
+        "QUEUED", "PAID_PENDING_DELIVERY", "MANUAL_PENDING",
+        "AWAITING_ACTIVATION_INFO", "COMPLETED", "FAILED",
+        "CANCELLED", "SUPPORT_REQUIRED",
+    }
+    if (not code or not status or len(code) > 160 or len(status) > 80
+            or status not in documented_statuses):
         return False
     return _update_boompay_submission_atomic(
         oid, "accepted", provider_code=code, provider_status=status, now=now
