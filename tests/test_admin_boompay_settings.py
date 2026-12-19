@@ -7,6 +7,11 @@ import api.index as bot
 class FakeRedis:
     def __init__(self):
         self.values = {}
+        self.ping_ok = True
+    def ping(self):
+        if not self.ping_ok:
+            raise RuntimeError("redis_unavailable")
+        return "PONG"
     def set(self, key, value):
         self.values[key] = value
         return "OK"
@@ -86,6 +91,12 @@ class AdminBoomPaySettingsTests(unittest.TestCase):
         self.assertEqual(checks["effective_mode"], "manual")
         self.assertFalse(bot.save_boompay_fulfillment_mode("automatic"))
         self.assertEqual(bot.get_boompay_fulfillment_mode(), "manual")
+
+    def test_readiness_requires_a_successful_redis_ping(self):
+        self.redis.ping_ok = False
+        checks = bot.get_boompay_automatic_readiness()
+        self.assertFalse(checks["storage"])
+        self.assertFalse(checks["provider_key"])
 
     def test_readiness_report_does_not_expose_secrets(self):
         self.assertTrue(bot.save_boompay_api_key("private-provider-key"))
