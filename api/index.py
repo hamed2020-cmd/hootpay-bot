@@ -1260,5 +1260,5 @@ def handle_text(uid, chat_id, text):
         if v is None: send(chat_id, "اكتب رقم أكبر من صفر"); return
         st["stock"]=int(v); st["step"]="add_desc"; save_state(uid, st); send(chat_id, "ابعت الوصف:")
     elif step=="add_desc":
-        prods=get_products(); nid=str(len(prods)+1000); cat=find_cat(st.get("cat",""), include_hidden=True) or st.get("cat","【entity-Canva¦canonical_name=Canva】")
+        prods=get_products(); nid="p"+uuid.uuid4().hex[:12]; cat=find_cat(st.get("cat",""), include_hidden=True) or st.get("cat","【entity-Canva¦canonical_name=Canva】")
         prods.append({"id":nid,"name":st["name"],"cat":cat,"price":st["price"],"stock":st["stock"],"desc":text.strip()[:500],"emoji":cat_emoji(cat),"seller":None}); save_products(prods); clear_state(uid); send(chat_id, f"✅ اتحفظت: {esc(st['name'])} - {esc(st['price'])} ج في قسم {esc(cat)}")
