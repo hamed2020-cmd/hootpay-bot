@@ -202,6 +202,20 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         self.assertEqual(response.get_json()["mode"], "manual")
         worker.assert_called_once_with()
 
+    def test_worker_endpoint_fails_closed_without_strong_secret_or_valid_auth(self):
+        client = bot.app.test_client()
+        with patch.object(bot, "run_boompay_worker") as worker:
+            for secret, headers, expected in (
+                ("", {}, 503),
+                ("too-short", {"Authorization": "Bearer too-short"}, 503),
+                ("s" * 40, {}, 403),
+                ("s" * 40, {"Authorization": "Bearer " + ("x" * 40)}, 403),
+            ):
+                with self.subTest(expected=expected, secret_length=len(secret)), patch.object(bot, "CRON_SECRET", secret):
+                    response = client.post("/internal/boompay/worker", headers=headers)
+                    self.assertEqual(response.status_code, expected)
+            worker.assert_not_called()
+
     def test_poll_endpoint_requires_configured_secret_and_authentication(self):
         client = bot.app.test_client()
         with patch.object(bot, "CRON_SECRET", ""):
