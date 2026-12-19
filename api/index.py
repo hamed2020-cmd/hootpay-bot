@@ -312,7 +312,10 @@ local orders_raw = redis.call('GET', KEYS[3])
 local orders = orders_raw and cjson.decode(orders_raw) or {}
 local product = nil
 for _, candidate in ipairs(products) do
-    if tostring(candidate.id) == ARGV[2] then product = candidate break end
+    if tostring(candidate.id) == ARGV[2] then
+        product = candidate
+        break
+    end
 end
 if not product then return -4 end
 if (tonumber(product.stock) or 0) <= 0 then return -2 end
@@ -712,8 +715,8 @@ def handle_cb(uid, chat_id, msg_id, data):
             }
             edit(chat_id, msg_id, messages.get(error, "⚠️ تعذر إتمام الشراء. حاول مرة أخرى."))
             return
-        edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\\n\\n🛒 {esc(order['name'])}\\n💰 {esc(order['price'])} ج\\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
-        send(ADMIN_ID, f"📦 <b>طلب شراء جديد</b>\\n\\n🛒 {esc(order['name'])}\\n💰 {esc(order['price'])} ج\\n🆔 ID العميل: {esc(uid)}\\n📦 ID المنتج: {esc(pid)}")
+        edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\n\n🛒 {esc(order['name'])}\n💰 {esc(order['price'])} ج\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
+        send(ADMIN_ID, f"📦 <b>طلب شراء جديد</b>\n\n🛒 {esc(order['name'])}\n💰 {esc(order['price'])} ج\n🆔 ID العميل: {esc(uid)}\n📦 ID المنتج: {esc(pid)}")
     elif data=="menu_topup": edit(chat_id, msg_id, "➕ <b>شحن رصيد</b>", [[{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}]])
     elif data in ("topup_vod","topup_ets"):
         method="فودافون كاش" if data=="topup_vod" else "اتصالات كاش"; num=VOD_NUMBER if data=="topup_vod" else ETS_NUMBER; save_state(uid, {"step":"topup_amount","method":method}); edit(chat_id, msg_id, f"حول على الرقم ده:\n{num}\n\nاكتب المبلغ اللي عايز تشحنه بـ {method}:")
