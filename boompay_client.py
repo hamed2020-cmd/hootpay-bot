@@ -350,7 +350,10 @@ def normalize_product(product: Dict[str, Any]) -> Dict[str, Any]:
         raise BoomPayError("A BoomPay product has an invalid price.") from None
     if price < 0:
         raise BoomPayError("A BoomPay product has an invalid price.")
-    return {
+    # Preserve the provider's customer-facing metadata instead of reducing a
+    # catalog item to name/price only. Optional fields remain absent when the
+    # provider does not supply them; no descriptive text is invented.
+    normalized = {
         "provider": "boompay",
         "provider_id": str(product_id),
         "name": str(product.get("name") or product.get("title") or "")[:160],
@@ -363,6 +366,15 @@ def normalize_product(product: Dict[str, Any]) -> Dict[str, Any]:
         "input_key": product.get("input_key"),
         "required_fields": product.get("required_fields") or [],
     }
+    for field in (
+        "description", "duration", "warranty", "category", "category_name",
+        "instructions", "delivery_instructions", "usage_instructions",
+        "how_to_use", "terms", "notes",
+    ):
+        value = product.get(field)
+        if value is not None and value != "":
+            normalized[field] = value
+    return normalized
 
 
 
