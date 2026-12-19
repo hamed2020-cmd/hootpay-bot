@@ -3,7 +3,7 @@ from urllib.parse import urlsplit
 import ipaddress
 from flask import Flask, request, jsonify
 from cryptography.fernet import Fernet, InvalidToken
-from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured
+from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured, extract_product_list, normalize_product
 app = Flask(__name__)
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMIN_ID = os.environ.get("ADMIN_ID", "")
@@ -1040,6 +1040,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\\n\\nالحالة: {status}\\nالمصادقة: {esc(get_boompay_auth_scheme())}\\nرابط API: {esc(get_boompay_base_url())}\\nالمفتاح لا يظهر بعد الحفظ.\\n\\nاختر الإجراء:", [
             [{"text":"➕ إضافة / تغيير مفتاح API","callback_data":"admin_boompay_set"}],
             [{"text":"🔎 اختبار الاتصال","callback_data":"admin_boompay_test"}],
+            [{"text":"📚 معاينة كتالوج BoomPay","callback_data":"admin_boompay_catalog"}],
             [{"text":"🔑 طريقة المصادقة: " + get_boompay_auth_scheme(),"callback_data":"admin_boompay_auth"}],
             [{"text":"🌐 تغيير رابط API","callback_data":"admin_boompay_url"}],
             [{"text":"🗑 حذف المفتاح","callback_data":"admin_boompay_clear"}],
@@ -1054,6 +1055,25 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ إعداد WEBHOOK_SECRET غير مكتمل. يلزم سر عشوائي قوي (32 حرفًا على الأقل) لتشفير المفتاح قبل حفظه."); return
         save_state(uid, {"step":"boompay_api_key"})
         edit(chat_id, msg_id, "🔑 ابعت مفتاح BoomPay API في الرسالة التالية.\\n\\nسيتم تشفيره وحفظه في Redis، ومحاولة حذف رسالتك فور استلامها. لن أعرض المفتاح مرة أخرى.")
+    elif data=="admin_boompay_catalog":
+        try:
+            payload = build_boompay_client().get_products()
+            products = [normalize_product(item) for item in extract_product_list(payload)]
+            if not products:
+                edit(chat_id, msg_id, "📚 كتالوج BoomPay رجع بدون منتجات.", [[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}]])
+                return
+            lines = []
+            for item in products[:12]:
+                availability = "متاح" if item["available"] else "غير متاح/غير مؤكد"
+                lines.append(f"• {esc(item['name'] or item['provider_id'])} — ID: <code>{esc(item['provider_id'])}</code> — ${esc(item['price_usd'])} — {availability}")
+            suffix = f"\\n\\nعرض أول {min(12, len(products))} من أصل {len(products)} منتج."
+            edit(chat_id, msg_id, "📚 <b>معاينة كتالوج BoomPay</b>\\n\\n" + "\\n".join(lines) + suffix, [[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}]])
+        except BoomPayNotConfigured:
+            edit(chat_id, msg_id, "⚠️ أضف مفتاح BoomPay أولاً.")
+        except BoomPayError as exc:
+            edit(chat_id, msg_id, "❌ تعذر قراءة الكتالوج أو أن شكل الرد غير متوافق: " + esc(exc))
+        except Exception:
+            edit(chat_id, msg_id, "❌ تعذر معاينة الكتالوج حاليًا.")
     elif data=="admin_boompay_auth":
         current = get_boompay_auth_scheme()
         updated = "X-API-Key" if current == "Bearer" else "Bearer"
