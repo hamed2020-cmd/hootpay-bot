@@ -44,6 +44,24 @@ class BoomPayClientTests(unittest.TestCase):
         client.create_order({"product_id": "p1"}, "stable-order-1")
         self.assertEqual(session.kwargs[1]["headers"]["Idempotency-Key"], "stable-order-1")
 
+    def test_x_api_key_auth_is_supported(self):
+        session = FakeSession(FakeResponse(200, {"balance": "10"}))
+        client = BoomPayClient(api_key="secret", auth_scheme="X-API-Key", session=session)
+        client.get_balance()
+        headers = session.kwargs[1]["headers"]
+        self.assertEqual(headers["X-API-Key"], "secret")
+        self.assertNotIn("Authorization", headers)
+
+    def test_rounding_uses_increment_not_decimal_places(self):
+        self.assertEqual(
+            calculate_customer_price("1", "1", "0", rounding_quantum="0.05"),
+            Decimal("1.00"),
+        )
+        self.assertEqual(
+            calculate_customer_price("1.03", "1", "0", rounding_quantum="0.05"),
+            Decimal("1.05"),
+        )
+
     def test_margin_math_and_explicit_rounding(self):
         self.assertEqual(
             calculate_customer_price("2.50", "50", "5", rounding_quantum="0.01"),
