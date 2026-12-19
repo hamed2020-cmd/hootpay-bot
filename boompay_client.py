@@ -6,6 +6,7 @@ an explicit fulfillment-mode decision before calling create_order().
 from __future__ import annotations
 
 import os
+import hashlib
 from datetime import date
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, Iterable, Optional
@@ -15,6 +16,17 @@ import requests
 
 DEFAULT_BASE_URL = "https://api.boompay.shop"
 DEFAULT_TIMEOUT = (4, 12)
+
+
+def provider_idempotency_key(order_id: Any) -> str:
+    """Return a deterministic provider key for one Hoot Pay order ID."""
+    if order_id is None:
+        raise ValueError("A Hoot Pay order ID is required.")
+    value = str(order_id).strip()
+    if not value or len(value) > 128:
+        raise ValueError("A valid Hoot Pay order ID is required.")
+    digest = hashlib.sha256(value.encode("utf-8")).hexdigest()[:48]
+    return "hootpay-" + digest
 
 
 class BoomPayError(Exception):
