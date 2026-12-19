@@ -1144,6 +1144,7 @@ if action=='claim' then
   if not order.provider_idempotency_key or tostring(order.provider_idempotency_key)=='' then return -3 end
   if state=='accepted' then return cjson.encode(order) end
   if state=='submitting' and now-(tonumber(order.submission_started_at) or now)<90 then return -2 end
+  if state=='uncertain' and now-(tonumber(order.submission_uncertain_at) or now)<30 then return -2 end
   if state~='not_submitted' and state~='uncertain' and state~='submitting' then return -3 end
   order.provider_submission_state='submitting'
   order.submission_started_at=now
@@ -1548,6 +1549,45 @@ def product_card(p, show_admin=False):
     status="🟢 متوفر" if p["stock"]>0 else "🔴 نفذ"
     admin_info = f"\n🆔 <b>ID المنتج:</b> {esc(p['id'])}\n👤 <b>صاحبه:</b> {seller_label(p)}" if show_admin else ""
     return f"━━━━━━━━━━━━━━\n{esc(p['emoji'])} <b>{esc(p['name'])}</b>\n━━━━━━━━━━━━━━\n\n💰 <b>السعر:</b> {esc(p['price'])} ج\n📦 <b>المخزون:</b> {esc(p['stock'])}  |  {status}\n📂 <b>القسم:</b> {esc(p['cat'])}{admin_info}\n\n📝 <b>الوصف:</b>\n{esc(p['desc'])}\n\n⚠ <b>تنبيه:</b>\nتأكد قبل الشراء، والاستلام عن طريق الدعم {SUPPORT}"
+
+
+def run_boompay_worker(limit=20):
+    """Process automatic submissions and status checks; no-op while Manual is effective."""
+    if get_boompay_fulfillment_mode() != "automatic":
+        return {"ok": True, "mode": "manual", "submitted": 0,
+                "uncertain": 0, "blocked": 0, "poll": None}
+    candidates = [
+        item for item in get_boompay_pending()
+        if item.get("provider_submission_state") in ("not_submitted", "uncertain")
+    ][:max(1, min(int(limit), 50))]
+    counts = {"ok": True, "mode": "automatic", "submitted": 0,
+              "uncertain": 0, "blocked": 0, "not_claimed": 0}
+    for item in candidates:
+        result = submit_boompay_provider_order(item.get("oid"))
+        state = result.get("status")
+        if state == "accepted":
+            counts["submitted"] += 1
+        elif state == "uncertain":
+            counts["uncertain"] += 1
+        elif state == "blocked":
+            counts["blocked"] += 1
+        else:
+            counts["not_claimed"] += 1
+    counts["poll"] = poll_boompay_provider_orders(limit=limit)
+    return counts
+
+
+@app.route("/internal/boompay/worker", methods=["POST"])
+def boompay_worker_endpoint():
+    if not CRON_SECRET or len(CRON_SECRET) < 32:
+        return jsonify({"ok": False, "error": "worker_not_configured"}), 503
+    expected = "Bearer " + CRON_SECRET
+    supplied = request.headers.get("Authorization", "")
+    if not hmac.compare_digest(supplied, expected):
+        return jsonify({"ok": False}), 403
+    result = run_boompay_worker()
+    return jsonify(result), (200 if result.get("ok") else 503)
+
 
 @app.route("/internal/boompay/poll", methods=["POST"])
 def boompay_poll_endpoint():
