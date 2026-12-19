@@ -68,4 +68,10 @@ Supplier products must declare one valid `input_key`; if `required_fields` is pr
 - The effective mode fails closed to Manual if Redis is unavailable, the setting is missing/invalid, or a legacy/stale value says Automatic.
 - The admin callback does not change the setting; it explains why Automatic is unavailable. This is deliberate: a UI toggle must never activate a provider POST path before durable submission claims, timeout recovery, polling, delivery ownership, and exactly-once refunds are implemented and tested.
 - The mode helper accepts only a persisted Manual value. A future Automatic activation must be a separate, audited change after all safety gates pass; it must not be enabled by manually editing Redis or setting an environment flag.
+## Durable provider-submission state (guarded, not activated)
 
+- Each reserved order already stores a deterministic provider Idempotency-Key before any possible provider POST.
+- A Redis Lua transition now atomically claims an order for submission, increments its attempt count, and records its start time. A concurrent claim is rejected; a stale submitting lease can be reclaimed only after 90 seconds and must reuse the exact persisted key.
+- Ambiguous outcomes can be marked uncertain; a validated provider response can be recorded as accepted with its provider order code and status. Repeating the same accepted result is idempotent; a conflicting provider code is rejected.
+- The claim helper is deliberately gated by the effective global mode. Since Automatic remains locked to Manual in this branch, the claim cannot currently authorize a provider POST. These helpers do not themselves send requests, poll, or settle/refund customer orders.
+- Do not infer a provider order code from a timeout. The supplied API documentation does not define lookup by idempotency key, so an uncertain order must retain its original key and be reconciled only through a documented provider operation.
