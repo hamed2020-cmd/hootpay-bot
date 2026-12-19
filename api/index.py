@@ -1024,8 +1024,8 @@ def handle_text(uid, chat_id, text):
             send(chat_id,"⚠️ تعذر إرسال طلب الشحن بأمان بسبب مشكلة في قاعدة البيانات. حاول لاحقًا.")
             return
         clear_state(uid)
-        send(chat_id, f"⏳ اتبعت للأدمن وفي انتظار التأكيد.\\n\\nلو مستعجل تواصل مع الدعم: {SUPPORT}")
-        send(ADMIN_ID, f"💰 شحن جديد\\nمن: {esc(uid)}\\nالمبلغ: {esc(st['amount'])} ج\\nالطريقة: {esc(st['method'])}\\nإثبات: {esc(text[:100])}")
+        send(chat_id, f"⏳ اتبعت للأدمن وفي انتظار التأكيد.\n\nلو مستعجل تواصل مع الدعم: {SUPPORT}")
+        send(ADMIN_ID, f"💰 شحن جديد\nمن: {esc(uid)}\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nإثبات: {esc(text[:100])}")
     elif step=="sell_platform":
         found=find_cat(text, include_hidden=False)
         if not found:
@@ -1074,7 +1074,7 @@ def handle_text(uid, chat_id, text):
             return
         clear_state(uid)
         send(chat_id, "⏳ اتبعت للأدمن وتم حجز المبلغ من أرباحك.")
-        send(ADMIN_ID, f"🏧 سحب\\nمن: {esc(uid)}\\nالمبلغ: {esc(st['amount'])} ج\\nالطريقة: {esc(st['method'])}\\nالرقم: {esc(text.strip()[:20])}")
+        send(ADMIN_ID, f"🏧 سحب\nمن: {esc(uid)}\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nالرقم: {esc(text.strip()[:20])}")
     elif step=="add_name": st["name"]=text.strip()[:80]; st["step"]="add_cat"; save_state(uid, st); send(chat_id, "ابعت اسم القسم بالانجليزي؟ مثال: TikTok"); return
     elif step=="add_cat":
         found=find_cat(text, include_hidden=True)
