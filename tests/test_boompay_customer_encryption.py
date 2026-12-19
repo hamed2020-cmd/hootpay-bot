@@ -52,6 +52,67 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
                 "bp-1", {"code": "provider-1", "status": "MAYBE_DONE"}, now=1000
             ))
 
+
+    def test_supplier_submission_uses_saved_idempotency_key_and_customer_input(self):
+        order = {
+            "oid": "bp-supplier", "provider_id": "product-9",
+            "provider_idempotency_key": "saved-stable-key",
+            "delivery_type": "supplier", "input_key": "email",
+            "required_fields": ["email"], "customer_data_enc": "encrypted",
+        }
+        class Client:
+            def __init__(self):
+                self.call = None
+            def create_order(self, payload, key):
+                self.call = (payload, key)
+                return {"order": {"code": "provider-9", "status": "QUEUED"}}
+        client = Client()
+        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), patch.object(bot, "claim_boompay_provider_submission_atomic", return_value=order), patch.object(bot, "decrypt_boompay_customer_data", return_value={"email": "buyer@example.com"}), patch.object(bot, "build_boompay_client", return_value=client), patch.object(bot, "mark_boompay_submission_accepted_atomic", return_value=True):
+            result = bot.submit_boompay_provider_order("bp-supplier")
+        self.assertEqual(result, {"status": "accepted", "provider_status": "QUEUED"})
+        self.assertEqual(client.call, (
+            {"product_id": "product-9", "quantity": 1, "input": "buyer@example.com"},
+            "saved-stable-key",
+        ))
+
+    def test_uncertain_submission_reuses_saved_key_and_marks_uncertain(self):
+        order = {
+            "oid": "bp-uncertain", "provider_id": "product-10",
+            "provider_idempotency_key": "same-key",
+            "delivery_type": "supplier", "input_key": "email",
+            "required_fields": ["email"], "customer_data_enc": "encrypted",
+        }
+        class Client:
+            def create_order(self, payload, key):
+                self.key = key
+                raise bot.BoomPayUncertainResult("uncertain")
+        client = Client()
+        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), patch.object(bot, "claim_boompay_provider_submission_atomic", return_value=order), patch.object(bot, "decrypt_boompay_customer_data", return_value={"email": "buyer@example.com"}), patch.object(bot, "build_boompay_client", return_value=client), patch.object(bot, "mark_boompay_submission_uncertain_atomic", return_value=True) as uncertain:
+            result = bot.submit_boompay_provider_order("bp-uncertain")
+        self.assertEqual(result, {"status": "uncertain"})
+        self.assertEqual(client.key, "same-key")
+        uncertain.assert_called_once_with("bp-uncertain")
+
+    def test_submission_blocks_on_customer_data_decryption_failure_before_provider_call(self):
+        order = {
+            "oid": "bp-bad-data", "provider_id": "product-11",
+            "provider_idempotency_key": "stable-key",
+            "delivery_type": "supplier", "input_key": "email",
+            "required_fields": ["email"], "customer_data_enc": "bad-cipher",
+        }
+        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), patch.object(bot, "claim_boompay_provider_submission_atomic", return_value=order), patch.object(bot, "decrypt_boompay_customer_data", return_value=None), patch.object(bot, "mark_boompay_submission_blocked_atomic", return_value=True) as blocked, patch.object(bot, "build_boompay_client") as build_client:
+            result = bot.submit_boompay_provider_order("bp-bad-data")
+        self.assertEqual(result["status"], "blocked")
+        blocked.assert_called_once_with("bp-bad-data", "CUSTOMER_DATA_DECRYPTION_FAILED")
+        build_client.assert_not_called()
+
+    def test_worker_stays_manual_and_never_submits_when_mode_is_locked(self):
+        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="manual"), patch.object(bot, "submit_boompay_provider_order") as submit, patch.object(bot, "poll_boompay_provider_orders") as poll:
+            result = bot.run_boompay_worker()
+        self.assertEqual(result["mode"], "manual")
+        submit.assert_not_called()
+        poll.assert_not_called()
+
     def test_provider_submission_dispatcher_is_locked_in_manual_mode(self):
         with patch.object(bot, "get_boompay_fulfillment_mode", return_value="manual"), \
              patch.object(bot, "build_boompay_client") as build_client:
