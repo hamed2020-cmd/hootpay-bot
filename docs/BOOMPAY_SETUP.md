@@ -54,24 +54,33 @@ The Telegram Manual storefront is implemented on this feature branch: admins syn
 
 - The BoomPay admin panel includes a read-only readiness report for durable Redis storage, encryption configuration, the encrypted provider key, and `CRON_SECRET` length.
 - External scheduler configuration, provider wallet funding, the live order/delivery/refund lifecycle, and the provider's activation-info follow-up schema are reported as incomplete or requiring external verification. The bot does not guess these states.
-- The report never displays secrets and never changes the effective fulfillment mode. Automatic remains hard-locked to Manual regardless of the diagnostic results.
-## Persistent external worker runner
+- The report never displays secrets and never changes the effective fulfillment mode. QStash configuration is checked from environment-variable presence and URL shape only; it does not prove live delivery. Automatic remains hard-locked to Manual regardless of the diagnostic results.
+## Serverless worker with Upstash QStash (no always-on service)
 
-- `scripts/boompay_worker.py` is a portable long-running runner for a background-service host. It calls `POST /internal/boompay/worker` over HTTPS and defaults to a five-second interval.
-- Configure `HOOTPAY_WORKER_URL` as the full HTTPS endpoint ending in `/internal/boompay/worker`, and configure `CRON_SECRET` to the exact same random value (at least 32 characters) configured on the web deployment. Optionally set `BOOMPAY_WORKER_INTERVAL_SECONDS` (minimum five seconds).
-- Start it as a persistent background process with `python scripts/boompay_worker.py`; do not use a once-per-minute cron for this worker.
-- The runner rejects non-HTTPS or unexpected endpoint URLs, refuses redirects so the bearer secret cannot be forwarded, never logs the secret, and stops on authentication/configuration errors. Temporary network failures are retried.
-- The runner is code only: no external worker host or scheduler has been provisioned. It remains safe while the app is Manual because the protected endpoint returns a no-op. Do not deploy/activate it for live fulfillment until the provider integration gates and test account lifecycle are verified.
-## Container deployment for the persistent worker
+The persistent worker container is no longer required. The supported serverless path uses QStash to deliver signed HTTP requests to the existing Vercel Flask app:
 
-A platform-neutral Docker image and Compose file are included so the worker can run on any always-on container host without choosing a hosting vendor in the code:
+- Endpoint: `POST /internal/boompay/qstash-worker`.
+- QStash delivers the first task when an automatic order is reserved, then the endpoint schedules the next delayed task only while eligible automatic work remains.
+- Default follow-up delay is 10 seconds; configure `BOOMPAY_QSTASH_DELAY_SECONDS` from 5 to 300 seconds. The Redis per-order poll claim still enforces its five-second minimum and prevents overlapping polls.
+- Each delivery is authenticated by verifying the QStash HS256 signature against both current and next signing keys, the exact configured destination URL, expiry/not-before claims, and SHA-256 of the raw request body.
+- Successor messages use QStash deduplication IDs derived from the incoming message ID, so QStash retries do not create multiple follow-up chains.
+- The chain stops automatically when no eligible `not_submitted`, `uncertain`, or accepted provider orders remain, or whenever the effective fulfillment mode is Manual.
+- The existing global Automatic mode remains hard-locked to Manual. The QStash integration does not unlock it or enable provider purchases.
 
-- Build/start: `docker compose -f compose.boompay-worker.yml up -d --build`.
-- Provide `HOOTPAY_WORKER_URL` as the full HTTPS URL ending in `/internal/boompay/worker` and `CRON_SECRET` as the same strong secret configured on the web app. Compose refuses to start if either is missing.
-- Optional: `BOOMPAY_WORKER_INTERVAL_SECONDS` (minimum 5; default 5) and `WORKER_LOG_LEVEL`.
-- The image runs as a non-root user, uses Python 3.11, and contains only the worker runner plus its Python dependencies.
-- To stop: `docker compose -f compose.boompay-worker.yml down`.
-- This is deployment packaging only. It does not create a hosting account, provision a server, or activate Automatic. Keep the service off until the web endpoint and external environment variables are configured and verified.
+Add these environment variables to the Vercel project (never commit their values):
+
+| Variable | Required | Purpose |
+|---|---:|---|
+| `QSTASH_TOKEN` | Yes | QStash publish API token |
+| `QSTASH_CURRENT_SIGNING_KEY` | Yes | Current QStash request-verification key |
+| `QSTASH_NEXT_SIGNING_KEY` | Yes | Next QStash request-verification key; supports key rotation |
+| `QSTASH_WORKER_URL` | Yes | Exact public HTTPS URL ending in `/internal/boompay/qstash-worker` |
+| `BOOMPAY_QSTASH_DELAY_SECONDS` | No | Follow-up delay, default 10; allowed range 5–300 seconds |
+
+Get the token and both signing keys from the Upstash QStash Console. Set `QSTASH_WORKER_URL` to the deployed Vercel domain and exact route. The code readiness check reports QStash configured only when all four required values are present and the URL passes HTTPS/path validation.
+
+QStash is pay-per-message. A 10-second active chain can create up to 8,640 scheduled deliveries per day for one continuously pending chain, before retries; choose a longer delay if the provider's service level allows it. No always-on worker, Docker host, or extra server is needed. The legacy `CRON_SECRET` endpoints and Docker runner remain for compatibility but are not used by this QStash path.
+
 ## Operating safety
 
 - Manual Telegram storefront is available in this feature branch only; it is not live until a deployment is explicitly approved.
