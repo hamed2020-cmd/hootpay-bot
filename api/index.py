@@ -9,7 +9,7 @@ BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMIN_ID = os.environ.get("ADMIN_ID", "")
 UPSTASH_URL = os.environ.get("UPSTASH_REDIS_REST_URL", "")
 UPSTASH_TOKEN = os.environ.get("UPSTASH_REDIS_REST_TOKEN", "")
-TELEGRAM_BOOMPAY_ENCRYPTION_SECRET = os.environ.get("TELEGRAM_BOOMPAY_ENCRYPTION_SECRET", "")
+TELEGRAM_WEBHOOK_SECRET = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
 BOOMPAY_ENCRYPTION_SECRET = os.environ.get("BOOMPAY_ENCRYPTION_SECRET", "")
 CRON_SECRET = os.environ.get("CRON_SECRET", "")
 QSTASH_TOKEN = os.environ.get("QSTASH_TOKEN", "")
@@ -1812,9 +1812,9 @@ def boompay_poll_endpoint():
 @app.route("/api/index", methods=["GET","POST"])
 def webhook():
     if request.method=="GET": return jsonify({"ok":True})
-    if TELEGRAM_BOOMPAY_ENCRYPTION_SECRET:
+    if TELEGRAM_WEBHOOK_SECRET:
         got = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
-        if not hmac.compare_digest(got, TELEGRAM_BOOMPAY_ENCRYPTION_SECRET):
+        if not hmac.compare_digest(got, TELEGRAM_WEBHOOK_SECRET):
             return jsonify({"ok":False}), 403
     upd=request.get_json(force=True, silent=True) or {}
     try: handle(upd)
