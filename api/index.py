@@ -1227,12 +1227,12 @@ def format_boompay_readiness():
     checks = get_boompay_automatic_readiness()
     def label(value):
         if value is True:
-            return "✅ متاح"
+            return "✅ مهيأ"
         if value is False:
             return "❌ غير مكتمل"
         return "⚪ يحتاج تحقق خارجي"
     rows = [
-        ("Redis للتخزين الدائم", checks["storage"]),
+        ("إعداد Redis للتخزين الدائم (الاتصال يحتاج اختبارًا)", checks["storage"]),
         ("مفتاح التشفير WEBHOOK_SECRET", checks["encryption"]),
         ("CRON_SECRET بطول آمن", checks["cron_secret"]),
         ("مفتاح BoomPay محفوظ ومشفّر", checks["provider_key"]),
