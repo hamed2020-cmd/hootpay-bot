@@ -217,6 +217,11 @@ Automatic means automatic submission and tracking; it does not guarantee instant
 - Preflight/decryption/metadata failures are marked blocked before network I/O. Ambiguous network/provider results are marked uncertain and retain the original key.
 - Unknown provider statuses are persisted without being treated as success/failure.
 - The dispatcher remains disconnected from customer checkout and external workers; the global effective mode is hard-locked to Manual, so no live provider POST is currently possible. A worker trigger and full integration tests remain before activation.
+## Worker connectivity verification and portable packaging
+
+- The admin readiness report now requires an actual successful Redis `PING`, not merely a configured Redis client, before reporting storage as ready. Provider-key presence is only checked after that ping succeeds.
+- Added `Dockerfile.boompay-worker` and `compose.boompay-worker.yml` for portable deployment on an always-on container host. The container runs as a non-root user and requires the endpoint URL and matching CRON_SECRET at startup.
+- CI now builds the worker container in addition to compiling Python and running unit tests. This validates the image build but does not provision or deploy a worker host.
 ## Admin readiness and persistent runner
 
 - The Telegram admin panel now exposes a read-only readiness report for Redis configuration, encryption configuration, encrypted provider credentials, and CRON_SECRET length. It explicitly marks scheduler deployment, provider wallet funding, full lifecycle verification, and activation-info schema as externally unverified/incomplete.
