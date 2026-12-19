@@ -1127,8 +1127,8 @@ def settle_boompay_order_atomic(oid, action, reference="", delivery=""):
         print("BOOMPAY SETTLEMENT FAILED")
         return 0
 
-def boompay_store_keyboard():
-    snapshot=get_boompay_catalog()
+def boompay_store_keyboard(snapshot=None):
+    snapshot=snapshot or get_boompay_catalog()
     products=snapshot.get("products",[]) if snapshot else []
     kb=[]
     for index,item in enumerate(products[:30]):
@@ -1338,7 +1338,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not products or time.time()-int(snapshot.get("updated_at",0))>21600:
             edit(chat_id,msg_id,"🛍 متجر BoomPay غير متاح حاليًا. اطلب من الأدمن تحديث الكتالوج.")
             return
-        edit(chat_id,msg_id,f"🛍 <b>متجر BoomPay</b>\nعدد المنتجات المتاحة: {len(products)}\nآخر تحديث: {time.strftime('%Y-%m-%d %H:%M UTC',time.gmtime(snapshot.get('updated_at',0)))}",boompay_store_keyboard())
+        edit(chat_id,msg_id,f"🛍 <b>متجر BoomPay</b>\nعدد المنتجات المتاحة: {len(products)}\nآخر تحديث: {time.strftime('%Y-%m-%d %H:%M UTC',time.gmtime(snapshot.get('updated_at',0)))}",boompay_store_keyboard(snapshot))
 
     elif data=="admin_boompay_catalog":
         try:
