@@ -266,9 +266,10 @@ return 1
 """
 
 def settle_marketplace_order_atomic(order, action):
-    if not redis or REDIS_DOWN or not order.get("seller") or not order.get("oid"):
+    if not redis or REDIS_DOWN or not order.get("seller"):
         return False
     try:
+        order_id = str(order.get("oid") or f"legacy-{order.get('uid')}-{order.get('pid')}-{order.get('price')}")
         gross = round(float(order.get("price", 0)), 2)
         rate = float(order.get("commission_rate", 10))
         if not 0 <= rate <= 100 or gross <= 0:
@@ -278,13 +279,13 @@ def settle_marketplace_order_atomic(order, action):
         buyer_order = {"name": order.get("name", ""), "price": gross, "status": "done"}
         result = redis.eval(
             MARKETPLACE_SETTLEMENT_LUA, 6,
-            f"hootpay:marketplace:settlement:{order['oid']}",
+            f"hootpay:marketplace:settlement:{order_id}",
             f"hootpay:user:{order['uid']}",
             f"hootpay:user:{order['seller']}",
             "hootpay:marketplace:commission_total",
             "hootpay:marketplace:commission_ledger",
             "hootpay:products",
-            str(order["oid"]), action, str(gross), str(rate), str(fee),
+            order_id, action, str(gross), str(rate), str(fee),
             str(seller_net), json.dumps(buyer_order, ensure_ascii=False),
             str(order.get("use_top", 0)), str(order.get("use_earn", 0)),
             str(gross), str(order.get("pid", "")), str(order["seller"]),
