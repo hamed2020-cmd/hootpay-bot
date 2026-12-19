@@ -279,7 +279,7 @@ for i, candidate in ipairs(pending) do
     local legacy_match = (candidate.oid == nil or candidate.oid == '')
         and tostring(candidate.uid or '') == ARGV[14]
         and tostring(candidate.pid or '') == ARGV[11]
-        and tostring(candidate.price or '') == tostring(ARGV[10])
+        and tonumber(candidate.price) == tonumber(ARGV[10])
     if same_id or legacy_match then pending_index = i break end
 end
 if not pending_index then return -5 end
