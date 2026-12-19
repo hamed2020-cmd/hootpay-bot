@@ -373,13 +373,13 @@ return 1
 
 def settle_marketplace_order_atomic(order, action):
     if not redis or REDIS_DOWN or not order.get("seller"):
-        return False
+        return 0
     try:
         order_id = str(order.get("oid") or f"legacy-{order.get('uid')}-{order.get('pid')}-{order.get('price')}")
         gross = round(float(order.get("price", 0)), 2)
         rate = float(order.get("commission_rate", 10))
         if not 0 <= rate <= 100 or gross <= 0:
-            return False
+            return 0
         fee = round(gross * rate / 100, 2)
         seller_net = round(gross - fee, 2)
         buyer_order = {"name": order.get("name", ""), "price": gross, "status": "done"}
@@ -402,10 +402,10 @@ def settle_marketplace_order_atomic(order, action):
                 str(int(time.time())), str(order.get("uid", ""))
             ]
         )
-        return result in (1, 2, "1", "2")
+        return int(result)
     except Exception:
         print("MARKETPLACE ATOMIC SETTLEMENT FAILED")
-        return False
+        return 0
 
 
 MARKETPLACE_PURCHASE_LUA = """
@@ -925,7 +925,10 @@ def handle_cb(uid, chat_id, msg_id, data):
         if i is None or i<0 or i>=len(lst): edit(chat_id, msg_id, "اتعالج خلاص."); return
         x=lst[i]
         if x.get("seller"):
-            if not settle_marketplace_order_atomic(x, "done"):
+            settled=settle_marketplace_order_atomic(x, "done")
+            if settled == 2:
+                edit(chat_id, msg_id, "الطلب اتعالج بالفعل."); return
+            if settled != 1:
                 edit(chat_id, msg_id, "⚠️ لم تتم التسوية المالية. تأكد من اتصال Upstash Redis، ولم يتم اعتماد البيع. راجع حالة الطلب قبل المحاولة مرة أخرى."); return
             gross=round(float(x["price"]),2)
             rate=float(x.get("commission_rate", 10))
@@ -949,7 +952,10 @@ def handle_cb(uid, chat_id, msg_id, data):
         if i is None or i<0 or i>=len(lst): edit(chat_id, msg_id, "اتعالج خلاص."); return
         x=lst[i]
         if x.get("seller"):
-            if not settle_marketplace_order_atomic(x, "rejected"):
+            settled=settle_marketplace_order_atomic(x, "rejected")
+            if settled == 2:
+                edit(chat_id, msg_id, "الطلب اتعالج بالفعل."); return
+            if settled != 1:
                 edit(chat_id, msg_id, "⚠️ تعذر تنفيذ الاسترجاع بأمان. تأكد من اتصال Upstash Redis، ولم يتم تغيير الأرصدة أو المخزون."); return
         else:
             settled=settle_regular_order_atomic(x, "rejected")
