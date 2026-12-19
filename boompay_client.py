@@ -253,6 +253,8 @@ def extract_product_list(payload: Any) -> list:
 def normalize_product(product: Dict[str, Any]) -> Dict[str, Any]:
     """Normalize documented provider fields without inventing availability or prices."""
     product_id = product.get("id")
+    if product_id is None:
+        product_id = product.get("product_id")
     if product_id is None or str(product_id).strip() == "":
         raise BoomPayError("A BoomPay product is missing its provider ID.")
     try:
@@ -271,6 +273,7 @@ def normalize_product(product: Dict[str, Any]) -> Dict[str, Any]:
         "stock": product.get("stock"),
         "fulfillment": product.get("fulfillment"),
         "delivery_type": product.get("delivery_type"),
+        "input_key": product.get("input_key"),
         "required_fields": product.get("required_fields") or [],
     }
 
