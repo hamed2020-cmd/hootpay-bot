@@ -177,6 +177,13 @@ if not raw then return -1 end
 local products = cjson.decode(raw)
 local field = ARGV[2]
 if field ~= 'price' and field ~= 'stock' and field ~= 'name' and field ~= 'desc' then return -2 end
+if field == 'stock' then
+    local pending_raw = redis.call('GET', KEYS[2])
+    local pending = pending_raw and cjson.decode(pending_raw) or {}
+    for _, order in ipairs(pending) do
+        if tostring(order.pid or '') == ARGV[1] then return -3 end
+    end
+end
 local value = cjson.decode(ARGV[3])
 for _, product in ipairs(products) do
     if tostring(product.id) == ARGV[1] then
@@ -194,7 +201,7 @@ def update_product_field_atomic(pid, field, value):
     try:
         result = redis.eval(
             PRODUCT_FIELD_UPDATE_LUA,
-            keys=["hootpay:products"],
+            keys=["hootpay:products", "hootpay:pending_orders"],
             args=[str(pid), field, json.dumps(value, ensure_ascii=False)]
         )
         return int(result)
@@ -1251,6 +1258,8 @@ def handle_text(uid, chat_id, text):
         result=update_product_field_atomic(pid, field, value)
         if result is None:
             send(chat_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم تعديل المنتج."); return
+        if result == -3:
+            send(chat_id, "⚠️ لا يمكن تعديل المخزون أثناء وجود طلب شراء معلق على المنتج. عالج الطلب أولاً."); return
         if result < 0:
             send(chat_id, "المنتج مش موجود أو التعديل غير صالح."); clear_state(uid); return
         clear_state(uid)
