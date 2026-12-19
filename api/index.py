@@ -987,7 +987,7 @@ def get_boompay_catalog():
 def get_boompay_pending():
     return get_list(BOOMPAY_PENDING_KEY)
 
-def reserve_boompay_order_atomic(uid, product, oid, catalog_version):
+def reserve_boompay_order_atomic(uid, product, oid, catalog_version, customer_data_enc=""):
     if not redis or REDIS_DOWN:
         return None, "database"
     try:
@@ -995,7 +995,7 @@ def reserve_boompay_order_atomic(uid, product, oid, catalog_version):
         result = redis.eval(
             BOOMPAY_RESERVE_LUA,
             keys=[f"hootpay:user:{uid}", BOOMPAY_PENDING_KEY, BOOMPAY_CATALOG_KEY],
-            args=[str(uid), json.dumps(product, ensure_ascii=False), str(oid), str(int(time.time())), str(catalog_version), provider_idempotency_key(oid)]
+            args=[str(uid), json.dumps(product, ensure_ascii=False), str(oid), str(int(time.time())), str(catalog_version), provider_idempotency_key(oid), str(customer_data_enc)]
         )
         if isinstance(result, bytes): result = result.decode()
         if isinstance(result, str):
@@ -1043,7 +1043,8 @@ local order={oid=ARGV[3],uid=ARGV[1],provider='boompay',
  provider_usd=tostring(product.price_usd),fx_rate=tostring(product.fx_rate),
  fx_date=tostring(product.fx_date),margin_percent=5,price=price,
  use_top=use_top,use_earn=use_earn,status='awaiting_manual_fulfillment',
- fulfillment_mode='manual',provider_idempotency_key=ARGV[6],provider_submission_state='not_submitted',created_at=tonumber(ARGV[4])}
+ fulfillment_mode='manual',provider_idempotency_key=ARGV[6],provider_submission_state='not_submitted',
+ customer_data_enc=ARGV[7],created_at=tonumber(ARGV[4])}
 table.insert(pending,order)
 redis.call('SET',KEYS[1],cjson.encode(user))
 redis.call('SET',KEYS[2],cjson.encode(pending))
@@ -1091,6 +1092,25 @@ redis.call('SET',KEYS[3],cjson.encode(user))
 redis.call('SET',KEYS[4],cjson.encode(history))
 return 1
 """
+
+def encrypt_boompay_customer_data(value):
+    if not value: return ""
+    cipher = boompay_fernet()
+    if cipher is None: return None
+    try:
+        raw=json.dumps(value,ensure_ascii=False,separators=(",",":"))
+        return cipher.encrypt(raw.encode("utf-8")).decode("ascii")
+    except Exception: return None
+
+def decrypt_boompay_customer_data(order):
+    encrypted=order.get("customer_data_enc")
+    if not encrypted: return {}
+    cipher=boompay_fernet()
+    if cipher is None: return {}
+    try:
+        value=json.loads(cipher.decrypt(str(encrypted).encode("ascii")).decode("utf-8"))
+        return value if isinstance(value,(dict,str)) else {}
+    except Exception: return {}
 
 def decrypt_boompay_delivery(order):
     encrypted = order.get("delivery")
@@ -1326,6 +1346,15 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if version!=str(snapshot.get("version","") if snapshot else "") or index<0 or index>=len(products) or time.time()-int(snapshot.get("updated_at",0))>21600:
             edit(chat_id,msg_id,"⚠️ سعر المنتج أو الكتالوج قديم. لم يتم حجز أي مبلغ؛ اطلب تحديث الكتالوج."); return
         item=products[index]
+        required_fields=item.get("required_fields") or []
+        if not isinstance(required_fields,list) or any(not isinstance(x,str) or not x.strip() for x in required_fields):
+            edit(chat_id,msg_id,"⚠️ بيانات المنتج المطلوبة غير صالحة. لم يتم حجز أي مبلغ."); return
+        if item.get("input_key") and item.get("input_key") not in required_fields:
+            required_fields=[item.get("input_key")]
+        if required_fields:
+            save_state(uid,{"step":"boompay_customer_data","product_index":index,"catalog_version":version,"fields":required_fields,"values":{},"field_index":0})
+            edit(chat_id,msg_id,f"📝 المنتج يحتاج بيانات قبل تأكيد الحجز.\\nاكتب قيمة: <b>{esc(required_fields[0])}</b>\\nلن يتم خصم أي مبلغ إلا بعد استكمال البيانات.")
+            return
         order,error=reserve_boompay_order_atomic(uid,item,uuid.uuid4().hex[:16],version)
         if error:
             messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ."}
@@ -1730,6 +1759,42 @@ def handle_text(uid, chat_id, text):
     if text in ("🆘 الدعم","الدعم"): send(chat_id, f"🆘 الدعم: {SUPPORT}"); return
     st=get_state(uid); step=st.get("step")
     if not step: send(chat_id, "استخدم القائمة بالأسفل."); return
+    if step=="boompay_customer_data":
+        snapshot=get_boompay_catalog()
+        fields=st.get("fields") or []; values=st.get("values") or {}
+        try: field_index=int(st.get("field_index",0))
+        except (TypeError,ValueError):
+            clear_state(uid); send(chat_id,"⚠️ انتهت جلسة إدخال البيانات. ابدأ الطلب من جديد."); return
+        if not redis or REDIS_DOWN:
+            clear_state(uid); send(chat_id,"⚠️ قاعدة البيانات غير متاحة. لم يتم حجز أي مبلغ."); return
+        if not isinstance(fields,list) or field_index<0 or field_index>=len(fields):
+            clear_state(uid); send(chat_id,"⚠️ بيانات الطلب غير صالحة. ابدأ من جديد."); return
+        value=text.strip()
+        if not value or len(value)>1000:
+            send(chat_id,"❌ القيمة غير صالحة. ابعت قيمة من 1 إلى 1000 حرف."); return
+        values[str(fields[field_index])]=value; field_index+=1
+        if field_index<len(fields):
+            st["values"]=values; st["field_index"]=field_index; save_state(uid,st)
+            send(chat_id,f"📝 اكتب قيمة: <b>{esc(fields[field_index])}</b>"); return
+        version=str(st.get("catalog_version","")); products=snapshot.get("products",[]) if snapshot else []
+        try: product_index=int(st.get("product_index",-1))
+        except (TypeError,ValueError): product_index=-1
+        if version!=str(snapshot.get("version","") if snapshot else "") or product_index<0 or product_index>=len(products) or time.time()-int(snapshot.get("updated_at",0))>21600:
+            clear_state(uid); send(chat_id,"⚠️ تغير الكتالوج أو انتهت صلاحيته. لم يتم حجز أي مبلغ؛ ابدأ من جديد."); return
+        item=products[product_index]
+        customer_value=values.get(str(item.get("input_key"))) if item.get("input_key") else values
+        encrypted=encrypt_boompay_customer_data(customer_value)
+        if encrypted is None:
+            clear_state(uid); send(chat_id,"⚠️ تعذر تشفير بيانات الطلب بأمان. لم يتم حجز أي مبلغ."); return
+        order,error=reserve_boompay_order_atomic(uid,item,uuid.uuid4().hex[:16],version,encrypted)
+        if error:
+            clear_state(uid)
+            messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ."}
+            send(chat_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
+        clear_state(uid)
+        send(chat_id,"✅ تم استلام طلب BoomPay وحجز "+esc(order["price"])+" ج.\\nالمنتج: "+esc(order["name"])+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.")
+        send(ADMIN_ID,"📦 <b>طلب BoomPay يدوي جديد</b>\\nالمنتج: "+esc(order["name"])+"\\nالسعر: "+esc(order["price"])+" ج\\nالعميل: "+esc(uid)+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nتكلفة المزود: $"+esc(order["provider_usd"])+"\\nبيانات العميل محفوظة مشفرة.")
+        return
     if step=="boompay_base_url":
         if not is_admin(uid) or str(chat_id) != str(uid):
             clear_state(uid)
