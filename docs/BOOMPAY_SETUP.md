@@ -36,7 +36,7 @@ Set these in the deployment platform, not in Git:
 
 ## Not activated yet
 
-The Telegram Manual storefront is implemented on this feature branch: admins sync the provider catalog, customers reserve the EGP price from their Hoot Pay balance, and admins manually fulfill or reject each order. Manual fulfillment does not call `POST /v1/orders`; completed delivery data is encrypted in Redis. This branch is not deployed to Production. The following gates remain:
+The Telegram Manual storefront is implemented on this feature branch: admins sync the provider catalog, customers reserve the EGP price from their Hoot Pay balance, and admins manually fulfill or reject each order. Manual fulfillment does not call `POST /v1/orders`; completed delivery data is encrypted in Redis. When a product declares `required_fields` or a supplier `input_key`, Telegram checkout collects those values before reserving the customer's balance. Values are encrypted with Fernet before storage on the pending order and are decrypted only in the private admin fulfillment flow. If collection, encryption, catalog revalidation, or Redis reservation fails, no customer balance is reserved. This branch is not deployed to Production. The following gates remain:
 
 1. The EGP rounding policy is confirmed: nearest piastre (0.01 EGP), `ROUND_HALF_UP`.
 2. Add the BoomPay API key through the private Telegram admin panel, select the provider's actual authentication scheme, confirm the API base URL, and verify the connection. The defaults are Bearer and `https://api.boompay.shop`.
