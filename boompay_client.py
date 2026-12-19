@@ -279,6 +279,75 @@ def normalize_product(product: Dict[str, Any]) -> Dict[str, Any]:
 
 
 
+def extract_balance_usd(payload: Any) -> Decimal:
+    """Read the documented reseller USD balance without assuming a wallet schema."""
+    candidate = payload
+    if isinstance(candidate, dict) and isinstance(candidate.get("data"), dict):
+        candidate = candidate["data"]
+    if not isinstance(candidate, dict):
+        raise BoomPayError("BoomPay balance response has an unexpected format.")
+    currency = str(candidate.get("currency") or "USD").upper()
+    if currency != "USD":
+        raise BoomPayError("BoomPay returned an unsupported wallet currency.")
+    value = candidate.get("balance")
+    if value is None:
+        raise BoomPayError("BoomPay balance response is missing its balance.")
+    try:
+        balance = as_decimal(value)
+    except ValueError:
+        raise BoomPayError("BoomPay returned an invalid wallet balance.") from None
+    if balance < 0:
+        raise BoomPayError("BoomPay returned an invalid wallet balance.")
+    return balance
+
+
+def build_order_payload(
+    product: Dict[str, Any],
+    *,
+    quantity: int = 1,
+    customer_input: Optional[str] = None,
+    customer_data: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Build only documented provider payloads and reject missing required customer data."""
+    if not isinstance(product, dict) or not product.get("provider_id"):
+        raise ValueError("A normalized BoomPay product is required.")
+    if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity < 1:
+        raise ValueError("Quantity must be a positive integer.")
+    required = product.get("required_fields") or []
+    if not isinstance(required, list) or any(not isinstance(x, str) or not x.strip() for x in required):
+        raise ValueError("Product required_fields metadata is invalid.")
+    required = [field.strip() for field in required]
+    payload: Dict[str, Any] = {"product_id": product["provider_id"], "quantity": quantity}
+    delivery_type = str(product.get("delivery_type") or "").strip().lower()
+    input_key = product.get("input_key")
+    supplier_product = delivery_type == "supplier" or bool(input_key)
+    if supplier_product:
+        if customer_data is not None:
+            raise ValueError("Supplier products accept input, not customer_data.")
+        if required and (not isinstance(input_key, str) or input_key not in required):
+            raise ValueError("Supplier input_key does not match required_fields.")
+        if not isinstance(customer_input, str) or not customer_input.strip():
+            raise ValueError("Customer input is required for this supplier product.")
+        payload["input"] = customer_input.strip()
+    else:
+        if customer_input is not None:
+            raise ValueError("Local products accept customer_data, not input.")
+        if required:
+            if not isinstance(customer_data, dict):
+                raise ValueError("Customer data is required for this product.")
+            missing = [field for field in required
+                       if field not in customer_data
+                       or customer_data[field] is None
+                       or not str(customer_data[field]).strip()]
+            if missing:
+                raise ValueError("Required customer fields are missing.")
+        if customer_data is not None:
+            if not isinstance(customer_data, dict):
+                raise ValueError("customer_data must be an object.")
+            payload["customer_data"] = customer_data
+    return payload
+
+
 def fetch_usd_egp_rate(*, session: Optional[requests.Session] = None,
                        max_age_days: int = 3, today: Optional[date] = None) -> tuple:
     """Fetch Frankfurter's USD/EGP reference rate and reject stale observations."""
