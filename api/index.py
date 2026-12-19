@@ -1,11 +1,24 @@
-import os, json, requests, re, html, time, hmac
+import os, json, requests, re, html, time, hmac, uuid, hashlib, base64
+from urllib.parse import urlsplit, quote
+import ipaddress
 from flask import Flask, request, jsonify
+from cryptography.fernet import Fernet, InvalidToken
+from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured, BoomPayUncertainResult, BoomPayConflict, extract_product_list, normalize_product, extract_balance_usd, provider_idempotency_key, customer_input_fields, extract_order, classify_order_status, build_order_payload
 app = Flask(__name__)
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMIN_ID = os.environ.get("ADMIN_ID", "")
 UPSTASH_URL = os.environ.get("UPSTASH_REDIS_REST_URL", "")
 UPSTASH_TOKEN = os.environ.get("UPSTASH_REDIS_REST_TOKEN", "")
 WEBHOOK_SECRET = os.environ.get("WEBHOOK_SECRET", "")
+CRON_SECRET = os.environ.get("CRON_SECRET", "")
+QSTASH_TOKEN = os.environ.get("QSTASH_TOKEN", "")
+QSTASH_CURRENT_SIGNING_KEY = os.environ.get("QSTASH_CURRENT_SIGNING_KEY", "")
+QSTASH_NEXT_SIGNING_KEY = os.environ.get("QSTASH_NEXT_SIGNING_KEY", "")
+QSTASH_WORKER_URL = os.environ.get("QSTASH_WORKER_URL", "").strip()
+try:
+    BOOMPAY_QSTASH_DELAY_SECONDS = max(5, min(300, int(os.getenv("BOOMPAY_QSTASH_DELAY_SECONDS", "10"))))
+except (TypeError, ValueError):
+    BOOMPAY_QSTASH_DELAY_SECONDS = 10
 SUPPORT = "@hamedanany"
 API = f"https://api.telegram.org/bot{BOT_TOKEN}"
 VOD_NUMBER = "01001399284"
@@ -21,6 +34,140 @@ except:
 
 def is_admin(uid):
     return str(ADMIN_ID) != "" and str(uid) == str(ADMIN_ID)
+
+def boompay_fernet():
+    # Reuse the dedicated webhook secret as the encryption root; never store
+    # the provider key in plaintext or in process-local fallback memory.
+    if not WEBHOOK_SECRET or len(WEBHOOK_SECRET) < 32:
+        return None
+    derived = base64.urlsafe_b64encode(hashlib.sha256(
+        ("hootpay-boompay-settings:" + WEBHOOK_SECRET).encode("utf-8")
+    ).digest())
+    return Fernet(derived)
+
+def save_boompay_api_key(api_key):
+    if not redis or REDIS_DOWN:
+        return False
+    cipher = boompay_fernet()
+    if cipher is None:
+        return False
+    try:
+        encrypted = cipher.encrypt(api_key.encode("utf-8")).decode("ascii")
+        redis.set("hootpay:settings:boompay_api_key_enc", encrypted)
+        return True
+    except Exception:
+        return False
+
+def load_boompay_api_key():
+    if not redis or REDIS_DOWN:
+        return None
+    cipher = boompay_fernet()
+    if cipher is None:
+        return None
+    try:
+        encrypted = redis.get("hootpay:settings:boompay_api_key_enc")
+        if not encrypted:
+            return None
+        if isinstance(encrypted, bytes):
+            encrypted = encrypted.decode("ascii")
+        return cipher.decrypt(encrypted.encode("ascii")).decode("utf-8")
+    except (InvalidToken, UnicodeError, ValueError):
+        return None
+    except Exception:
+        return None
+
+def delete_boompay_api_key():
+    if not redis or REDIS_DOWN:
+        return False
+    try:
+        redis.delete("hootpay:settings:boompay_api_key_enc")
+        return True
+    except Exception:
+        return False
+
+def get_boompay_auth_scheme():
+    default = os.getenv("BOOMPAY_AUTH_SCHEME", "Bearer")
+    if default not in ("Bearer", "X-API-Key"):
+        default = "Bearer"
+    if not redis or REDIS_DOWN:
+        return default
+    try:
+        value = redis.get("hootpay:settings:boompay_auth_scheme")
+        if isinstance(value, bytes):
+            value = value.decode("utf-8")
+        return value if value in ("Bearer", "X-API-Key") else default
+    except Exception:
+        return default
+
+
+def save_boompay_auth_scheme(value):
+    if value not in ("Bearer", "X-API-Key") or not redis or REDIS_DOWN:
+        return False
+    try:
+        redis.set("hootpay:settings:boompay_auth_scheme", value)
+        return True
+    except Exception:
+        return False
+
+
+def get_boompay_base_url():
+    default = os.getenv("BOOMPAY_API_BASE_URL", "https://api.boompay.shop").rstrip("/")
+    if not redis or REDIS_DOWN:
+        return default
+    try:
+        value = redis.get("hootpay:settings:boompay_base_url")
+        if isinstance(value, bytes):
+            value = value.decode("utf-8")
+        return value.rstrip("/") if isinstance(value, str) and value else default
+    except Exception:
+        return default
+
+
+def save_boompay_base_url(value):
+    if not redis or REDIS_DOWN or not isinstance(value, str) or len(value) > 250:
+        return False
+    try:
+        normalized = value.strip()
+        parsed = urlsplit(normalized)
+        if (parsed.scheme != "https" or not parsed.hostname or "." not in parsed.hostname
+                or parsed.username or parsed.password or parsed.query or parsed.fragment):
+            return False
+        try:
+            ipaddress.ip_address(parsed.hostname)
+            return False
+        except ValueError:
+            pass
+        if parsed.hostname.lower().endswith((".localhost", ".local")):
+            return False
+        # The client appends /v1/... to this value. Accept a commonly pasted
+        # trailing /v1, but normalize it away to prevent /v1/v1/... requests.
+        path = parsed.path.rstrip("/")
+        if path not in ("", "/v1"):
+            return False
+        normalized = f"{parsed.scheme}://{parsed.netloc}"
+        redis.set("hootpay:settings:boompay_base_url", normalized)
+        return True
+    except Exception:
+        return False
+
+
+def build_boompay_client():
+    key = load_boompay_api_key()
+    if not key:
+        raise BoomPayNotConfigured("BoomPay credentials are not configured.")
+    return BoomPayClient(
+        api_key=key,
+        base_url=get_boompay_base_url(),
+        auth_scheme=get_boompay_auth_scheme(),
+    )
+
+
+def telegram_delete_message(chat_id, message_id):
+    try:
+        tg("deleteMessage", {"chat_id": chat_id, "message_id": message_id})
+    except Exception:
+        pass
+
 def esc(s):
     return html.escape(str(s), quote=False) if s is not None else ""
 def check_rate(uid):
@@ -78,15 +225,33 @@ def db_set(k, v):
         print("REDIS SET FAIL")
         REDIS_DOWN = True
 
+WIPE_CATALOG_LUA = """
+local pending_raw = redis.call('GET', KEYS[2])
+local pending = pending_raw and cjson.decode(pending_raw) or {}
+if #pending > 0 then return 0 end
+redis.call('SET', KEYS[1], '[]')
+redis.call('SET', KEYS[3], '{}')
+redis.call('SET', KEYS[4], '[]')
+redis.call('SET', KEYS[5], '[]')
+return 1
+"""
+
 def wipe_all():
-    db_set("hootpay:products", [])
-    db_set("hootpay:custom_cats", {})
-    db_set("hootpay:hidden_cats", [])
-    db_set("hootpay:deleted_cats", [])
-    db_set("hootpay:pending_sell", [])
-    db_set("hootpay:pending_topup", [])
-    db_set("hootpay:pending_withdraw", [])
-    db_set("hootpay:pending_orders", [])
+    # Fail closed: never clear products while a purchase is awaiting settlement.
+    if not redis or REDIS_DOWN:
+        return False
+    try:
+        result = redis.eval(
+            WIPE_CATALOG_LUA,
+            keys=["hootpay:products", "hootpay:pending_orders",
+                  "hootpay:custom_cats", "hootpay:hidden_cats",
+                  "hootpay:deleted_cats"],
+            args=[]
+        )
+        return int(result) == 1
+    except Exception:
+        print("CATALOG WIPE FAILED")
+        return False
 
 DEFAULT_PRODUCTS = []
 PREVIEW_IDS = {"1","2","3","4","5","6","7","8"}
@@ -112,6 +277,111 @@ def get_products():
         except: pass
     return cleaned
 def save_products(p): db_set("hootpay:products", p)
+PRODUCT_DELETE_LUA = """
+local products_raw = redis.call('GET', KEYS[1])
+local pending_raw = redis.call('GET', KEYS[2])
+local products = products_raw and cjson.decode(products_raw) or {}
+local pending = pending_raw and cjson.decode(pending_raw) or {}
+local mode = ARGV[1]
+local target = ARGV[2]
+local blocked = {}
+for _, order in ipairs(pending) do
+    if order.pid ~= nil then blocked[tostring(order.pid)] = true end
+end
+local kept = {}
+local removed = 0
+for _, product in ipairs(products) do
+    local matches = (mode == 'id' and tostring(product.id) == target)
+        or (mode == 'category' and tostring(product.cat) == target)
+    if matches then
+        if blocked[tostring(product.id)] then return -1 end
+        removed = removed + 1
+    else
+        table.insert(kept, product)
+    end
+end
+redis.call('SET', KEYS[1], cjson.encode(kept))
+return removed
+"""
+
+def delete_products_atomic(mode, target):
+    if not redis or REDIS_DOWN or mode not in ("id", "category"):
+        return None
+    try:
+        result = redis.eval(
+            PRODUCT_DELETE_LUA,
+            keys=["hootpay:products", "hootpay:pending_orders"],
+            args=[mode, str(target)]
+        )
+        return int(result)
+    except Exception:
+        print("PRODUCT DELETE FAILED")
+        return None
+
+PRODUCT_FIELD_UPDATE_LUA = """
+local raw = redis.call('GET', KEYS[1])
+if not raw then return -1 end
+local products = cjson.decode(raw)
+local field = ARGV[2]
+if field ~= 'price' and field ~= 'stock' and field ~= 'name' and field ~= 'desc' then return -2 end
+if field == 'stock' then
+    local pending_raw = redis.call('GET', KEYS[2])
+    local pending = pending_raw and cjson.decode(pending_raw) or {}
+    for _, order in ipairs(pending) do
+        if tostring(order.pid or '') == ARGV[1] then return -3 end
+    end
+end
+local value = cjson.decode(ARGV[3])
+for _, product in ipairs(products) do
+    if tostring(product.id) == ARGV[1] then
+        product[field] = value
+        redis.call('SET', KEYS[1], cjson.encode(products))
+        return 1
+    end
+end
+return -1
+"""
+
+def update_product_field_atomic(pid, field, value):
+    if not redis or REDIS_DOWN:
+        return None
+    try:
+        result = redis.eval(
+            PRODUCT_FIELD_UPDATE_LUA,
+            keys=["hootpay:products", "hootpay:pending_orders"],
+            args=[str(pid), field, json.dumps(value, ensure_ascii=False)]
+        )
+        return int(result)
+    except Exception:
+        print("PRODUCT UPDATE FAILED")
+        return None
+
+PRODUCT_ADD_LUA = """
+local raw = redis.call('GET', KEYS[1])
+local products = raw and cjson.decode(raw) or {}
+local product = cjson.decode(ARGV[1])
+for _, existing in ipairs(products) do
+    if tostring(existing.id) == tostring(product.id) then return 0 end
+end
+table.insert(products, product)
+redis.call('SET', KEYS[1], cjson.encode(products))
+return 1
+"""
+
+def add_product_atomic(product):
+    if not redis or REDIS_DOWN:
+        return False
+    try:
+        result = redis.eval(
+            PRODUCT_ADD_LUA,
+            keys=["hootpay:products"],
+            args=[json.dumps(product, ensure_ascii=False)]
+        )
+        return int(result) == 1
+    except Exception:
+        print("PRODUCT ADD FAILED")
+        return False
+
 def get_hidden_cats():
     v=db_get("hootpay:hidden_cats", [])
     return v if isinstance(v, list) else []
@@ -188,10 +458,1143 @@ def get_list(k):
     return v if isinstance(v, list) else []
 def save_list(k,v): db_set(k, v)
 
+def get_marketplace_commission_rate():
+    value = db_get("hootpay:marketplace:commission_rate", 10)
+    try:
+        rate = float(value)
+        return rate if 0 <= rate <= 100 else 10
+    except:
+        return 10
+
+def get_marketplace_commission_total():
+    value = db_get("hootpay:marketplace:commission_total", 0)
+    try:
+        return round(max(0, float(value)), 2)
+    except:
+        return 0
+
+
+MARKETPLACE_SETTLEMENT_LUA = """
+local marker = redis.call('GET', KEYS[1])
+local action = ARGV[2]
+if marker then
+    if marker == action then return 2 else return 0 end
+end
+
+-- Locate the exact pending order before changing any balance or stock.
+local pending_raw = redis.call('GET', KEYS[7])
+local pending = pending_raw and cjson.decode(pending_raw) or {}
+local pending_index = nil
+for i, candidate in ipairs(pending) do
+    local same_id = tostring(candidate.oid or '') == ARGV[1]
+    local legacy_match = (candidate.oid == nil or candidate.oid == '')
+        and tostring(candidate.uid or '') == ARGV[14]
+        and tostring(candidate.pid or '') == ARGV[11]
+        and tonumber(candidate.price) == tonumber(ARGV[10])
+    if same_id or legacy_match then pending_index = i break end
+end
+if not pending_index then return -5 end
+
+-- Decode and validate every record before writing anything.
+local buyer_raw = redis.call('GET', KEYS[2])
+if not buyer_raw then return -1 end
+local buyer = cjson.decode(buyer_raw)
+local seller, total, ledger, products
+if action == 'done' then
+    local seller_raw = redis.call('GET', KEYS[3])
+    if not seller_raw then return -2 end
+    seller = cjson.decode(seller_raw)
+    local total_raw = redis.call('GET', KEYS[4])
+    total = total_raw and tonumber(cjson.decode(total_raw)) or 0
+    local ledger_raw = redis.call('GET', KEYS[5])
+    ledger = ledger_raw and cjson.decode(ledger_raw) or {}
+else
+    local products_raw = redis.call('GET', KEYS[6])
+    if not products_raw then return -3 end
+    products = cjson.decode(products_raw)
+end
+
+local price = tonumber(ARGV[10]) or 0
+buyer.held = math.max(0, (tonumber(buyer.held) or 0) - price)
+if action == 'done' then
+    local orders = buyer.orders or {}
+    table.insert(orders, cjson.decode(ARGV[7]))
+    buyer.orders = orders
+    seller.earnings = math.floor(((tonumber(seller.earnings) or 0) + (tonumber(ARGV[6]) or 0)) * 100 + 0.5) / 100
+    total = math.floor((total + (tonumber(ARGV[5]) or 0)) * 100 + 0.5) / 100
+    table.insert(ledger, {order=ARGV[1], seller=ARGV[12], gross=tonumber(ARGV[3]), rate=tonumber(ARGV[4]), commission=tonumber(ARGV[5]), seller_net=tonumber(ARGV[6]), time=tonumber(ARGV[13])})
+else
+    buyer.topup = (tonumber(buyer.topup) or 0) + (tonumber(ARGV[8]) or 0)
+    buyer.earnings = (tonumber(buyer.earnings) or 0) + (tonumber(ARGV[9]) or 0)
+    local found = false
+    for _, product in ipairs(products) do
+        if tostring(product.id) == ARGV[11] then
+            product.stock = (tonumber(product.stock) or 0) + 1
+            found = true
+            break
+        end
+    end
+    if not found then return -4 end
+end
+
+if action == 'done' then
+    redis.call('SET', KEYS[3], cjson.encode(seller))
+    redis.call('SET', KEYS[4], cjson.encode(total))
+    redis.call('SET', KEYS[5], cjson.encode(ledger))
+else
+    redis.call('SET', KEYS[6], cjson.encode(products))
+end
+table.remove(pending, pending_index)
+redis.call('SET', KEYS[7], cjson.encode(pending))
+redis.call('SET', KEYS[2], cjson.encode(buyer))
+redis.call('SET', KEYS[1], action)
+return 1
+"""
+
+def settle_marketplace_order_atomic(order, action):
+    if not redis or REDIS_DOWN or not order.get("seller"):
+        return 0
+    try:
+        order_id = str(order.get("oid") or f"legacy-{order.get('uid')}-{order.get('pid')}-{order.get('price')}")
+        gross = round(float(order.get("price", 0)), 2)
+        rate = float(order.get("commission_rate", 10))
+        if not 0 <= rate <= 100 or gross <= 0:
+            return 0
+        fee = round(gross * rate / 100, 2)
+        seller_net = round(gross - fee, 2)
+        buyer_order = {"name": order.get("name", ""), "price": gross, "status": "done"}
+        result = redis.eval(
+            MARKETPLACE_SETTLEMENT_LUA,
+            keys=[
+                f"hootpay:marketplace:settlement:{order_id}",
+                f"hootpay:user:{order['uid']}",
+                f"hootpay:user:{order['seller']}",
+                "hootpay:marketplace:commission_total",
+                "hootpay:marketplace:commission_ledger",
+                "hootpay:products",
+                "hootpay:pending_orders"
+            ],
+            args=[
+                order_id, action, str(gross), str(rate), str(fee),
+                str(seller_net), json.dumps(buyer_order, ensure_ascii=False),
+                str(order.get("use_top", 0)), str(order.get("use_earn", 0)),
+                str(gross), str(order.get("pid", "")), str(order["seller"]),
+                str(int(time.time())), str(order.get("uid", ""))
+            ]
+        )
+        return int(result)
+    except Exception:
+        print("MARKETPLACE ATOMIC SETTLEMENT FAILED")
+        return 0
+
+
+MARKETPLACE_PURCHASE_LUA = """
+local user_raw = redis.call('GET', KEYS[1])
+if not user_raw then return -3 end
+local user = cjson.decode(user_raw)
+local products_raw = redis.call('GET', KEYS[2])
+if not products_raw then return -4 end
+local products = cjson.decode(products_raw)
+local orders_raw = redis.call('GET', KEYS[3])
+local orders = orders_raw and cjson.decode(orders_raw) or {}
+local product = nil
+for _, candidate in ipairs(products) do
+    if tostring(candidate.id) == ARGV[2] then
+        product = candidate
+        break
+    end
+end
+if not product then return -4 end
+if (tonumber(product.stock) or 0) <= 0 then return -2 end
+local seller = product.seller
+if seller ~= nil and seller ~= cjson.null and tostring(seller) == ARGV[1] then return -5 end
+local price = math.floor((tonumber(product.price) or 0) * 100 + 0.5) / 100
+if price <= 0 then return -6 end
+local topup = tonumber(user.topup) or 0
+local earnings = tonumber(user.earnings) or 0
+if topup + earnings < price then return -1 end
+local use_top = math.min(topup, price)
+local use_earn = price - use_top
+user.topup = math.floor((topup - use_top) * 100 + 0.5) / 100
+user.earnings = math.floor((earnings - use_earn) * 100 + 0.5) / 100
+user.held = math.floor(((tonumber(user.held) or 0) + price) * 100 + 0.5) / 100
+product.stock = (tonumber(product.stock) or 0) - 1
+local order = {
+    oid=ARGV[3], uid=ARGV[1], pid=ARGV[2], name=tostring(product.name or ''),
+    price=price, use_top=use_top, use_earn=use_earn
+}
+if seller ~= nil and seller ~= cjson.null and tostring(seller) ~= '' then
+    order.seller = tostring(seller)
+    order.commission_rate = tonumber(ARGV[4]) or 10
+end
+table.insert(orders, order)
+redis.call('SET', KEYS[1], cjson.encode(user))
+redis.call('SET', KEYS[2], cjson.encode(products))
+redis.call('SET', KEYS[3], cjson.encode(orders))
+return cjson.encode(order)
+"""
+
+def purchase_product_atomic(uid, pid, oid):
+    if not redis or REDIS_DOWN:
+        return None, "database"
+    try:
+        get_user(str(uid))
+        rate=get_marketplace_commission_rate()
+        result=redis.eval(
+            MARKETPLACE_PURCHASE_LUA,
+            keys=[f"hootpay:user:{uid}", "hootpay:products", "hootpay:pending_orders"],
+            args=[str(uid), str(pid), str(oid), str(rate)]
+        )
+        if isinstance(result, bytes): result=result.decode()
+        if isinstance(result, str):
+            try:
+                parsed=json.loads(result)
+                if isinstance(parsed, dict):
+                    return parsed, None
+                code=int(parsed)
+            except Exception:
+                try: code=int(result)
+                except Exception: return None, "failed"
+        else:
+            try: code=int(result)
+            except Exception: return None, "failed"
+        return None, {-1:"balance", -2:"stock", -3:"user", -4:"product", -5:"self", -6:"price"}.get(code, "failed")
+    except Exception:
+        print("MARKETPLACE PURCHASE FAILED")
+        return None, "database"
+
+REGULAR_ORDER_SETTLEMENT_LUA = """
+local marker = redis.call('GET', KEYS[1])
+local action = ARGV[2]
+if marker then
+    if marker == action then return 2 else return 0 end
+end
+local pending_raw = redis.call('GET', KEYS[2])
+local pending = pending_raw and cjson.decode(pending_raw) or {}
+local found, order = nil, nil
+for i, candidate in ipairs(pending) do
+    local same_id = tostring(candidate.oid or '') == ARGV[1]
+    local legacy_match = (candidate.oid == nil or candidate.oid == '')
+        and tostring(candidate.uid or '') == ARGV[5]
+        and tostring(candidate.pid or '') == ARGV[6]
+        and tonumber(candidate.price) == tonumber(ARGV[7])
+    if same_id or legacy_match then found, order = i, candidate break end
+end
+if not found then return 0 end
+local buyer_raw = redis.call('GET', KEYS[3])
+if not buyer_raw then return -1 end
+local buyer = cjson.decode(buyer_raw)
+local products_raw = redis.call('GET', KEYS[4])
+if not products_raw then return -2 end
+local products = cjson.decode(products_raw)
+local price = tonumber(order.price) or 0
+buyer.held = math.floor(math.max(0, (tonumber(buyer.held) or 0) - price) * 100 + 0.5) / 100
+if action == 'done' then
+    local orders = buyer.orders or {}
+    table.insert(orders, {name=tostring(order.name or ''), price=price, status='done'})
+    buyer.orders = orders
+elseif action == 'rejected' then
+    buyer.topup = math.floor(((tonumber(buyer.topup) or 0) + (tonumber(order.use_top) or 0)) * 100 + 0.5) / 100
+    buyer.earnings = math.floor(((tonumber(buyer.earnings) or 0) + (tonumber(order.use_earn) or 0)) * 100 + 0.5) / 100
+    local restored = false
+    for _, product in ipairs(products) do
+        if tostring(product.id) == tostring(order.pid) then
+            product.stock = (tonumber(product.stock) or 0) + 1
+            restored = true
+            break
+        end
+    end
+    if not restored then return -3 end
+else
+    return -4
+end
+table.remove(pending, found)
+redis.call('SET', KEYS[2], cjson.encode(pending))
+redis.call('SET', KEYS[3], cjson.encode(buyer))
+if action == 'rejected' then redis.call('SET', KEYS[4], cjson.encode(products)) end
+redis.call('SET', KEYS[1], action)
+return 1
+"""
+
+def settle_regular_order_atomic(order, action):
+    if not redis or REDIS_DOWN or action not in ("done", "rejected"):
+        return 0
+    try:
+        oid = str(order.get("oid") or f"legacy-{order.get('uid')}-{order.get('pid')}-{order.get('price')}")
+        result = redis.eval(
+            REGULAR_ORDER_SETTLEMENT_LUA,
+            keys=[
+                f"hootpay:orders:settlement:{oid}",
+                "hootpay:pending_orders",
+                f"hootpay:user:{order['uid']}",
+                "hootpay:products"
+            ],
+            args=[
+                oid, action, "", "", str(order.get("uid", "")),
+                str(order.get("pid", "")), str(order.get("price", 0))
+            ]
+        )
+        return int(result)
+    except Exception:
+        print("REGULAR ORDER SETTLEMENT FAILED")
+        return 0
+
+TOPUP_SUBMIT_LUA = """
+local raw=redis.call('GET',KEYS[1])
+local list=raw and cjson.decode(raw) or {}
+local item=cjson.decode(ARGV[1])
+for _,existing in ipairs(list) do
+    if tostring(existing.uid or '')==tostring(item.uid or '')
+        and tostring(existing.method or '')==tostring(item.method or '')
+        and tostring(existing.proof or '')==tostring(item.proof or '')
+        and tonumber(existing.amount)==tonumber(item.amount) then return 2 end
+end
+table.insert(list,item)
+redis.call('SET',KEYS[1],cjson.encode(list))
+return 1
+"""
+
+WITHDRAW_SUBMIT_LUA = """
+local user_raw=redis.call('GET',KEYS[1])
+if not user_raw then return -1 end
+local user=cjson.decode(user_raw)
+local amount=tonumber(ARGV[2]) or 0
+local earnings=tonumber(user.earnings) or 0
+if amount<=0 then return -2 end
+local raw=redis.call('GET',KEYS[2])
+local list=raw and cjson.decode(raw) or {}
+local item=cjson.decode(ARGV[1])
+for _,existing in ipairs(list) do
+    if tostring(existing.uid or '')==tostring(item.uid or '')
+        and tostring(existing.method or '')==tostring(item.method or '')
+        and tostring(existing.number or '')==tostring(item.number or '')
+        and tonumber(existing.amount)==amount then return 2 end
+end
+if earnings<amount then return -2 end
+table.insert(list,item)
+user.earnings=math.floor((earnings-amount)*100+0.5)/100
+redis.call('SET',KEYS[1],cjson.encode(user))
+redis.call('SET',KEYS[2],cjson.encode(list))
+return 1
+"""
+
+FINANCIAL_REVIEW_LUA = """
+local marker=redis.call('GET',KEYS[1])
+local action=ARGV[2]
+if marker then
+    if marker==action then return 2 else return 0 end
+end
+local raw=redis.call('GET',KEYS[2])
+local list=raw and cjson.decode(raw) or {}
+local idx,item=nil,nil
+for i,v in ipairs(list) do
+    if tostring(v.oid or '')==ARGV[1] then idx,item=i,v break end
+end
+if not idx then return 0 end
+if ARGV[3]=='topup' and action=='approve' then
+    local ur=redis.call('GET',KEYS[3])
+    local u=ur and cjson.decode(ur) or {id=tostring(item.uid),topup=0,earnings=0,held=0,orders={}}
+    u.topup=(tonumber(u.topup) or 0)+(tonumber(item.amount) or 0)
+    redis.call('SET',KEYS[3],cjson.encode(u))
+elseif ARGV[3]=='withdraw' and action=='reject' then
+    local ur=redis.call('GET',KEYS[3])
+    if not ur then return -1 end
+    local u=cjson.decode(ur)
+    u.earnings=(tonumber(u.earnings) or 0)+(tonumber(item.amount) or 0)
+    redis.call('SET',KEYS[3],cjson.encode(u))
+end
+table.remove(list,idx)
+redis.call('SET',KEYS[2],cjson.encode(list))
+redis.call('SET',KEYS[1],action)
+return 1
+"""
+
+def submit_topup_atomic(item):
+    if not redis or REDIS_DOWN: return False
+    try:
+        r=redis.eval(TOPUP_SUBMIT_LUA,keys=["hootpay:pending_topup"],args=[json.dumps(item,ensure_ascii=False)])
+        return int(r) == 1
+    except Exception:
+        print("TOPUP SUBMIT FAILED")
+        return False
+
+def submit_withdraw_atomic(item):
+    if not redis or REDIS_DOWN: return False, "database"
+    try:
+        r=redis.eval(WITHDRAW_SUBMIT_LUA,keys=[f"hootpay:user:{item['uid']}","hootpay:pending_withdraw"],args=[json.dumps(item,ensure_ascii=False),str(item["amount"])])
+        code=int(r)
+        return (True,None) if code==1 else (False,"duplicate" if code==2 else ("balance" if code==-2 else "database"))
+    except Exception:
+        print("WITHDRAW SUBMIT FAILED")
+        return False, "database"
+
+def review_financial_atomic(kind,oid,action,uid):
+    if not redis or REDIS_DOWN or kind not in ("topup","withdraw") or action not in ("approve","reject"): return 0
+    keylist="hootpay:pending_topup" if kind=="topup" else "hootpay:pending_withdraw"
+    try:
+        r=redis.eval(
+            FINANCIAL_REVIEW_LUA,
+            keys=[f"hootpay:financial-review:{kind}:{oid}",keylist,f"hootpay:user:{uid}"],
+            args=[str(oid),action,kind]
+        )
+        return int(r)
+    except Exception:
+        print("FINANCIAL REVIEW FAILED")
+        return 0
+
+MARKETPLACE_SELL_SUBMIT_LUA = """
+local item = cjson.decode(ARGV[1])
+local pending_raw = redis.call('GET', KEYS[1])
+local pending = pending_raw and cjson.decode(pending_raw) or {}
+local products_raw = redis.call('GET', KEYS[2])
+local products = products_raw and cjson.decode(products_raw) or {}
+local platform = string.lower(tostring(item.platform or ''))
+local username = string.lower(tostring(item.username or ''))
+if platform == '' or username == '' then return -2 end
+for _, candidate in ipairs(pending) do
+    if string.lower(tostring(candidate.platform or '')) == platform
+        and string.lower(tostring(candidate.username or '')) == username then return -1 end
+end
+for _, product in ipairs(products) do
+    if string.lower(tostring(product.seller_platform or '')) == platform
+        and string.lower(tostring(product.seller_username or '')) == username then return -1 end
+end
+table.insert(pending, item)
+redis.call('SET', KEYS[1], cjson.encode(pending))
+return 1
+"""
+
+MARKETPLACE_SELL_REVIEW_LUA = """
+local marker = redis.call('GET', KEYS[1])
+local action = ARGV[2]
+if marker then
+    if marker == action then return 2 else return 0 end
+end
+local pending_raw = redis.call('GET', KEYS[2])
+local pending = pending_raw and cjson.decode(pending_raw) or {}
+local found = nil
+for i, candidate in ipairs(pending) do
+    if tostring(candidate.oid or '') == ARGV[1] then
+        found = i
+        break
+    end
+end
+if not found then return 0 end
+if action == 'accept' then
+    local product = cjson.decode(ARGV[3])
+    local platform = string.lower(tostring(product.seller_platform or ''))
+    local username = string.lower(tostring(product.seller_username or ''))
+    for i, candidate in ipairs(pending) do
+        if i ~= found and string.lower(tostring(candidate.platform or '')) == platform
+            and string.lower(tostring(candidate.username or '')) == username then return -2 end
+    end
+    local products_raw = redis.call('GET', KEYS[3])
+    local products = products_raw and cjson.decode(products_raw) or {}
+    for _, candidate in ipairs(products) do
+        if string.lower(tostring(candidate.seller_platform or '')) == platform
+            and string.lower(tostring(candidate.seller_username or '')) == username then return -2 end
+    end
+    table.insert(products, product)
+    redis.call('SET', KEYS[3], cjson.encode(products))
+end
+table.remove(pending, found)
+redis.call('SET', KEYS[2], cjson.encode(pending))
+redis.call('SET', KEYS[1], action)
+return 1
+"""
+
+def submit_pending_sell_atomic(item):
+    if not redis or REDIS_DOWN: return 0
+    try:
+        result=redis.eval(
+            MARKETPLACE_SELL_SUBMIT_LUA,
+            keys=["hootpay:pending_sell", "hootpay:products"],
+            args=[json.dumps(item, ensure_ascii=False)]
+        )
+        return int(result)
+    except Exception:
+        print("MARKETPLACE SELL SUBMIT FAILED")
+        return 0
+
+def review_pending_sell_atomic(oid, action, product=None):
+    if not redis or REDIS_DOWN or action not in ("accept", "reject"): return 0
+    try:
+        result=redis.eval(
+            MARKETPLACE_SELL_REVIEW_LUA,
+            keys=[f"hootpay:marketplace:sell-review:{oid}", "hootpay:pending_sell", "hootpay:products"],
+            args=[str(oid), action, json.dumps(product or {}, ensure_ascii=False)]
+        )
+        return int(result)
+    except Exception:
+        print("MARKETPLACE SELL REVIEW FAILED")
+        return 0
+
+def claim_marketplace_settlement(oid):
+    if not redis or REDIS_DOWN:
+        return False
+    try:
+        result = redis.set(f"hootpay:marketplace:settlement:{oid}", "processing", nx=True)
+        return result in (True, "OK", b"OK")
+    except Exception:
+        return False
+
+def finish_marketplace_settlement(oid):
+    if not redis or REDIS_DOWN:
+        return False
+    try:
+        redis.set(f"hootpay:marketplace:settlement:{oid}", "done")
+        return True
+    except Exception:
+        return False
+
+
+# BoomPay customer storefront: cached provider catalog + Manual-only order flow.
+BOOMPAY_CATALOG_KEY = "hootpay:boompay:catalog"
+BOOMPAY_PENDING_KEY = "hootpay:boompay:pending_orders"
+BOOMPAY_HISTORY_KEY = "hootpay:boompay:orders"
+
+def refresh_boompay_catalog():
+    if not redis or REDIS_DOWN:
+        raise BoomPayError("Durable storage is unavailable.")
+    from boompay_client import fetch_usd_egp_rate, calculate_customer_price, margin_for_channel
+    payload = build_boompay_client().get_products()
+    raw_products = [normalize_product(item) for item in extract_product_list(payload)]
+    rate, rate_date = fetch_usd_egp_rate()
+    items = []
+    for product in raw_products:
+        if product["available"] is not True:
+            continue
+        stock = product.get("stock")
+        if stock is not None:
+            try:
+                if int(stock) <= 0:
+                    continue
+            except (TypeError, ValueError):
+                continue
+        if product["currency"].upper() != "USD":
+            continue
+        price = calculate_customer_price(product["price_usd"], rate, margin_for_channel("telegram"))
+        product["customer_price_egp"] = str(price)
+        product["fx_rate"] = str(rate)
+        product["fx_date"] = rate_date
+        items.append(product)
+    snapshot = {"updated_at": int(time.time()), "version": uuid.uuid4().hex[:8], "fx_rate": str(rate),
+                "fx_date": rate_date, "products": items}
+    redis.set(BOOMPAY_CATALOG_KEY, json.dumps(snapshot, ensure_ascii=False))
+    return snapshot
+
+def get_boompay_catalog():
+    if not redis or REDIS_DOWN:
+        return None
+    try:
+        value = redis.get(BOOMPAY_CATALOG_KEY)
+        if isinstance(value, bytes): value = value.decode("utf-8")
+        return json.loads(value) if value else None
+    except Exception:
+        return None
+
+def get_boompay_pending():
+    return get_list(BOOMPAY_PENDING_KEY)
+
+def claim_boompay_provider_submission_atomic(oid, now=None):
+    """Atomically claim one provider POST attempt; disabled while Manual is effective."""
+    if get_boompay_fulfillment_mode() != "automatic" or not redis or REDIS_DOWN:
+        return None
+    try:
+        timestamp = int(time.time() if now is None else now)
+        result = redis.eval(
+            BOOMPAY_SUBMISSION_LUA,
+            keys=[BOOMPAY_PENDING_KEY, "hootpay:settings:boompay_fulfillment_mode"],
+            args=[str(oid), "claim", str(timestamp), "", ""]
+        )
+        if isinstance(result, bytes):
+            result = result.decode("utf-8")
+        if isinstance(result, str) and result.startswith("{"):
+            value = json.loads(result)
+            if not isinstance(value, dict):
+                return None
+            # Lua also returns the existing order when it is already accepted;
+            # that is a result to inspect, never permission to send another POST.
+            if value.get("provider_submission_state") != "submitting":
+                return None
+            if int(value.get("last_submission_attempt_at") or 0) != timestamp:
+                return None
+            return value
+        return None
+    except Exception:
+        print("BOOMPAY SUBMISSION CLAIM FAILED")
+        return None
+
+
+
+def mark_boompay_submission_blocked_atomic(oid, reason, now=None):
+    allowed = {"CUSTOMER_DATA_DECRYPTION_FAILED", "INPUT_VALIDATION_FAILED",
+               "PROVIDER_NOT_CONFIGURED"}
+    if reason not in allowed:
+        return False
+    return _update_boompay_submission_atomic(
+        oid, "blocked", provider_code=reason, now=now
+    )
+
+
+def mark_boompay_submission_uncertain_atomic(oid, now=None):
+    """Persist an ambiguous POST outcome without changing its idempotency key."""
+    return _update_boompay_submission_atomic(oid, "uncertain", now=now)
+
+
+def mark_boompay_submission_accepted_atomic(oid, provider_order, now=None):
+    """Persist the provider code/status after a documented accepted response."""
+    if not isinstance(provider_order, dict):
+        return False
+    code = str(provider_order.get("code") or "").strip()
+    status = str(provider_order.get("status") or "").strip().upper()
+    if not code or not status or len(code) > 160 or len(status) > 80:
+        return False
+    return _update_boompay_submission_atomic(
+        oid, "accepted", provider_code=code, provider_status=status, now=now
+    )
+
+
+
+def submit_boompay_provider_order(oid):
+    """Submit one reserved order only when the global Automatic gate is truly open."""
+    if get_boompay_fulfillment_mode() != "automatic":
+        return {"status": "locked_manual"}
+    order = claim_boompay_provider_submission_atomic(oid)
+    if not order:
+        return {"status": "not_claimed"}
+    customer_data = decrypt_boompay_customer_data(order)
+    if customer_data is None:
+        mark_boompay_submission_blocked_atomic(oid, "CUSTOMER_DATA_DECRYPTION_FAILED")
+        return {"status": "blocked", "reason": "customer_data_unavailable"}
+    try:
+        required_fields = json.loads(order.get("required_fields_json") or "[]")
+    except (TypeError, ValueError):
+        mark_boompay_submission_blocked_atomic(oid, "INPUT_VALIDATION_FAILED")
+        return {"status": "blocked", "reason": "product_metadata_invalid"}
+    if not isinstance(required_fields, list):
+        mark_boompay_submission_blocked_atomic(oid, "INPUT_VALIDATION_FAILED")
+        return {"status": "blocked", "reason": "product_metadata_invalid"}
+    product = {
+        "provider_id": order.get("provider_id"),
+        "delivery_type": order.get("delivery_type", ""),
+        "input_key": order.get("input_key", ""),
+        "required_fields": required_fields,
+    }
+    supplier_product = (str(product["delivery_type"]).strip().lower() == "supplier"
+                        or bool(str(product["input_key"]).strip()))
+    try:
+        if supplier_product:
+            if isinstance(customer_data, dict):
+                customer_input = customer_data.get(product["input_key"])
+            else:
+                customer_input = customer_data if isinstance(customer_data, str) else None
+            payload = build_order_payload(product, quantity=1, customer_input=customer_input)
+        else:
+            required = product["required_fields"]
+            payload = build_order_payload(
+                product, quantity=1,
+                customer_data=customer_data if required else None
+            )
+    except (TypeError, ValueError):
+        mark_boompay_submission_blocked_atomic(oid, "INPUT_VALIDATION_FAILED")
+        return {"status": "blocked", "reason": "customer_input_invalid"}
+    try:
+        client = build_boompay_client()
+    except BoomPayNotConfigured:
+        mark_boompay_submission_blocked_atomic(oid, "PROVIDER_NOT_CONFIGURED")
+        return {"status": "blocked", "reason": "provider_not_configured"}
+    try:
+        response = client.create_order(payload, order["provider_idempotency_key"])
+        provider_order = extract_order(response)
+        if not mark_boompay_submission_accepted_atomic(oid, provider_order):
+            mark_boompay_submission_uncertain_atomic(oid)
+            return {"status": "uncertain"}
+        return {"status": "accepted", "provider_status": provider_order["status"]}
+    except (BoomPayUncertainResult, BoomPayConflict):
+        mark_boompay_submission_uncertain_atomic(oid)
+        return {"status": "uncertain"}
+    except BoomPayError:
+        # Until the provider exposes a documented reconciliation operation,
+        # fail closed and retain the same idempotency key for safe recovery.
+        mark_boompay_submission_uncertain_atomic(oid)
+        return {"status": "uncertain"}
+    except Exception:
+        mark_boompay_submission_uncertain_atomic(oid)
+        return {"status": "uncertain"}
+
+
+def _update_boompay_submission_atomic(oid, action, provider_code="", provider_status="", now=None):
+    if not redis or REDIS_DOWN or action not in ("uncertain", "accepted", "blocked"):
+        return False
+    try:
+        timestamp = int(time.time() if now is None else now)
+        result = redis.eval(
+            BOOMPAY_SUBMISSION_LUA,
+            keys=[BOOMPAY_PENDING_KEY, "hootpay:settings:boompay_fulfillment_mode"],
+            args=[str(oid), action, str(timestamp), str(provider_code), str(provider_status)]
+        )
+        if isinstance(result, bytes):
+            result = result.decode("utf-8")
+        return str(result) in ("1", "2")
+    except Exception:
+        print("BOOMPAY SUBMISSION UPDATE FAILED")
+        return False
+
+
+BOOMPAY_SUBMISSION_LUA = """
+local pending_raw=redis.call('GET',KEYS[1])
+if not pending_raw then return 0 end
+local pending=cjson.decode(pending_raw)
+local idx,order=nil,nil
+for i,v in ipairs(pending) do
+  if tostring(v.oid)==ARGV[1] then idx,order=i,v break end
+end
+if not idx then return 0 end
+local action=ARGV[2]
+local state=tostring(order.provider_submission_state or 'not_submitted')
+local now=tonumber(ARGV[3]) or 0
+if action=='claim' then
+  local mode=redis.call('GET',KEYS[2])
+  if mode~='automatic' then return -4 end
+  if not order.provider_idempotency_key or tostring(order.provider_idempotency_key)=='' then return -3 end
+  if state=='accepted' then return cjson.encode(order) end
+  if state=='submitting' and now-(tonumber(order.submission_started_at) or now)<90 then return -2 end
+  if state=='uncertain' and now-(tonumber(order.submission_uncertain_at) or now)<30 then return -2 end
+  if state~='not_submitted' and state~='uncertain' and state~='submitting' then return -3 end
+  order.provider_submission_state='submitting'
+  order.submission_started_at=now
+  order.last_submission_attempt_at=now
+  order.provider_submission_attempts=(tonumber(order.provider_submission_attempts) or 0)+1
+elseif action=='uncertain' then
+  if state=='accepted' then return 2 end
+  if state~='submitting' then return 0 end
+  order.provider_submission_state='uncertain'
+  order.submission_uncertain_at=now
+elseif action=='accepted' then
+  if state=='accepted' then
+    if tostring(order.provider_order_code or '')==ARGV[4] then return 2 end
+    return -5
+  end
+  if state~='submitting' and state~='uncertain' then return 0 end
+  order.provider_submission_state='accepted'
+  order.provider_order_code=ARGV[4]
+  order.provider_order_status=ARGV[5]
+  order.provider_accepted_at=now
+elseif action=='blocked' then
+  if state~='submitting' then return 0 end
+  order.provider_submission_state='blocked'
+  order.provider_submission_error=ARGV[4]
+  order.provider_submission_blocked_at=now
+else
+  return -6
+end
+pending[idx]=order
+redis.call('SET',KEYS[1],cjson.encode(pending))
+if action=='claim' then return cjson.encode(order) end
+return 1
+"""
+
+def get_boompay_fulfillment_mode():
+    """Return the effective global mode; fail closed to Manual."""
+    if not redis or REDIS_DOWN:
+        return "manual"
+    try:
+        value = redis.get("hootpay:settings:boompay_fulfillment_mode")
+        if isinstance(value, bytes):
+            value = value.decode("utf-8")
+        # Automatic is intentionally locked until submission, recovery,
+        # polling, delivery, and refund paths have all been implemented.
+        return "manual" if value != "automatic" else "manual"
+    except Exception:
+        return "manual"
+
+
+def get_boompay_automatic_readiness():
+    """Return non-secret operational checks; this report never unlocks Automatic."""
+    storage_ready = False
+    if redis and not REDIS_DOWN:
+        try:
+            ping = getattr(redis, "ping", None)
+            storage_ready = bool(ping and ping())
+        except Exception:
+            storage_ready = False
+    encryption_ready = boompay_fernet() is not None
+    cron_secret_ready = bool(CRON_SECRET) and len(CRON_SECRET) >= 32
+    provider_key_ready = load_boompay_api_key() is not None if storage_ready and encryption_ready else False
+    return {
+        "storage": storage_ready,
+        "encryption": encryption_ready,
+        "cron_secret": cron_secret_ready,
+        "provider_key": provider_key_ready,
+        # These require external platform/provider verification and cannot be
+        # inferred from environment variables or a successful build.
+        "scheduler": _qstash_configuration_ready(),
+        "provider_wallet": None,
+        "live_lifecycle": False,
+        "activation_info_schema": False,
+        "effective_mode": get_boompay_fulfillment_mode(),
+    }
+
+
+def format_boompay_readiness():
+    checks = get_boompay_automatic_readiness()
+    def label(value):
+        if value is True:
+            return "✅ مهيأ"
+        if value is False:
+            return "❌ غير مكتمل"
+        return "⚪ يحتاج تحقق خارجي"
+    rows = [
+        ("اتصال Redis الدائم (Ping ناجح)", checks["storage"]),
+        ("مفتاح التشفير WEBHOOK_SECRET", checks["encryption"]),
+        ("CRON_SECRET للواجهة القديمة فقط (غير مطلوب مع QStash)", checks["cron_secret"]),
+        ("مفتاح BoomPay محفوظ ومشفّر", checks["provider_key"]),
+        ("إعدادات Upstash QStash وتوقيع الطلبات", checks["scheduler"]),
+        ("تمويل محفظة المزود", checks["provider_wallet"]),
+        ("اختبار دورة الطلب والتسليم والاسترجاع", checks["live_lifecycle"]),
+        ("توثيق متابعة AWAITING_ACTIVATION_INFO", checks["activation_info_schema"]),
+    ]
+    body = "\n".join(f"{label(value)} {name}" for name, value in rows)
+    return (
+        "🧪 <b>فحص جاهزية BoomPay</b>\n\n"
+        + body
+        + "\n\n🔒 <b>وضع التنفيذ الفعلي: يدوي فقط</b>"
+        + "\nهذه الشاشة للفحص فقط ولا تفعّل التنفيذ التلقائي. "
+          "يلزم التحقق من الـ Scheduler والمحفظة والاختبارات مع المزود خارج البوت."
+    )
+
+
+def save_boompay_fulfillment_mode(mode):
+    """Persist Manual only; Automatic cannot be enabled by a setting flip."""
+    if mode != "manual" or not redis or REDIS_DOWN:
+        return False
+    try:
+        redis.set("hootpay:settings:boompay_fulfillment_mode", "manual")
+        return True
+    except Exception:
+        return False
+
+
+
+def reserve_boompay_order_atomic(uid, product, oid, catalog_version, customer_data_enc=""):
+    if not redis or REDIS_DOWN:
+        return None, "database"
+    try:
+        get_user(str(uid))
+        result = redis.eval(
+            BOOMPAY_RESERVE_LUA,
+            keys=[f"hootpay:user:{uid}", BOOMPAY_PENDING_KEY, BOOMPAY_CATALOG_KEY],
+            args=[str(uid), json.dumps(product, ensure_ascii=False), str(oid), str(int(time.time())), str(catalog_version), provider_idempotency_key(oid), str(customer_data_enc), json.dumps(product.get("required_fields") or [], ensure_ascii=False)]
+        )
+        if isinstance(result, bytes): result = result.decode()
+        if isinstance(result, str):
+            try:
+                parsed = json.loads(result)
+                if isinstance(parsed, dict):
+                    if get_boompay_fulfillment_mode() == "automatic":
+                        start_id = "hootpay-start-" + hashlib.sha256(str(oid).encode("utf-8")).hexdigest()[:40]
+                        if not publish_boompay_qstash_tick(start_id, delay="1s"):
+                            print("BOOMPAY QSTASH INITIAL SCHEDULE FAILED")
+                    return parsed, None
+                result = int(parsed)
+            except Exception:
+                try: result = int(result)
+                except Exception: return None, "failed"
+        code = int(result)
+        return None, {-1:"balance", -2:"duplicate", -3:"database"}.get(code, "failed")
+    except Exception:
+        print("BOOMPAY RESERVATION FAILED")
+        return None, "database"
+
+BOOMPAY_RESERVE_LUA = """
+local user_raw=redis.call('GET',KEYS[1])
+if not user_raw then return -3 end
+local user=cjson.decode(user_raw)
+local catalog_raw=redis.call('GET',KEYS[3])
+if not catalog_raw then return -3 end
+local catalog=cjson.decode(catalog_raw)
+if tostring(catalog.version or '')~=ARGV[5] then return -3 end
+local pending_raw=redis.call('GET',KEYS[2])
+local pending=pending_raw and cjson.decode(pending_raw) or {}
+local product=cjson.decode(ARGV[2])
+for _,v in ipairs(pending) do
+  if tostring(v.uid)==ARGV[1] and tostring(v.provider_id)==tostring(product.provider_id) then
+    return -2
+  end
+end
+local price=tonumber(product.customer_price_egp) or 0
+if price<=0 then return -3 end
+local topup=tonumber(user.topup) or 0
+local earnings=tonumber(user.earnings) or 0
+if topup+earnings<price then return -1 end
+local use_top=math.min(topup,price)
+local use_earn=price-use_top
+user.topup=math.floor((topup-use_top)*100+0.5)/100
+user.earnings=math.floor((earnings-use_earn)*100+0.5)/100
+user.held=math.floor(((tonumber(user.held) or 0)+price)*100+0.5)/100
+local order={oid=ARGV[3],uid=ARGV[1],provider='boompay',
+ provider_id=tostring(product.provider_id),name=tostring(product.name or product.provider_id),
+ provider_usd=tostring(product.price_usd),fx_rate=tostring(product.fx_rate),
+ fx_date=tostring(product.fx_date),margin_percent=5,price=price,
+ delivery_type=tostring(product.delivery_type or ''),input_key=tostring(product.input_key or ''),
+ required_fields_json=ARGV[8],
+ use_top=use_top,use_earn=use_earn,status='awaiting_manual_fulfillment',
+ fulfillment_mode='manual',provider_idempotency_key=ARGV[6],provider_submission_state='not_submitted',
+ customer_data_enc=ARGV[7],created_at=tonumber(ARGV[4])}
+table.insert(pending,order)
+redis.call('SET',KEYS[1],cjson.encode(user))
+redis.call('SET',KEYS[2],cjson.encode(pending))
+return cjson.encode(order)
+"""
+
+BOOMPAY_SETTLE_LUA = """
+local marker=redis.call('GET',KEYS[1])
+if marker then return 2 end
+local pending_raw=redis.call('GET',KEYS[2])
+local pending=pending_raw and cjson.decode(pending_raw) or {}
+local idx,order=nil,nil
+for i,v in ipairs(pending) do
+ if tostring(v.oid)==ARGV[1] then idx,order=i,v break end
+end
+if not idx then return 0 end
+local user_raw=redis.call('GET',KEYS[3])
+if not user_raw then return -1 end
+local user=cjson.decode(user_raw)
+local action=ARGV[2]
+local price=tonumber(order.price) or 0
+user.held=math.floor(math.max(0,(tonumber(user.held) or 0)-price)*100+0.5)/100
+if action=='completed' then
+ local orders=user.orders or {}
+ table.insert(orders,{name=order.name,price=price,status='done',provider='boompay',oid=order.oid})
+ user.orders=orders
+ order.status='completed'
+ order.provider_reference=ARGV[3]
+ order.delivery=ARGV[4]
+ order.completed_at=tonumber(ARGV[5])
+elseif action=='rejected' then
+ user.topup=math.floor(((tonumber(user.topup) or 0)+(tonumber(order.use_top) or 0))*100+0.5)/100
+ user.earnings=math.floor(((tonumber(user.earnings) or 0)+(tonumber(order.use_earn) or 0))*100+0.5)/100
+ order.status='rejected'
+ order.reason=ARGV[3]
+ order.completed_at=tonumber(ARGV[5])
+else return -2 end
+local history_raw=redis.call('GET',KEYS[4])
+local history=history_raw and cjson.decode(history_raw) or {}
+table.insert(history,order)
+table.remove(pending,idx)
+redis.call('SET',KEYS[1],action)
+redis.call('SET',KEYS[2],cjson.encode(pending))
+redis.call('SET',KEYS[3],cjson.encode(user))
+redis.call('SET',KEYS[4],cjson.encode(history))
+return 1
+"""
+
+def encrypt_boompay_customer_data(value):
+    if not value: return ""
+    cipher = boompay_fernet()
+    if cipher is None: return None
+    try:
+        raw=json.dumps(value,ensure_ascii=False,separators=(",",":"))
+        return cipher.encrypt(raw.encode("utf-8")).decode("ascii")
+    except Exception: return None
+
+def decrypt_boompay_customer_value(encrypted):
+    if not encrypted: return {}
+    cipher=boompay_fernet()
+    if cipher is None: return None
+    try:
+        value=json.loads(cipher.decrypt(str(encrypted).encode("ascii")).decode("utf-8"))
+        return value if isinstance(value,(dict,str)) else None
+    except Exception: return None
+
+def decrypt_boompay_customer_data(order):
+    return decrypt_boompay_customer_value(order.get("customer_data_enc"))
+
+def decrypt_boompay_delivery(order):
+    """Return delivery text, empty when absent, or None when decryption fails."""
+    encrypted = order.get("delivery")
+    if not encrypted:
+        return ""
+    cipher = boompay_fernet()
+    if cipher is None:
+        return None
+    try:
+        return cipher.decrypt(str(encrypted).encode("ascii")).decode("utf-8")
+    except Exception:
+        return None
+
+
+def claim_boompay_poll_atomic(oid, now=None, min_interval=5):
+    """Claim one due status lookup for an accepted provider order."""
+    if not redis or REDIS_DOWN:
+        return None
+    try:
+        timestamp = int(time.time() if now is None else now)
+        interval = max(5, min(int(min_interval), 300))
+        result = redis.eval(
+            BOOMPAY_POLL_LUA,
+            keys=[BOOMPAY_PENDING_KEY],
+            args=[str(oid), "claim", str(timestamp), str(interval), ""]
+        )
+        if isinstance(result, bytes):
+            result = result.decode("utf-8")
+        if isinstance(result, str) and result.startswith("{"):
+            value = json.loads(result)
+            return value if isinstance(value, dict) else None
+        return None
+    except Exception:
+        print("BOOMPAY POLL CLAIM FAILED")
+        return None
+
+
+def update_boompay_provider_status_atomic(oid, status, now=None):
+    allowed = {
+        "QUEUED", "PAID_PENDING_DELIVERY", "MANUAL_PENDING",
+        "AWAITING_ACTIVATION_INFO", "COMPLETED", "FAILED",
+        "CANCELLED", "SUPPORT_REQUIRED",
+    }
+    normalized = str(status or "").strip().upper()
+    if normalized not in allowed or not redis or REDIS_DOWN:
+        return False
+    try:
+        timestamp = int(time.time() if now is None else now)
+        result = redis.eval(
+            BOOMPAY_POLL_LUA,
+            keys=[BOOMPAY_PENDING_KEY],
+            args=[str(oid), "status", str(timestamp), "0", normalized]
+        )
+        if isinstance(result, bytes):
+            result = result.decode("utf-8")
+        return str(result) == "1"
+    except Exception:
+        print("BOOMPAY POLL STATUS UPDATE FAILED")
+        return False
+
+
+BOOMPAY_POLL_LUA = """
+local pending_raw=redis.call('GET',KEYS[1])
+if not pending_raw then return 0 end
+local pending=cjson.decode(pending_raw)
+local idx,order=nil,nil
+for i,v in ipairs(pending) do
+  if tostring(v.oid)==ARGV[1] then idx,order=i,v break end
+end
+if not idx then return 0 end
+local action=ARGV[2]
+local now=tonumber(ARGV[3]) or 0
+if action=='claim' then
+  if tostring(order.provider_submission_state or '')~='accepted' then return 0 end
+  if not order.provider_order_code or tostring(order.provider_order_code)=='' then return 0 end
+  local last=tonumber(order.last_polled_at) or 0
+  local interval=tonumber(ARGV[4]) or 5
+  if now-last<interval then return 0 end
+  order.last_polled_at=now
+elseif action=='status' then
+  order.provider_order_status=ARGV[5]
+  order.provider_status_checked_at=now
+else
+  return -1
+end
+pending[idx]=order
+redis.call('SET',KEYS[1],cjson.encode(pending))
+if action=='claim' then return cjson.encode(order) end
+return 1
+"""
+
+
+def poll_boompay_provider_orders(limit=50):
+    """Poll only accepted orders with provider codes; settle terminal states once."""
+    if not redis or REDIS_DOWN:
+        return {"ok": False, "error": "storage_unavailable"}
+    try:
+        candidates = [
+            item for item in get_boompay_pending()
+            if item.get("provider_submission_state") == "accepted"
+            and item.get("provider_order_code")
+        ][:max(1, min(int(limit), 100))]
+        if not candidates:
+            return {"ok": True, "checked": 0, "pending": 0, "completed": 0,
+                    "refunded": 0, "unknown": 0, "errors": 0, "delivery_missing": 0}
+        client = build_boompay_client()
+        result = {"ok": True, "checked": 0, "pending": 0, "completed": 0,
+                  "refunded": 0, "unknown": 0, "errors": 0, "delivery_missing": 0}
+        for candidate in candidates:
+            order = claim_boompay_poll_atomic(candidate.get("oid"))
+            if not order:
+                continue
+            result["checked"] += 1
+            oid = str(order.get("oid"))
+            try:
+                provider_order = extract_order(client.get_order(str(order.get("provider_order_code"))))
+                status = provider_order["status"]
+                update_boompay_provider_status_atomic(oid, status)
+                classification = classify_order_status(status)
+                if classification == "pending":
+                    result["pending"] += 1
+                elif classification == "completed":
+                    delivery = provider_order.get("delivery")
+                    if delivery is None or delivery == "" or delivery == {} or delivery == []:
+                        result["delivery_missing"] += 1
+                        continue
+                    if not isinstance(delivery, str):
+                        delivery = json.dumps(delivery, ensure_ascii=False, separators=(",", ":"))
+                    if settle_boompay_order_atomic(oid, "completed",
+                                                   reference=provider_order["code"],
+                                                   delivery=delivery) == 1:
+                        result["completed"] += 1
+                elif classification == "failed":
+                    if settle_boompay_order_atomic(oid, "rejected",
+                                                   reference=status) == 1:
+                        result["refunded"] += 1
+                else:
+                    result["unknown"] += 1
+            except BoomPayError:
+                result["errors"] += 1
+            except Exception:
+                result["errors"] += 1
+        return result
+    except Exception:
+        print("BOOMPAY POLLING FAILED")
+        return {"ok": False, "error": "poll_failed"}
+
+
+def settle_boompay_order_atomic(oid, action, reference="", delivery=""):
+    if not redis or REDIS_DOWN or action not in ("completed", "rejected"):
+        return 0
+    try:
+        order = next((x for x in get_boompay_pending() if str(x.get("oid")) == str(oid)), None)
+        if not order:
+            return 0
+        stored_delivery = ""
+        if action == "completed":
+            cipher = boompay_fernet()
+            if cipher is None:
+                return 0
+            stored_delivery = cipher.encrypt(str(delivery)[:2000].encode("utf-8")).decode("ascii")
+        return int(redis.eval(
+            BOOMPAY_SETTLE_LUA,
+            keys=[f"hootpay:boompay:settlement:{oid}", BOOMPAY_PENDING_KEY,
+                  f"hootpay:user:{order['uid']}", BOOMPAY_HISTORY_KEY],
+            args=[str(oid), action, str(reference)[:160], stored_delivery, str(int(time.time()))]
+        ))
+    except Exception:
+        print("BOOMPAY SETTLEMENT FAILED")
+        return 0
+
+def boompay_store_keyboard(snapshot=None):
+    snapshot=snapshot or get_boompay_catalog()
+    products=snapshot.get("products",[]) if snapshot else []
+    kb=[]
+    for index,item in enumerate(products[:30]):
+        kb.append([{"text":f"🛍 {item.get('name') or item.get('provider_id')} — {item.get('customer_price_egp')} ج",
+                    "callback_data":f"bp_item:{index}:{snapshot.get('version', '')}"}])
+    return kb
+
 def tg(m,d):
     try: requests.post(f"{API}/{m}", json=d, timeout=10)
     except: pass
-BOTTOM_KB = {"keyboard":[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"},{"text":"📋 طلباتي"}],[{"text":"👤 حسابي"},{"text":"💸 بيع"},{"text":"➕ شحن"}],[{"text":"🏧 سحب"},{"text":"🆘 الدعم"}]],"resize_keyboard":True,"is_persistent":True}
+BOTTOM_KB = {"keyboard":[[{"text":"🏠 القائمة"},{"text":"🏪 BoomPay"},{"text":"💰 الرصيد"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"},{"text":"💸 بيع"}],[{"text":"➕ شحن"},{"text":"🏧 سحب"},{"text":"🆘 الدعم"}]],"resize_keyboard":True,"is_persistent":True}
 def send(chat_id, text, kb=None, bottom=False):
     d={"chat_id":chat_id,"text":text,"parse_mode":"HTML"}
     if kb: d["reply_markup"]={"inline_keyboard":kb}
@@ -223,6 +1626,186 @@ def product_card(p, show_admin=False):
     admin_info = f"\n🆔 <b>ID المنتج:</b> {esc(p['id'])}\n👤 <b>صاحبه:</b> {seller_label(p)}" if show_admin else ""
     return f"━━━━━━━━━━━━━━\n{esc(p['emoji'])} <b>{esc(p['name'])}</b>\n━━━━━━━━━━━━━━\n\n💰 <b>السعر:</b> {esc(p['price'])} ج\n📦 <b>المخزون:</b> {esc(p['stock'])}  |  {status}\n📂 <b>القسم:</b> {esc(p['cat'])}{admin_info}\n\n📝 <b>الوصف:</b>\n{esc(p['desc'])}\n\n⚠ <b>تنبيه:</b>\nتأكد قبل الشراء، والاستلام عن طريق الدعم {SUPPORT}"
 
+
+def _qstash_configuration_ready():
+    if not all((QSTASH_TOKEN, QSTASH_CURRENT_SIGNING_KEY,
+                QSTASH_NEXT_SIGNING_KEY, QSTASH_WORKER_URL)):
+        return False
+    try:
+        parsed = urlsplit(QSTASH_WORKER_URL)
+        return (parsed.scheme == "https" and bool(parsed.hostname)
+                and not parsed.username and not parsed.password
+                and not parsed.query and not parsed.fragment
+                and parsed.path.rstrip("/") == "/internal/boompay/qstash-worker")
+    except Exception:
+        return False
+
+
+def verify_qstash_request(raw_body, signature, expected_url=None, now=None):
+    """Verify QStash HS256 JWT, destination, time window, and raw body digest."""
+    if not isinstance(raw_body, bytes) or not isinstance(signature, str):
+        return False
+    if not QSTASH_CURRENT_SIGNING_KEY or not QSTASH_NEXT_SIGNING_KEY:
+        return False
+    try:
+        parts = signature.split(".")
+        if len(parts) != 3:
+            return False
+        def decode_part(value):
+            return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+        header = json.loads(decode_part(parts[0]).decode("utf-8"))
+        claims = json.loads(decode_part(parts[1]).decode("utf-8"))
+        if not isinstance(header, dict) or header.get("alg") != "HS256":
+            return False
+        if not isinstance(claims, dict) or claims.get("iss") != "Upstash":
+            return False
+        signing_input = (parts[0] + "." + parts[1]).encode("ascii")
+        supplied_sig = decode_part(parts[2])
+        valid_signature = False
+        for key in (QSTASH_CURRENT_SIGNING_KEY, QSTASH_NEXT_SIGNING_KEY):
+            expected_sig = hmac.new(key.encode("utf-8"), signing_input, hashlib.sha256).digest()
+            if hmac.compare_digest(expected_sig, supplied_sig):
+                valid_signature = True
+        if not valid_signature:
+            return False
+        destination = expected_url or QSTASH_WORKER_URL
+        if not destination or claims.get("sub") != destination:
+            return False
+        timestamp = int(time.time() if now is None else now)
+        if int(claims.get("exp", 0)) < timestamp:
+            return False
+        if int(claims.get("nbf", 0)) > timestamp:
+            return False
+        digest = base64.urlsafe_b64encode(hashlib.sha256(raw_body).digest()).decode("ascii")
+        if not isinstance(claims.get("body"), str) or not hmac.compare_digest(claims["body"], digest):
+            return False
+        return True
+    except (ValueError, TypeError, KeyError, UnicodeError, json.JSONDecodeError):
+        return False
+
+
+def publish_boompay_qstash_tick(deduplication_id, delay="1s"):
+    """Publish a signed, delayed serverless invocation through QStash."""
+    if not _qstash_configuration_ready():
+        return False
+    if not isinstance(deduplication_id, str) or not deduplication_id:
+        return False
+    destination = quote(QSTASH_WORKER_URL, safe=":/")
+    try:
+        response = requests.post(
+            "https://qstash.upstash.io/v2/publish/" + destination,
+            data=b"{}",
+            headers={
+                "Authorization": "Bearer " + QSTASH_TOKEN,
+                "Content-Type": "application/json",
+                "Upstash-Delay": delay,
+                "Upstash-Retries": "3",
+                "Upstash-Deduplication-Id": deduplication_id[:120],
+            },
+            timeout=8,
+            allow_redirects=False,
+        )
+        if 300 <= response.status_code < 400:
+            return False
+        response.raise_for_status()
+        payload = response.json()
+        return isinstance(payload, dict) and bool(payload.get("messageId"))
+    except Exception:
+        print("BOOMPAY QSTASH PUBLISH FAILED")
+        return False
+
+
+def _boompay_has_automatic_work():
+    if get_boompay_fulfillment_mode() != "automatic" or not redis or REDIS_DOWN:
+        return False
+    try:
+        return any(
+            item.get("provider_submission_state") in ("not_submitted", "uncertain", "accepted")
+            and (item.get("provider_submission_state") != "accepted" or item.get("provider_order_code"))
+            for item in get_boompay_pending()
+        )
+    except Exception:
+        return False
+
+
+def run_boompay_worker(limit=20):
+    """Process automatic submissions and status checks; no-op while Manual is effective."""
+    if get_boompay_fulfillment_mode() != "automatic":
+        return {"ok": True, "mode": "manual", "submitted": 0,
+                "uncertain": 0, "blocked": 0, "poll": None}
+    candidates = [
+        item for item in get_boompay_pending()
+        if item.get("provider_submission_state") in ("not_submitted", "uncertain")
+    ][:max(1, min(int(limit), 50))]
+    counts = {"ok": True, "mode": "automatic", "submitted": 0,
+              "uncertain": 0, "blocked": 0, "not_claimed": 0}
+    for item in candidates:
+        result = submit_boompay_provider_order(item.get("oid"))
+        state = result.get("status")
+        if state == "accepted":
+            counts["submitted"] += 1
+        elif state == "uncertain":
+            counts["uncertain"] += 1
+        elif state == "blocked":
+            counts["blocked"] += 1
+        else:
+            counts["not_claimed"] += 1
+    counts["poll"] = poll_boompay_provider_orders(limit=limit)
+    return counts
+
+
+@app.route("/internal/boompay/worker", methods=["POST"])
+def boompay_worker_endpoint():
+    if not CRON_SECRET or len(CRON_SECRET) < 32:
+        return jsonify({"ok": False, "error": "worker_not_configured"}), 503
+    expected = "Bearer " + CRON_SECRET
+    supplied = request.headers.get("Authorization", "")
+    if not hmac.compare_digest(supplied, expected):
+        return jsonify({"ok": False}), 403
+    result = run_boompay_worker()
+    return jsonify(result), (200 if result.get("ok") else 503)
+
+
+@app.route("/internal/boompay/qstash-worker", methods=["POST"])
+def boompay_qstash_worker_endpoint():
+    if not _qstash_configuration_ready():
+        return jsonify({"ok": False, "error": "qstash_not_configured"}), 503
+    raw_body = request.get_data(cache=True, as_text=False)
+    signature = request.headers.get("Upstash-Signature", "")
+    if not verify_qstash_request(raw_body, signature, QSTASH_WORKER_URL):
+        return jsonify({"ok": False}), 403
+    result = run_boompay_worker(limit=5)
+    if not result.get("ok"):
+        return jsonify(result), 503
+    if _boompay_has_automatic_work():
+        message_id = request.headers.get("Upstash-Message-Id", "")
+        if not message_id:
+            try:
+                token_payload = signature.split(".")[1]
+                token_payload += "=" * (-len(token_payload) % 4)
+                message_id = json.loads(base64.urlsafe_b64decode(token_payload).decode("utf-8")).get("jti", "")
+            except Exception:
+                message_id = ""
+        if not message_id:
+            return jsonify({"ok": False, "error": "qstash_message_id_missing"}), 503
+        dedupe = "hootpay-boomp-" + hashlib.sha256(message_id.encode("utf-8")).hexdigest()[:40]
+        if not publish_boompay_qstash_tick(dedupe, delay=str(BOOMPAY_QSTASH_DELAY_SECONDS) + "s"):
+            return jsonify({"ok": False, "error": "qstash_reschedule_failed"}), 503
+    return jsonify(result), 200
+
+
+@app.route("/internal/boompay/poll", methods=["POST"])
+def boompay_poll_endpoint():
+    if not CRON_SECRET or len(CRON_SECRET) < 32:
+        return jsonify({"ok": False, "error": "polling_not_configured"}), 503
+    expected = "Bearer " + CRON_SECRET
+    supplied = request.headers.get("Authorization", "")
+    if not hmac.compare_digest(supplied, expected):
+        return jsonify({"ok": False}), 403
+    result = poll_boompay_provider_orders()
+    return jsonify(result), (200 if result.get("ok") else 503)
+
+
 @app.route("/", methods=["GET","POST"])
 @app.route("/webhook", methods=["GET","POST"])
 @app.route("/api/index", methods=["GET","POST"])
@@ -247,42 +1830,234 @@ def handle(upd):
         q=upd["callback_query"]; uid=str(q["from"]["id"]); data=q.get("data",""); chat_id=q["message"]["chat"]["id"]; msg_id=q["message"]["message_id"]
         if not check_rate(uid): return
         tg("answerCallbackQuery", {"callback_query_id":q["id"]})
-        handle_cb(uid, chat_id, msg_id, data); return
+        handle_cb(uid, chat_id, msg_id, data, q.get("message", {}).get("chat", {}).get("type", "")); return
     if "message" in upd:
         m=upd["message"]; uid=str(m["from"]["id"]); chat_id=m["chat"]["id"]; text=m.get("text","") or ""
         if not check_rate(uid): return
         if text.startswith("/start"):
             send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>", bottom=True); clear_state(uid)
         elif text.startswith("/wipe"):
-            if is_admin(uid): wipe_all(); send(chat_id, "✅ اتمسح كل حاجة - المتجر بقى فاضي خالص.")
+            if is_admin(uid):
+                if wipe_all(): send(chat_id, "✅ اتمسحت منتجات المتجر وأقسامه.")
+                else: send(chat_id, "⚠️ لا يمكن مسح المتجر الآن: قاعدة البيانات غير متاحة أو توجد طلبات شراء معلقة. عالج الطلبات أولاً.")
             else: send(chat_id, "❌ انت مش أدمن.")
         elif text.startswith("/reset"):
-            if is_admin(uid): wipe_all(); send(chat_id, "✅ اتمسحت كل المنتجات، المتجر بقى فاضي.")
+            if is_admin(uid):
+                if wipe_all(): send(chat_id, "✅ اتمسحت منتجات المتجر وأقسامه.")
+                else: send(chat_id, "⚠️ لا يمكن مسح المتجر الآن: قاعدة البيانات غير متاحة أو توجد طلبات شراء معلقة. عالج الطلبات أولاً.")
             else: send(chat_id, "❌ انت مش أدمن.")
         elif text.startswith("/admin"):
             if is_admin(uid): admin_panel(chat_id)
             else: send(chat_id, "❌ انت مش أدمن.")
-        else: handle_text(uid, chat_id, text)
+        else: handle_text(uid, chat_id, text, m.get("chat", {}).get("type", ""))
 
 def admin_panel(chat_id):
-    ps=get_list("hootpay:pending_sell"); pt=get_list("hootpay:pending_topup"); pw=get_list("hootpay:pending_withdraw"); po=get_list("hootpay:pending_orders")
-    send(chat_id, f"🛠 <b>لوحة الأدمن</b>\n\n📦 طلبات شراء معلقة: {len(po)}\n⏳ بيع معلق: {len(ps)}\n⏳ شحن معلق: {len(pt)}\n⏳ سحب معلق: {len(pw)}\n📦 إجمالي المنتجات: {len(get_products())}", [
+    ps=get_list("hootpay:pending_sell"); pt=get_list("hootpay:pending_topup"); pw=get_list("hootpay:pending_withdraw"); po=get_list("hootpay:pending_orders"); bp=get_boompay_pending()
+    send(chat_id, f"🛠 <b>لوحة الأدمن</b>\n\n📦 طلبات شراء معلقة: {len(po)}\n🛍 طلبات BoomPay معلقة: {len(bp)}\n⏳ بيع معلق: {len(ps)}\n⏳ شحن معلق: {len(pt)}\n⏳ سحب معلق: {len(pw)}\n📦 إجمالي المنتجات: {len(get_products())}", [
         [{"text":f"📦 طلبات الشراء ({len(po)})","callback_data":"admin_orders"}],
         [{"text":"📂 إدارة الأقسام","callback_data":"admin_cats"}],
         [{"text":"🛠 إدارة المنتجات","callback_data":"admin_manage"}],
         [{"text":f"بيع معلق ({len(ps)})","callback_data":"admin_sell"},{"text":f"شحن معلق ({len(pt)})","callback_data":"admin_topup"}],
         [{"text":f"سحب معلق ({len(pw)})","callback_data":"admin_withdraw"},{"text":"➕ إضافة خدمة","callback_data":"admin_add"}],
+        [{"text":f"💸 عمولة السوق: {get_marketplace_commission_rate():g}%","callback_data":"admin_commission"}],
+        [{"text":"🔐 إعدادات مزود BoomPay","callback_data":"admin_boompay"}],
         [{"text":"🔍 بحث ب ID مستخدم","callback_data":"admin_search"}],
         [{"text":"🗑 مسح كل المنتجات","callback_data":"admin_wipe"}],
     ])
 
-def handle_cb(uid, chat_id, msg_id, data):
-    admin_prefixes = ("admin_","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
+def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
+    admin_prefixes = ("admin_","bp_admin_done:","bp_admin_no:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
     if data.startswith(admin_prefixes) and not is_admin(uid):
         edit(chat_id, msg_id, "❌ انت مش أدمن.")
         return
     if data=="admin_wipe":
-        wipe_all(); edit(chat_id, msg_id, "✅ اتمسح كل حاجة - المتجر بقى فاضي.")
+        if wipe_all(): edit(chat_id, msg_id, "✅ اتمسحت منتجات المتجر وأقسامه.")
+        else: edit(chat_id, msg_id, "⚠️ لا يمكن مسح المتجر الآن: قاعدة البيانات غير متاحة أو توجد طلبات شراء معلقة. عالج الطلبات أولاً.")
+    elif data=="admin_boompay":
+        configured = load_boompay_api_key() is not None
+        status = "🔐 مفتاح محفوظ ومشفّر" if configured else "⚪ لم يتم ضبط المفتاح"
+        mode = get_boompay_fulfillment_mode()
+        mode_label = "يدوي — نشط" if mode == "manual" else "تلقائي"
+        edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\\n\\nالحالة: {status}\\nوضع التنفيذ العام: <b>{mode_label}</b>\\nالتلقائي مقفول لحين اكتمال الإرسال الآمن والمتابعة والاسترجاع.\\nالمصادقة: {esc(get_boompay_auth_scheme())}\\nرابط API: {esc(get_boompay_base_url())}\\nالمفتاح لا يظهر بعد الحفظ.\\n\\nاختر الإجراء:", [
+            [{"text":"⚙️ وضع التنفيذ: يدوي (التلقائي مقفول)","callback_data":"admin_boompay_mode_auto"}],
+            [{"text":"➕ إضافة / تغيير مفتاح API","callback_data":"admin_boompay_set"}],
+            [{"text":"🔎 اختبار الاتصال","callback_data":"admin_boompay_test"}],
+            [{"text":"📚 معاينة كتالوج BoomPay","callback_data":"admin_boompay_catalog"}],
+            [{"text":"🧪 فحص جاهزية التشغيل","callback_data":"admin_boompay_readiness"}],
+            [{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}],
+            [{"text":"📦 طلبات BoomPay اليدوية","callback_data":"admin_boompay_orders"}],
+            [{"text":"🔑 طريقة المصادقة: " + get_boompay_auth_scheme(),"callback_data":"admin_boompay_auth"}],
+            [{"text":"🌐 تغيير رابط API","callback_data":"admin_boompay_url"}],
+            [{"text":"🗑 حذف المفتاح","callback_data":"admin_boompay_clear"}],
+            [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}],
+        ])
+    elif data=="admin_boompay_readiness":
+        edit(chat_id, msg_id, format_boompay_readiness(), [
+            [{"text":"🔄 إعادة الفحص","callback_data":"admin_boompay_readiness"}],
+            [{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}],
+        ])
+    elif data=="admin_boompay_mode_auto":
+        # Never allow a UI/configuration toggle to activate a partially
+        # implemented provider submission path.
+        edit(chat_id, msg_id, "🔒 <b>التنفيذ التلقائي غير متاح حاليًا</b>\\n\\nالوضع الحالي: يدوي. لم يتم تغيير أي إعداد.\\nلن يتم فتح التلقائي إلا بعد اكتمال واختبار إرسال الطلب بمفتاح ثابت، واستعادة حالات timeout، ومتابعة حالة المزود، وتسليم البيانات، والاسترجاع مرة واحدة.")
+    elif data=="admin_boompay_set":
+        if chat_type != "private":
+            edit(chat_id, msg_id, "⚠️ لأمان المفتاح، افتح البوت في محادثة خاصة مع الأدمن لإضافته."); return
+        if not redis or REDIS_DOWN:
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم طلب المفتاح أو حفظه."); return
+        if boompay_fernet() is None:
+            edit(chat_id, msg_id, "⚠️ إعداد WEBHOOK_SECRET غير مكتمل. يلزم سر عشوائي قوي (32 حرفًا على الأقل) لتشفير المفتاح قبل حفظه."); return
+        save_state(uid, {"step":"boompay_api_key"})
+        edit(chat_id, msg_id, "🔑 ابعت مفتاح BoomPay API في الرسالة التالية.\\n\\nسيتم تشفيره وحفظه في Redis، ومحاولة حذف رسالتك فور استلامها. لن أعرض المفتاح مرة أخرى.")
+
+    elif data=="admin_boompay_sync":
+        try:
+            snapshot=refresh_boompay_catalog()
+            edit(chat_id,msg_id,f"✅ تمت مزامنة كتالوج BoomPay.\n\nالمنتجات المتاحة: {len(snapshot['products'])}\nسعر الصرف المرجعي: {esc(snapshot['fx_rate'])} ج لكل دولار\nتاريخ السعر: {esc(snapshot['fx_date'])}\n\nتم استبعاد المنتجات غير المتاحة أو غير المؤكدة، ولم يتم إنشاء أي طلب لدى المزود.",[[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}]])
+        except BoomPayNotConfigured:
+            edit(chat_id,msg_id,"⚠️ أضف مفتاح BoomPay أولاً.")
+        except BoomPayError:
+            edit(chat_id,msg_id,"❌ تعذرت المزامنة. لم يتم تغيير الكتالوج الحالي.")
+        except Exception:
+            edit(chat_id,msg_id,"❌ تعذرت المزامنة أو حفظ الكتالوج بأمان.")
+    elif data=="admin_boompay_orders":
+        if not redis or REDIS_DOWN:
+            edit(chat_id,msg_id,"⚠️ قاعدة البيانات غير متاحة."); return
+        orders=get_boompay_pending()
+        if not orders:
+            edit(chat_id,msg_id,"📦 لا توجد طلبات BoomPay معلقة.",[[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}]]); return
+        kb=[]
+        for order in orders[:20]:
+            label=f"{order.get('name','منتج')} — {order.get('price',0)} ج — {order.get('uid','')}"
+            kb.append([{"text":"✅ تسجيل التسليم: "+label[:35],"callback_data":"bp_admin_done:"+str(order.get('oid',''))}])
+            kb.append([{"text":"❌ رفض واسترجاع: "+str(order.get('oid','')),"callback_data":"bp_admin_no:"+str(order.get('oid',''))}])
+        kb.append([{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}])
+        edit(chat_id,msg_id,"📦 <b>طلبات BoomPay — تنفيذ يدوي</b>\\n\\nنفّذ الطلب من لوحة المزود خارج Hoot Pay أولًا. عند النجاح سجّل المرجع وبيانات التسليم. لا يوجد إرسال تلقائي للمزود.",kb)
+    elif data.startswith("bp_admin_done:"):
+        if chat_type != "private":
+            edit(chat_id,msg_id,"⚠️ معالجة بيانات التسليم متاحة في المحادثة الخاصة مع البوت فقط."); return
+        oid=data.split(":",1)[1]
+        order=next((x for x in get_boompay_pending() if str(x.get("oid"))==oid),None)
+        if not order:
+            edit(chat_id,msg_id,"الطلب غير موجود أو اتعالج بالفعل."); return
+        save_state(uid,{"step":"boompay_fulfill","oid":oid})
+        customer_data=decrypt_boompay_customer_data(order)
+        if order.get("customer_data_enc") and customer_data is None:
+            edit(chat_id,msg_id,"⚠️ تعذر فك تشفير بيانات العميل. لا تكمل تنفيذ الطلب؛ راجع WEBHOOK_SECRET وإعدادات التشفير أولًا.")
+            return
+        if isinstance(customer_data,dict):
+            customer_lines="\\n".join("• "+esc(k)+": "+esc(v) for k,v in customer_data.items())
+        elif isinstance(customer_data,str):
+            customer_lines=esc(customer_data)
+        else:
+            customer_lines=""
+        edit(chat_id,msg_id,"📋 <b>بيانات العميل للطلب</b>\\n"+(customer_lines or "لا توجد بيانات إضافية.")+"\\n\\nابعت: مرجع الطلب عند المزود ثم | ثم بيانات التسليم للعميل.\\nمثال: BP-123 | كود التفعيل")
+    elif data.startswith("bp_admin_no:"):
+        if chat_type != "private":
+            edit(chat_id,msg_id,"⚠️ معالجة طلبات BoomPay متاحة في المحادثة الخاصة مع البوت فقط."); return
+        oid=data.split(":",1)[1]
+        order=next((x for x in get_boompay_pending() if str(x.get("oid"))==oid),None)
+        if not order:
+            edit(chat_id,msg_id,"الطلب غير موجود أو اتعالج بالفعل."); return
+        save_state(uid,{"step":"boompay_reject_reason","oid":oid})
+        edit(chat_id,msg_id,"ابعت سبب رفض الطلب. سيتم إرجاع المبلغ المحجوز للعميل بعد تسجيل السبب.")
+    elif data.startswith("bp_item:"):
+        snapshot=get_boompay_catalog()
+        products=snapshot.get("products",[]) if snapshot else []
+        parts=data.split(":")
+        try: index=int(parts[1])
+        except: index=-1
+        version=parts[2] if len(parts)>2 else ""
+        if version!=str(snapshot.get("version","") if snapshot else "") or index<0 or index>=len(products) or time.time()-int(snapshot.get("updated_at",0))>21600:
+            edit(chat_id,msg_id,"⚠️ الكتالوج غير متاح أو انتهت صلاحيته. اطلب من الأدمن تحديثه."); return
+        item=products[index]
+        edit(chat_id,msg_id,f"🛍 <b>{esc(item.get('name') or item.get('provider_id'))}</b>\n\n💵 سعر المزود: ${esc(item.get('price_usd'))}\n💰 سعر العميل: {esc(item.get('customer_price_egp'))} ج\n📅 سعر الصرف بتاريخ: {esc(item.get('fx_date'))}\n\nالتنفيذ يدوي بعد حجز المبلغ ومراجعة الأدمن.",[[{"text":"🛒 اطلب المنتج","callback_data":f"bp_buy:{index}:{version}"}],[{"text":"⬅ متجر BoomPay","callback_data":"bp_store"}]])
+    elif data.startswith("bp_buy:"):
+        if chat_type != "private":
+            edit(chat_id,msg_id,"⚠️ طلبات BoomPay وإدخال بياناتها متاحان في المحادثة الخاصة مع البوت فقط لحماية بياناتك."); return
+        if not redis or REDIS_DOWN:
+            edit(chat_id,msg_id,"⚠️ الشراء متوقف لحماية رصيدك؛ قاعدة البيانات غير متاحة."); return
+        snapshot=get_boompay_catalog()
+        products=snapshot.get("products",[]) if snapshot else []
+        parts=data.split(":")
+        try: index=int(parts[1])
+        except: index=-1
+        version=parts[2] if len(parts)>2 else ""
+        if version!=str(snapshot.get("version","") if snapshot else "") or index<0 or index>=len(products) or time.time()-int(snapshot.get("updated_at",0))>21600:
+            edit(chat_id,msg_id,"⚠️ سعر المنتج أو الكتالوج قديم. لم يتم حجز أي مبلغ؛ اطلب تحديث الكتالوج."); return
+        item=products[index]
+        try:
+            required_fields=customer_input_fields(item)
+        except ValueError:
+            edit(chat_id,msg_id,"⚠️ بيانات إدخال المنتج غير مكتملة أو غير متوافقة مع توثيق BoomPay. لم يتم حجز أي مبلغ."); return
+        if required_fields:
+            save_state(uid,{"step":"boompay_customer_data","product_index":index,"catalog_version":version,"fields":required_fields,"values":{},"field_index":0})
+            edit(chat_id,msg_id,f"📝 المنتج يحتاج بيانات قبل تأكيد الحجز.\\nاكتب قيمة: <b>{esc(required_fields[0])}</b>\\nلن يتم خصم أي مبلغ إلا بعد استكمال البيانات.")
+            return
+        order,error=reserve_boompay_order_atomic(uid,item,uuid.uuid4().hex[:16],version)
+        if error:
+            messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ."}
+            edit(chat_id,msg_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
+        edit(chat_id,msg_id,f"✅ تم استلام طلب BoomPay وحجز {esc(order['price'])} ج.\n\n🛍 {esc(order['name'])}\n🆔 رقم الطلب: <code>{esc(order['oid'])}</code>\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.\nلم يتم إرسال أي طلب تلقائي إلى BoomPay.")
+        send(ADMIN_ID,f"📦 <b>طلب BoomPay يدوي جديد</b>\nالمنتج: {esc(order['name'])}\nالسعر: {esc(order['price'])} ج\nالعميل: {esc(uid)}\nرقم الطلب: <code>{esc(order['oid'])}</code>\nتكلفة المزود: ${esc(order['provider_usd'])}\nمرجع سعر الصرف: {esc(order['fx_rate'])} بتاريخ {esc(order['fx_date'])}")
+    elif data=="bp_store":
+        snapshot=get_boompay_catalog()
+        products=snapshot.get("products",[]) if snapshot else []
+        if not products or time.time()-int(snapshot.get("updated_at",0))>21600:
+            edit(chat_id,msg_id,"🛍 متجر BoomPay غير متاح حاليًا. اطلب من الأدمن تحديث الكتالوج.")
+            return
+        edit(chat_id,msg_id,f"🛍 <b>متجر BoomPay</b>\nعدد المنتجات المتاحة: {len(products)}\nآخر تحديث: {time.strftime('%Y-%m-%d %H:%M UTC',time.gmtime(snapshot.get('updated_at',0)))}",boompay_store_keyboard(snapshot))
+
+    elif data=="admin_boompay_catalog":
+        try:
+            payload = build_boompay_client().get_products()
+            products = [normalize_product(item) for item in extract_product_list(payload)]
+            if not products:
+                edit(chat_id, msg_id, "📚 كتالوج BoomPay رجع بدون منتجات.", [[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}]])
+                return
+            lines = []
+            for item in products[:12]:
+                availability = "متاح" if item["available"] else "غير متاح/غير مؤكد"
+                lines.append(f"• {esc(item['name'] or item['provider_id'])} — ID: <code>{esc(item['provider_id'])}</code> — ${esc(item['price_usd'])} — {availability}")
+            suffix = f"\\n\\nعرض أول {min(12, len(products))} من أصل {len(products)} منتج."
+            edit(chat_id, msg_id, "📚 <b>معاينة كتالوج BoomPay</b>\\n\\n" + "\\n".join(lines) + suffix, [[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}]])
+        except BoomPayNotConfigured:
+            edit(chat_id, msg_id, "⚠️ أضف مفتاح BoomPay أولاً.")
+        except BoomPayError as exc:
+            edit(chat_id, msg_id, "❌ تعذر قراءة الكتالوج أو أن شكل الرد غير متوافق: " + esc(exc))
+        except Exception:
+            edit(chat_id, msg_id, "❌ تعذر معاينة الكتالوج حاليًا.")
+    elif data=="admin_boompay_auth":
+        current = get_boompay_auth_scheme()
+        updated = "X-API-Key" if current == "Bearer" else "Bearer"
+        if save_boompay_auth_scheme(updated):
+            edit(chat_id, msg_id, f"✅ تم تغيير طريقة المصادقة إلى {updated}.", [[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}]])
+        else:
+            edit(chat_id, msg_id, "⚠️ تعذر حفظ طريقة المصادقة. لم يتم تغيير الإعداد.")
+    elif data=="admin_boompay_url":
+        save_state(uid, {"step":"boompay_base_url"})
+        edit(chat_id, msg_id, "🌐 ابعت رابط API الأساسي باستخدام HTTPS فقط. الافتراضي: https://api.boompay.shop")
+    elif data=="admin_boompay_test":
+        try:
+            balance_payload = build_boompay_client().get_balance()
+            balance_usd = extract_balance_usd(balance_payload)
+            edit(chat_id, msg_id, f"✅ اتصال BoomPay ناجح والمفتاح مقبول.\\n\\n💵 رصيد محفظة المزوّد: <b>${esc(format(balance_usd, '.2f'))} USD</b>\\n\\nهذا فحص قراءة فقط؛ لم يتم إنشاء أي طلب أو خصم رصيد.")
+        except BoomPayNotConfigured:
+            edit(chat_id, msg_id, "⚠️ إعداد المفتاح غير مكتمل.")
+        except BoomPayError:
+            edit(chat_id, msg_id, "❌ تعذر التحقق من اتصال BoomPay أو قراءة رصيد المحفظة. راجع المفتاح أو حالة خدمة المزوّد.")
+        except Exception:
+            edit(chat_id, msg_id, "❌ تعذر اختبار الاتصال حاليًا.")
+    elif data=="admin_boompay_clear":
+        if delete_boompay_api_key():
+            edit(chat_id, msg_id, "✅ تم حذف مفتاح BoomPay المحفوظ.")
+        else:
+            edit(chat_id, msg_id, "⚠️ تعذر حذف المفتاح لأن قاعدة البيانات غير متاحة.")
+    elif data=="admin_commission":
+        rate=get_marketplace_commission_rate()
+        total=get_marketplace_commission_total()
+        save_state(uid, {"step":"market_commission"})
+        edit(chat_id, msg_id, f"💸 <b>إعداد عمولة سوق المستخدمين</b>\n\nالنسبة الحالية: <b>{rate:g}%</b>\nإجمالي عمولات المنصة المسجلة: <b>{total:.2f} ج</b>\n\nابعت النسبة الجديدة من 0 إلى 100.\nمثال: 10 أو 7.5", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
     elif data=="admin_cats":
         cats=get_all_cats()
         hidden=get_hidden_cats()
@@ -312,14 +2087,18 @@ def handle_cb(uid, chat_id, msg_id, data):
         edit(chat_id, msg_id, f"✅ تم {'إخفاء' if cname in hid else 'إظهار'} القسم {esc(cname)}", [[{"text":"⬅ الأقسام","callback_data":"admin_cats"}]])
     elif data.startswith("cat_del:"):
         cname=data[8:]
-        prods=[x for x in get_products() if x["cat"]!=cname]; save_products(prods)
+        removed=delete_products_atomic("category", cname)
+        if removed is None:
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم حذف القسم أو منتجاته."); return
+        if removed < 0:
+            edit(chat_id, msg_id, "⚠️ لا يمكن حذف القسم الآن لوجود طلب شراء معلق لمنتج بداخله. عالج الطلب أولاً."); return
         cc=get_custom_cats()
         if cname in cc: del cc[cname]; save_custom_cats(cc)
         hid=get_hidden_cats()
         if cname in hid: hid.remove(cname); save_hidden_cats(hid)
         dele=get_deleted_cats()
         if cname not in dele: dele.append(cname); save_deleted_cats(dele)
-        edit(chat_id, msg_id, f"✅ اتحذف القسم {esc(cname)} والمنتجات اللي فيه.", [[{"text":"⬅ الأقسام","callback_data":"admin_cats"}]])
+        edit(chat_id, msg_id, f"✅ اتحذف القسم {esc(cname)} و{removed} منتج.", [[{"text":"⬅ الأقسام","callback_data":"admin_cats"}]])
     elif data.startswith("cat_rename:"):
         cname=data[11:]; save_state(uid, {"step":"cat_rename","old_cat":cname}); edit(chat_id, msg_id, "✏ ابعت الاسم الجديد للقسم:")
     elif data.startswith("cat_emoji:"):
@@ -331,30 +2110,59 @@ def handle_cb(uid, chat_id, msg_id, data):
         if not lst: edit(chat_id, msg_id, "مفيش طلبات شراء معلقة."); return
         kb=[]
         for i,x in enumerate(lst):
-            kb.append([{"text":f"✅ تأكيد - {esc(x['name'])[:20]} - {esc(x['price'])} ج","callback_data":f"ao_ok:{i}"}])
-            kb.append([{"text":f"❌ رفض - ID: {esc(x['uid'])}","callback_data":f"ao_no:{i}"}])
+            kb.append([{"text":f"✅ تأكيد - {esc(x['name'])[:20]} - {esc(x['price'])} ج","callback_data":f"ao_ok:{x.get('oid', i)}"}])
+            kb.append([{"text":f"❌ رفض - ID: {esc(x['uid'])}","callback_data":f"ao_no:{x.get('oid', i)}"}])
         kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
         edit(chat_id, msg_id, f"📦 <b>طلبات شراء معلقة: {len(lst)}</b>\n\nدوس تأكيد عشان تخصم وتتم الطلب، او رفض عشان الفلوس ترجع للعميل.", kb)
         for i,x in enumerate(lst):
             send(ADMIN_ID, f"📦 <b>طلب شراء #{i}</b>\n\n🛒 <b>المنتج:</b> {esc(x['name'])}\n💰 <b>السعر:</b> {esc(x['price'])} ج\n🆔 <b>ID العميل:</b> {esc(x['uid'])}\n📦 <b>ID المنتج:</b> {esc(x['pid'])}")
     elif data.startswith("ao_ok:"):
-        i=int(data[6:]); lst=get_list("hootpay:pending_orders")
-        if i>=len(lst): edit(chat_id, msg_id, "اتعالج خلاص."); return
-        x=lst.pop(i); save_list("hootpay:pending_orders", lst)
-        u=get_user(str(x["uid"])); u["held"]=max(0, u.get("held",0)-x["price"]); u["orders"].append({"name":x["name"],"price":x["price"],"status":"done"}); save_user(u)
+        order_ref=data[6:]; lst=get_list("hootpay:pending_orders")
+        i=next((n for n,item in enumerate(lst) if str(item.get("oid",""))==order_ref), None)
+        if i is None:
+            try: i=int(order_ref)
+            except: i=None
+        if i is None or i<0 or i>=len(lst): edit(chat_id, msg_id, "اتعالج خلاص."); return
+        x=lst[i]
         if x.get("seller"):
-            s=get_user(str(x["seller"])); s["earnings"]+=x["price"]; save_user(s); send(str(x["seller"]), f"💰 تم بيع منتجك: {esc(x['name'])} - {esc(x['price'])} ج")
+            settled=settle_marketplace_order_atomic(x, "done")
+            if settled == 2:
+                edit(chat_id, msg_id, "الطلب اتعالج بالفعل."); return
+            if settled != 1:
+                edit(chat_id, msg_id, "⚠️ لم تتم التسوية المالية. تأكد من اتصال Upstash Redis، ولم يتم اعتماد البيع. راجع حالة الطلب قبل المحاولة مرة أخرى."); return
+            gross=round(float(x["price"]),2)
+            rate=float(x.get("commission_rate", 10))
+            fee=round(gross*rate/100,2)
+            seller_net=round(gross-fee,2)
+            send(str(x["seller"]), f"💰 تم بيع حسابك: {esc(x['name'])}\nسعر البيع: {gross:.2f} ج\nالعمولة ({rate:g}%): {fee:.2f} ج\nصافي أرباحك المتاح للسحب: {seller_net:.2f} ج")
+        else:
+            settled=settle_regular_order_atomic(x, "done")
+            if settled == 2:
+                edit(chat_id, msg_id, "الطلب اتعالج بالفعل."); return
+            if settled != 1:
+                edit(chat_id, msg_id, "⚠️ لم يتم تأكيد الطلب. تعذر تحديث الرصيد والطلب بأمان؛ لم يتم اعتماد أي تغيير."); return
         send(str(x["uid"]), f"✅ <b>تم اكتمال طلبك!</b>\n\n🛒 {esc(x['name'])}\n💰 {esc(x['price'])} ج اتخصمت من رصيدك\n\nللاستلام تواصل مع الدعم: {SUPPORT}")
         edit(chat_id, msg_id, f"✅ تم تأكيد الطلب وخصم {esc(x['price'])} ج من العميل {esc(x['uid'])}.")
     elif data.startswith("ao_no:"):
-        i=int(data[6:]); lst=get_list("hootpay:pending_orders")
-        if i>=len(lst): edit(chat_id, msg_id, "اتعالج خلاص."); return
-        x=lst.pop(i); save_list("hootpay:pending_orders", lst)
-        u=get_user(str(x["uid"])); u["topup"]+=x.get("use_top",0); u["earnings"]+=x.get("use_earn",0); u["held"]=max(0, u.get("held",0)-x["price"]); save_user(u)
-        prods=get_products()
-        for p in prods:
-            if p["id"]==x["pid"]: p["stock"]+=1
-        save_products(prods)
+        order_ref=data[6:]; lst=get_list("hootpay:pending_orders")
+        i=next((n for n,item in enumerate(lst) if str(item.get("oid",""))==order_ref), None)
+        if i is None:
+            try: i=int(order_ref)
+            except: i=None
+        if i is None or i<0 or i>=len(lst): edit(chat_id, msg_id, "اتعالج خلاص."); return
+        x=lst[i]
+        if x.get("seller"):
+            settled=settle_marketplace_order_atomic(x, "rejected")
+            if settled == 2:
+                edit(chat_id, msg_id, "الطلب اتعالج بالفعل."); return
+            if settled != 1:
+                edit(chat_id, msg_id, "⚠️ تعذر تنفيذ الاسترجاع بأمان. تأكد من اتصال Upstash Redis، ولم يتم تغيير الأرصدة أو المخزون."); return
+        else:
+            settled=settle_regular_order_atomic(x, "rejected")
+            if settled == 2:
+                edit(chat_id, msg_id, "الطلب اتعالج بالفعل."); return
+            if settled != 1:
+                edit(chat_id, msg_id, "⚠️ تعذر رفض الطلب واسترجاع المبلغ بأمان. لم يتم اعتماد أي تغيير؛ راجع اتصال Upstash وحالة الطلب."); return
         send(str(x["uid"]), f"❌ <b>تم رفض طلبك</b>\n\n🛒 {esc(x['name'])}\n💰 {esc(x['price'])} ج رجعت لرصيدك\n\nتواصل مع الدعم لمعرفة السبب: {SUPPORT}")
         edit(chat_id, msg_id, f"❌ تم رفض الطلب ورجعت الفلوس للعميل {esc(x['uid'])}.")
     elif data=="admin_manage":
@@ -387,7 +2195,12 @@ def handle_cb(uid, chat_id, msg_id, data):
             [{"text":"⬅ رجوع","callback_data":f"mcat:{p['cat']}"}],
         ])
     elif data.startswith("mdel:"):
-        pid=data[5:]; prods=[x for x in get_products() if x["id"]!=pid]; save_products(prods); edit(chat_id, msg_id, "✅ اتحذف واتحفظ في Upstash.")
+        pid=data[5:]
+        removed=delete_products_atomic("id", pid)
+        if removed is None: edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم حذف المنتج."); return
+        if removed < 0: edit(chat_id, msg_id, "⚠️ لا يمكن حذف المنتج لوجود طلب شراء معلق عليه. عالج الطلب أولاً."); return
+        if removed == 0: edit(chat_id, msg_id, "المنتج مش موجود أو اتحذف بالفعل."); return
+        edit(chat_id, msg_id, "✅ اتحذف واتحفظ في Upstash.")
     elif data.startswith("medit_price:"):
         pid=data[12:]; save_state(uid, {"step":"edit_price","pid":pid}); edit(chat_id, msg_id, "ابعت السعر الجديد:")
     elif data.startswith("medit_stock:"):
@@ -415,18 +2228,23 @@ def handle_cb(uid, chat_id, msg_id, data):
         if not p: return
         edit(chat_id, msg_id, product_card(p), [[{"text":"🛒 شراء الآن","callback_data":f"buy:{pid}"}],[{"text":"⬅ رجوع","callback_data":f"cat:{p['cat']}"}]])
     elif data.startswith("buy:"):
-        pid=data[4:]; prods=get_products(); p=next((x for x in prods if x["id"]==pid), None)
-        if not p or p["stock"]<=0: edit(chat_id, msg_id, "🔴 المنتج خلص."); return
-        u=get_user(uid); total=u["topup"]+u["earnings"]
-        if total < p["price"]:
-            edit(chat_id, msg_id, f"❌ رصيدك مش كافي.\nرصيدك المتاح: {esc(total)} ج\nالمطلوب: {esc(p['price'])} ج\nمحجوز: {esc(u.get('held',0))} ج"); return
-        need=p["price"]; use_top=min(u["topup"], need); use_earn=need-use_top
-        u["topup"]-=use_top; u["earnings"]-=use_earn; u["held"]=u.get("held",0)+p["price"]; save_user(u)
-        p["stock"]-=1; save_products(prods)
-        lst=get_list("hootpay:pending_orders"); oid=str(len(lst)+1000)+str(uid)[-3:]
-        lst.append({"oid":oid,"uid":uid,"pid":pid,"name":p["name"],"price":p["price"],"use_top":use_top,"use_earn":use_earn,"seller":p.get("seller")}); save_list("hootpay:pending_orders", lst)
-        edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\n\n🛒 {esc(p['name'])}\n💰 {esc(p['price'])} ج\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
-        send(ADMIN_ID, f"📦 <b>طلب شراء جديد</b>\n\n🛒 {esc(p['name'])}\n💰 {esc(p['price'])} ج\n🆔 ID العميل: {esc(uid)}\n📦 ID المنتج: {esc(pid)}")
+        if not redis or REDIS_DOWN:
+            edit(chat_id, msg_id, "⚠️ الشراء متوقف مؤقتًا لحماية الأرصدة. قاعدة البيانات غير متاحة، حاول لاحقًا."); return
+        pid=data[4:]
+        order, error=purchase_product_atomic(uid, pid, uuid.uuid4().hex[:16])
+        if error:
+            messages={
+                "balance":"❌ رصيدك مش كافي لإتمام الشراء.",
+                "stock":"🔴 المنتج خلص.",
+                "product":"المنتج مش موجود.",
+                "self":"❌ مينفعش تشتري الحساب اللي انت عارضه للبيع.",
+                "price":"⚠️ سعر المنتج غير صالح. تواصل مع الدعم.",
+                "database":"⚠️ تعذر إتمام الشراء بأمان بسبب مشكلة في قاعدة البيانات. لم يتم تنفيذ العملية."
+            }
+            edit(chat_id, msg_id, messages.get(error, "⚠️ تعذر إتمام الشراء. حاول مرة أخرى."))
+            return
+        edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\n\n🛒 {esc(order['name'])}\n💰 {esc(order['price'])} ج\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
+        send(ADMIN_ID, f"📦 <b>طلب شراء جديد</b>\n\n🛒 {esc(order['name'])}\n💰 {esc(order['price'])} ج\n🆔 ID العميل: {esc(uid)}\n📦 ID المنتج: {esc(pid)}")
     elif data=="menu_topup": edit(chat_id, msg_id, "➕ <b>شحن رصيد</b>", [[{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}]])
     elif data in ("topup_vod","topup_ets"):
         method="فودافون كاش" if data=="topup_vod" else "اتصالات كاش"; num=VOD_NUMBER if data=="topup_vod" else ETS_NUMBER; save_state(uid, {"step":"topup_amount","method":method}); edit(chat_id, msg_id, f"حول على الرقم ده:\n{num}\n\nاكتب المبلغ اللي عايز تشحنه بـ {method}:")
@@ -434,51 +2252,119 @@ def handle_cb(uid, chat_id, msg_id, data):
         save_state(uid, {"step":"sell_platform"}); edit(chat_id, msg_id, "💸 <b>بيع حساب</b>\n\n<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>\nمثال: TikTok / Canva / Netflix")
     elif data=="menu_withdraw": save_state(uid, {"step":"withdraw_amount"}); edit(chat_id, msg_id, "🏧 اكتب المبلغ اللي عايز تسحبه:")
     elif data=="admin_sell":
+        if not redis or REDIS_DOWN:
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة، لا يمكن مراجعة طلبات البيع بأمان."); return
         lst=get_list("hootpay:pending_sell")
         if not lst: edit(chat_id, msg_id, "مفيش بيع معلق."); return
+        changed=False
+        for item in lst:
+            if not item.get("oid"):
+                item["oid"]=uuid.uuid4().hex[:16]
+                changed=True
+        if changed: save_list("hootpay:pending_sell", lst)
         kb=[]
-        for i,x in enumerate(lst): kb.append([{"text":f"✅ قبول {esc(x.get('platform',''))} - {esc(x.get('price',''))} ج","callback_data":f"as_ok:{i}"},{"text":"❌ رفض","callback_data":f"as_no:{i}"}])
+        for item in lst:
+            oid=str(item["oid"])
+            kb.append([{"text":f"✅ قبول {esc(item.get('platform',''))} - {esc(item.get('price',''))} ج","callback_data":f"as_ok:{oid}"},{"text":"❌ رفض","callback_data":f"as_no:{oid}"}])
         edit(chat_id, msg_id, "⏳ <b>بيع معلق:</b>", kb)
-        for i,x in enumerate(lst):
-            send(ADMIN_ID, f"📦 <b>طلب بيع #{i}</b>\n\n🖥 <b>المنصة:</b> {esc(x.get('platform',''))}\n👤 <b>اليوزر:</b> {esc(x.get('username',''))}\n🔑 <b>الباسورد:</b> {esc(x.get('password',''))}\n📧 <b>الريكفري:</b> {esc(x.get('recovery',''))}\n💰 <b>السعر:</b> {esc(x.get('price',''))} ج\n📝 <b>الوصف:</b> {esc(x.get('desc',''))}\n🆔 <b>من:</b> {esc(x.get('uid',''))}")
-    elif data.startswith("as_ok:"):
-        i=int(data[6:]); lst=get_list("hootpay:pending_sell")
-        if i>=len(lst): edit(chat_id, msg_id, "اتعالج خلاص."); return
-        x=lst.pop(i); save_list("hootpay:pending_sell", lst)
-        prods=get_products(); nid=str(len(prods)+1000); cat=find_cat(x.get("platform",""), include_hidden=True) or x.get("platform","TikTok")
-        prods.append({"id":nid,"name":f"{cat} - {x.get('desc','حساب')[:25]}","cat":cat,"price":float(x.get("price",100)),"stock":1,"desc":x.get("desc",""),"emoji":cat_emoji(cat),"seller":x["uid"]}); save_products(prods)
-        send(x["uid"], "✅ تم قبول حسابك ونزوله في المتجر."); edit(chat_id, msg_id, "✅ تم القبول.")
-    elif data.startswith("as_no:"):
-        i=int(data[6:]); lst=get_list("hootpay:pending_sell"); x=lst.pop(i); save_list("hootpay:pending_sell", lst); send(x["uid"], "❌ تم رفض حسابك."); edit(chat_id, msg_id, "❌ تم الرفض.")
+        for item in lst:
+            send(ADMIN_ID, f"📦 <b>طلب بيع {esc(item.get('oid',''))}</b>\n\n🖥 <b>المنصة:</b> {esc(item.get('platform',''))}\n👤 <b>اليوزر:</b> {esc(item.get('username',''))}\n🔑 <b>الباسورد:</b> {esc(item.get('password',''))}\n📧 <b>الريكفري:</b> {esc(item.get('recovery',''))}\n💰 <b>السعر:</b> {esc(item.get('price',''))} ج\n📝 <b>الوصف:</b> {esc(item.get('desc',''))}\n🆔 <b>من:</b> {esc(item.get('uid',''))}")
+    elif data.startswith("as_ok:") or data.startswith("as_no:"):
+        if not redis or REDIS_DOWN:
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم تغيير طلب البيع."); return
+        action="accept" if data.startswith("as_ok:") else "reject"
+        oid=data.split(":",1)[1]
+        pending=next((item for item in get_list("hootpay:pending_sell") if str(item.get("oid",""))==oid), None)
+        if not pending:
+            edit(chat_id, msg_id, "الطلب اتعالج بالفعل أو لم يعد موجودًا."); return
+        product=None
+        if action=="accept":
+            cat=find_cat(pending.get("platform",""), include_hidden=True) or pending.get("platform","TikTok")
+            product={"id":"u"+uuid.uuid4().hex[:12],"name":f"{cat} - {pending.get('desc','حساب')[:25]}","cat":cat,"price":float(pending.get("price",100)),"stock":1,"desc":pending.get("desc",""),"emoji":cat_emoji(cat),"seller":str(pending["uid"]),"seller_platform":pending.get("platform",""),"seller_username":pending.get("username","")}
+        result=review_pending_sell_atomic(oid, action, product)
+        if result==1:
+            send(str(pending["uid"]), "✅ تم قبول حسابك ونزوله في المتجر." if action=="accept" else "❌ تم رفض حسابك.")
+            edit(chat_id, msg_id, "✅ تم قبول طلب البيع وإضافة الحساب للمتجر." if action=="accept" else "❌ تم رفض طلب البيع.")
+        elif result==2:
+            edit(chat_id, msg_id, "الطلب اتعالج بالفعل.")
+        elif result==-2:
+            edit(chat_id, msg_id, "⚠️ الحساب ده موجود بالفعل في طلب بيع آخر أو في المتجر. لم تتم إضافته مرة ثانية.")
+        else:
+            edit(chat_id, msg_id, "⚠️ تعذر معالجة الطلب. لم يتم اعتماد أي تغيير؛ حدّث قائمة طلبات البيع وحاول مرة أخرى.")
     elif data=="admin_topup":
+        if not redis or REDIS_DOWN:
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة، لا يمكن مراجعة طلبات الشحن بأمان."); return
         lst=get_list("hootpay:pending_topup")
+        changed=False
+        for item in lst:
+            if not item.get("oid"): item["oid"]=uuid.uuid4().hex[:16]; changed=True
+        if changed: save_list("hootpay:pending_topup",lst)
         if not lst: edit(chat_id, msg_id, "مفيش شحن معلق."); return
         kb=[]
-        for i,x in enumerate(lst): kb.append([{"text":f"✅ {esc(x['amount'])} ج - {esc(x['uid'])}","callback_data":f"at_ok:{i}"},{"text":"❌","callback_data":f"at_no:{i}"}])
+        for item in lst:
+            oid=str(item["oid"])
+            kb.append([{"text":f"✅ {esc(item['amount'])} ج - {esc(item['uid'])}","callback_data":f"at_ok:{oid}"},{"text":"❌","callback_data":f"at_no:{oid}"}])
         edit(chat_id, msg_id, "⏳ <b>شحن معلق:</b>", kb)
-    elif data.startswith("at_ok:"):
-        i=int(data[6:]); lst=get_list("hootpay:pending_topup"); x=lst.pop(i); save_list("hootpay:pending_topup", lst); u=get_user(str(x["uid"])); u["topup"]+=x["amount"]; save_user(u); send(str(x["uid"]), f"✅ تم شحن {esc(x['amount'])} ج"); edit(chat_id, msg_id, "✅ تم الشحن.")
-    elif data.startswith("at_no:"):
-        i=int(data[6:]); lst=get_list("hootpay:pending_topup"); lst.pop(i); save_list("hootpay:pending_topup", lst); edit(chat_id, msg_id, "❌ تم الرفض.")
+    elif data.startswith("at_ok:") or data.startswith("at_no:"):
+        if not redis or REDIS_DOWN:
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم تغيير طلب الشحن."); return
+        action="approve" if data.startswith("at_ok:") else "reject"
+        oid=data.split(":",1)[1]
+        item=next((v for v in get_list("hootpay:pending_topup") if str(v.get("oid",""))==oid),None)
+        if not item: edit(chat_id,msg_id,"الطلب اتعالج بالفعل أو لم يعد موجودًا."); return
+        result=review_financial_atomic("topup",oid,action,str(item["uid"]))
+        if result==1:
+            if action=="approve": send(str(item["uid"]),f"✅ تم شحن {esc(item['amount'])} ج")
+            edit(chat_id,msg_id,"✅ تم اعتماد الشحن." if action=="approve" else "❌ تم رفض الشحن.")
+        elif result==2: edit(chat_id,msg_id,"الطلب اتعالج بالفعل.")
+        else: edit(chat_id,msg_id,"⚠️ تعذر معالجة طلب الشحن. لم يتم اعتماد أي تغيير.")
     elif data=="admin_withdraw":
+        if not redis or REDIS_DOWN:
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة، لا يمكن مراجعة طلبات السحب بأمان."); return
         lst=get_list("hootpay:pending_withdraw")
+        changed=False
+        for item in lst:
+            if not item.get("oid"): item["oid"]=uuid.uuid4().hex[:16]; changed=True
+        if changed: save_list("hootpay:pending_withdraw",lst)
         if not lst: edit(chat_id, msg_id, "مفيش سحب معلق."); return
         kb=[]
-        for i,x in enumerate(lst): kb.append([{"text":f"✅ {esc(x['amount'])} ج - {esc(x['uid'])}","callback_data":f"aw_ok:{i}"},{"text":"❌","callback_data":f"aw_no:{i}"}])
-        edit(chat_id, msg_id, "⏳ <b>سحب معلق:</b>", kb)
-    elif data.startswith("aw_ok:"):
-        i=int(data[6:]); lst=get_list("hootpay:pending_withdraw"); x=lst.pop(i); save_list("hootpay:pending_withdraw", lst); send(str(x["uid"]), f"✅ تم قبول سحب {esc(x['amount'])} ج على {esc(x['method'])} - {esc(x['number'])}"); edit(chat_id, msg_id, "✅ تم القبول.")
-    elif data.startswith("aw_no:"):
-        i=int(data[6:]); lst=get_list("hootpay:pending_withdraw"); x=lst.pop(i); save_list("hootpay:pending_withdraw", lst); u=get_user(str(x["uid"])); u["earnings"]+=x["amount"]; save_user(u); send(str(x["uid"]), "❌ تم رفض السحب."); edit(chat_id, msg_id, "❌ تم الرفض.")
+        for item in lst:
+            oid=str(item["oid"])
+            kb.append([{"text":f"✅ {esc(item['amount'])} ج - {esc(item['uid'])}","callback_data":f"aw_ok:{oid}"},{"text":"❌","callback_data":f"aw_no:{oid}"}])
+        edit(chat_id, msg_id, "⏳ <b>طلبات سحب معلقة:</b>\n\n⚠️ <b>مهم:</b> حوّل المبلغ يدويًا للمستخدم أولًا، وبعد نجاح التحويل فقط اضغط زر التأكيد. زر التأكيد يسجل إتمام السحب ولا ينفذ تحويلًا ماليًا تلقائيًا.", kb)
+    elif data.startswith("aw_ok:") or data.startswith("aw_no:"):
+        if not redis or REDIS_DOWN:
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم تغيير طلب السحب."); return
+        action="approve" if data.startswith("aw_ok:") else "reject"
+        oid=data.split(":",1)[1]
+        item=next((v for v in get_list("hootpay:pending_withdraw") if str(v.get("oid",""))==oid),None)
+        if not item: edit(chat_id,msg_id,"الطلب اتعالج بالفعل أو لم يعد موجودًا."); return
+        result=review_financial_atomic("withdraw",oid,action,str(item["uid"]))
+        if result==1:
+            if action=="approve": send(str(item["uid"]),f"✅ تم قبول سحب {esc(item['amount'])} ج على {esc(item['method'])} - {esc(item['number'])}")
+            else: send(str(item["uid"]),"❌ تم رفض السحب وإرجاع المبلغ إلى أرباحك المتاحة.")
+            edit(chat_id,msg_id,"✅ تم اعتماد السحب." if action=="approve" else "❌ تم رفض السحب وإرجاع الرصيد.")
+        elif result==2: edit(chat_id,msg_id,"الطلب اتعالج بالفعل.")
+        else: edit(chat_id,msg_id,"⚠️ تعذر معالجة طلب السحب. لم يتم اعتماد أي تغيير.")
     elif data=="admin_add": save_state(uid, {"step":"add_name"}); edit(chat_id, msg_id, "➕ ابعت اسم الخدمة:")
     elif data=="admin_del":
         prods=get_products(); kb=[]
         for p in prods: kb.append([{"text":f"🗑 {esc(p['name'])}","callback_data":f"del:{p['id']}"}])
         edit(chat_id, msg_id, "اختر خدمة للحذف:", kb)
     elif data.startswith("del:"):
-        pid=data[4:]; prods=[x for x in get_products() if x["id"]!=pid]; save_products(prods); edit(chat_id, msg_id, "✅ اتحذفت.")
+        pid=data[4:]
+        removed=delete_products_atomic("id", pid)
+        if removed is None: edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم حذف المنتج."); return
+        if removed < 0: edit(chat_id, msg_id, "⚠️ لا يمكن حذف المنتج لوجود طلب شراء معلق عليه. عالج الطلب أولاً."); return
+        edit(chat_id, msg_id, "✅ اتحذفت." if removed else "المنتج مش موجود أو اتحذف بالفعل.")
 
-def handle_text(uid, chat_id, text):
+def handle_text(uid, chat_id, text, chat_type=""):
+    if text in ("🏪 BoomPay","BoomPay","/boompay"):
+        snapshot=get_boompay_catalog()
+        products=snapshot.get("products",[]) if snapshot else []
+        if not products or time.time()-int(snapshot.get("updated_at",0))>21600:
+            send(chat_id,"🛍 متجر BoomPay غير متاح حاليًا. الإدارة تحتاج إلى تحديث الكتالوج أولًا."); return
+        send(chat_id,f"🛍 <b>متجر BoomPay</b>\nعدد المنتجات المتاحة: {len(products)}\nالأسعار بالجنيه وتشمل هامش الخدمة.",boompay_store_keyboard()); return
     if text in ("🏠 القائمة","القائمة"):
         kb=cats_kb()
         if not kb: send(chat_id, "🛒 <b>المتجر فاضي - مفيش منتجات خالص</b>"); return
@@ -486,11 +2372,26 @@ def handle_text(uid, chat_id, text):
     if text in ("💰 الرصيد","الرصيد"):
         u=get_user(uid); send(chat_id, f"💰 <b>رصيدك</b>\n\n🟣 شحن متاح: {esc(u['topup'])} ج\n🟢 أرباح متاحة: {esc(u['earnings'])} ج\n🔒 محجوز لطلبات معلقة: {esc(u.get('held',0))} ج\n\n🛒 المتاح تقدر تشتري بيه = شحن + أرباح\n🏧 المتاح اللي تقدر تسحبه = {esc(u['earnings'])} ج (أرباح فقط)"); return
     if text in ("📋 طلباتي","طلباتي"):
-        u=get_user(uid); po=[x for x in get_list("hootpay:pending_orders") if str(x["uid"])==str(uid)]
+        u=get_user(uid)
+        po=[x for x in get_list("hootpay:pending_orders") if str(x.get("uid"))==str(uid)]
+        bp_pending=[x for x in get_boompay_pending() if str(x.get("uid"))==str(uid)]
+        bp_history=[x for x in get_list(BOOMPAY_HISTORY_KEY) if str(x.get("uid"))==str(uid)]
         txt=""
-        if po: txt+="⏳ <b>طلبات معلقة:</b>\n"+"\n".join([f"- {esc(x['name'])} - {esc(x['price'])} ج (محجوز - في انتظار التأكيد)" for x in po])+"\n\n"
-        if not u["orders"] and not po: txt="📦 مفيش طلبات."
-        elif u["orders"]: txt+="✅ <b>طلبات مكتملة:</b>\n"+"\n".join([f"- {esc(o['name'])} - {esc(o['price'])} ج" for o in u["orders"]])
+        if po: txt+="⏳ <b>طلبات المتجر العادي:</b>\n"+"\n".join([f"- {esc(x['name'])} - {esc(x['price'])} ج (معلق)" for x in po])+"\n\n"
+        if bp_pending: txt+="🛍 <b>طلبات BoomPay المعلقة:</b>\n"+"\n".join([f"- {esc(x.get('name'))} - {esc(x.get('price'))} ج (تنفيذ يدوي — {esc(x.get('oid'))})" for x in bp_pending])+"\n\n"
+        if u["orders"]: txt+="✅ <b>طلبات مكتملة:</b>\n"+"\n".join([f"- {esc(o['name'])} - {esc(o['price'])} ج" for o in u["orders"]])+"\n"
+        if bp_history:
+            txt+="📚 <b>سجل BoomPay:</b>\n"+"\n".join([f"- {esc(x.get('name'))} - {esc(x.get('price'))} ج — {'مكتمل' if x.get('status')=='completed' else 'مرفوض/مسترجع'}" for x in bp_history])+"\n"
+            for completed in bp_history:
+                if completed.get("status")=="completed":
+                    delivery=decrypt_boompay_delivery(completed)
+                    if delivery is None:
+                        txt+=f"\n⚠️ <b>تعذر فك تشفير بيانات تسليم {esc(completed.get('name'))}.</b> البيانات لم تُعرض لحماية حسابك. تواصل مع الدعم لمراجعة إعدادات التشفير.\n"
+                    elif delivery:
+                        txt+=f"\n🔐 <b>بيانات تسليم {esc(completed.get('name'))}:</b>\n<code>{esc(delivery)}</code>\n"
+                    else:
+                        txt+=f"\n⚠️ لا توجد بيانات تسليم محفوظة للطلب {esc(completed.get('oid'))}. تواصل مع الدعم.\n"
+        if not po and not bp_pending and not u["orders"] and not bp_history: txt="📦 مفيش طلبات."
         send(chat_id, txt); return
     if text in ("👤 حسابي","حسابي"):
         u=get_user(uid); send(chat_id, f"👤 <b>حسابك</b>\n🆔 {esc(uid)}\n🟣 {esc(u['topup'])} ج\n🟢 {esc(u['earnings'])} ج\n🔒 محجوز: {esc(u.get('held',0))} ج"); return
@@ -501,6 +2402,143 @@ def handle_text(uid, chat_id, text):
     if text in ("🆘 الدعم","الدعم"): send(chat_id, f"🆘 الدعم: {SUPPORT}"); return
     st=get_state(uid); step=st.get("step")
     if not step: send(chat_id, "استخدم القائمة بالأسفل."); return
+    if step=="boompay_customer_data":
+        if chat_type != "private":
+            clear_state(uid); send(chat_id,"⚠️ تم إلغاء إدخال بيانات BoomPay لأن البيانات الشخصية لا تُرسل إلا في المحادثة الخاصة مع البوت."); return
+        snapshot=get_boompay_catalog()
+        fields=st.get("fields") or []
+        values=decrypt_boompay_customer_value(st.get("values_enc"))
+        if st.get("values_enc") and not isinstance(values,dict):
+            clear_state(uid); send(chat_id,"⚠️ تعذر استعادة بياناتك المشفرة بأمان. لم يتم حجز أي مبلغ؛ ابدأ الطلب من جديد."); return
+        if not isinstance(values,dict): values={}
+        try: field_index=int(st.get("field_index",0))
+        except (TypeError,ValueError):
+            clear_state(uid); send(chat_id,"⚠️ انتهت جلسة إدخال البيانات. ابدأ الطلب من جديد."); return
+        if not redis or REDIS_DOWN:
+            clear_state(uid); send(chat_id,"⚠️ قاعدة البيانات غير متاحة. لم يتم حجز أي مبلغ."); return
+        if not isinstance(fields,list) or field_index<0 or field_index>=len(fields):
+            clear_state(uid); send(chat_id,"⚠️ بيانات الطلب غير صالحة. ابدأ من جديد."); return
+        value=text.strip()
+        if not value or len(value)>1000:
+            send(chat_id,"❌ القيمة غير صالحة. ابعت قيمة من 1 إلى 1000 حرف."); return
+        values[str(fields[field_index])]=value; field_index+=1
+        if field_index<len(fields):
+            encrypted_values=encrypt_boompay_customer_data(values)
+            if encrypted_values is None:
+                clear_state(uid); send(chat_id,"⚠️ تعذر تشفير البيانات بأمان. لم يتم حجز أي مبلغ."); return
+            st.pop("values",None); st["values_enc"]=encrypted_values
+            st["field_index"]=field_index; save_state(uid,st)
+            send(chat_id,f"📝 اكتب قيمة: <b>{esc(fields[field_index])}</b>"); return
+        version=str(st.get("catalog_version","")); products=snapshot.get("products",[]) if snapshot else []
+        try: product_index=int(st.get("product_index",-1))
+        except (TypeError,ValueError): product_index=-1
+        if version!=str(snapshot.get("version","") if snapshot else "") or product_index<0 or product_index>=len(products) or time.time()-int(snapshot.get("updated_at",0))>21600:
+            clear_state(uid); send(chat_id,"⚠️ تغير الكتالوج أو انتهت صلاحيته. لم يتم حجز أي مبلغ؛ ابدأ من جديد."); return
+        item=products[product_index]
+        try:
+            product_fields=customer_input_fields(item)
+        except ValueError:
+            clear_state(uid); send(chat_id,"⚠️ بيانات المنتج غير متوافقة مع توثيق BoomPay. لم يتم حجز أي مبلغ."); return
+        if [str(field).strip() for field in fields] != product_fields:
+            clear_state(uid); send(chat_id,"⚠️ تغيرت بيانات المنتج المطلوبة. لم يتم حجز أي مبلغ؛ ابدأ من جديد."); return
+        supplier_product=(str(item.get("delivery_type") or "").strip().lower()=="supplier"
+                          or bool(str(item.get("input_key") or "").strip()))
+        customer_value=values.get(product_fields[0]) if supplier_product else values
+        encrypted=encrypt_boompay_customer_data(customer_value)
+        if encrypted is None:
+            clear_state(uid); send(chat_id,"⚠️ تعذر تشفير بيانات الطلب بأمان. لم يتم حجز أي مبلغ."); return
+        order,error=reserve_boompay_order_atomic(uid,item,uuid.uuid4().hex[:16],version,encrypted)
+        if error:
+            clear_state(uid)
+            messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ."}
+            send(chat_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
+        clear_state(uid)
+        send(chat_id,"✅ تم استلام طلب BoomPay وحجز "+esc(order["price"])+" ج.\\nالمنتج: "+esc(order["name"])+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.")
+        send(ADMIN_ID,"📦 <b>طلب BoomPay يدوي جديد</b>\\nالمنتج: "+esc(order["name"])+"\\nالسعر: "+esc(order["price"])+" ج\\nالعميل: "+esc(uid)+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nتكلفة المزود: $"+esc(order["provider_usd"])+"\\nبيانات العميل محفوظة مشفرة.")
+        return
+    if step=="boompay_base_url":
+        if not is_admin(uid) or str(chat_id) != str(uid):
+            clear_state(uid)
+            send(chat_id, "❌ تغيير إعدادات BoomPay متاح للأدمن في المحادثة الخاصة فقط.")
+            return
+        if not save_boompay_base_url(text.strip()):
+            send(chat_id, "❌ الرابط غير صالح. استخدم رابط HTTPS لمضيف عام بدون بيانات دخول أو query أو fragment.")
+            return
+        clear_state(uid)
+        send(chat_id, "✅ تم حفظ رابط BoomPay API. اختبر الاتصال من إعدادات BoomPay.")
+        return
+    if step=="boompay_api_key":
+        update = request.get_json(silent=True) or {}
+        message = update.get("message", {})
+        message_id = message.get("message_id")
+        if message.get("chat", {}).get("type") != "private" or str(chat_id) != str(uid):
+            clear_state(uid)
+            telegram_delete_message(chat_id, message_id)
+            send(chat_id, "⚠️ لا ترسل مفتاح API في مجموعة. أعد العملية من المحادثة الخاصة مع البوت.")
+            return
+        if not is_admin(uid):
+            clear_state(uid); telegram_delete_message(chat_id, message_id); return
+        api_key = text.strip()
+        telegram_delete_message(chat_id, message_id)
+        if not api_key or len(api_key) > 4096 or any(ch.isspace() for ch in api_key):
+            send(chat_id, "❌ المفتاح غير صالح. ابعت قيمة API Key فقط بدون مسافات أو أسطر."); return
+        if not save_boompay_api_key(api_key):
+            send(chat_id, "⚠️ لم يتم حفظ المفتاح. تأكد من اتصال Redis وإعداد WEBHOOK_SECRET. لم يتم تخزينه في الذاكرة المؤقتة."); return
+        clear_state(uid)
+        send(chat_id, "✅ تم حفظ مفتاح BoomPay مشفّرًا. استخدم «اختبار الاتصال» للتأكد من صلاحيته.")
+        return
+    if step in ("boompay_fulfill","boompay_reject_reason"):
+        if not is_admin(uid) or str(chat_id) != str(uid):
+            clear_state(uid)
+            send(chat_id,"❌ معالجة طلبات BoomPay متاحة للأدمن في المحادثة الخاصة فقط.")
+            return
+        oid=str(st.get("oid",""))
+        order=next((x for x in get_boompay_pending() if str(x.get("oid"))==oid),None)
+        if not order:
+            clear_state(uid); send(chat_id,"الطلب غير موجود أو اتعالج بالفعل."); return
+        if step=="boompay_fulfill":
+            if "|" not in text:
+                send(chat_id,"الصيغة غير صحيحة. ابعت: مرجع المزود | بيانات التسليم"); return
+            reference,delivery=[part.strip() for part in text.split("|",1)]
+            if not reference or not delivery:
+                send(chat_id,"لازم تدخل مرجع المزود وبيانات التسليم معًا."); return
+            result=settle_boompay_order_atomic(oid,"completed",reference,delivery)
+            if result==1:
+                clear_state(uid)
+                send(str(order["uid"]),f"✅ <b>تم تنفيذ طلب BoomPay</b>\\nالمنتج: {esc(order['name'])}\\nرقم الطلب: <code>{esc(oid)}</code>\\nمرجع المزود: <code>{esc(reference)}</code>\\n\\nبيانات التسليم:\\n<code>{esc(delivery)}</code>")
+                send(chat_id,f"✅ تم تسجيل التسليم للطلب {esc(oid)}.")
+            elif result==2:
+                clear_state(uid); send(chat_id,"الطلب اتعالج بالفعل.")
+            else:
+                send(chat_id,"⚠️ لم تتم التسوية. لم يتم اعتماد التسليم أو تحرير المبلغ؛ راجع اتصال Redis وحالة الطلب.")
+            return
+        reason=text.strip()[:300]
+        if not reason:
+            send(chat_id,"اكتب سبب الرفض."); return
+        result=settle_boompay_order_atomic(oid,"rejected",reason,"")
+        if result==1:
+            clear_state(uid)
+            send(str(order["uid"]),f"❌ تعذر تنفيذ طلب BoomPay. تم إرجاع {esc(order['price'])} ج إلى رصيدك.\\nالسبب: {esc(reason)}")
+            send(chat_id,f"✅ تم رفض الطلب وإرجاع المبلغ للعميل. رقم الطلب: {esc(oid)}")
+        elif result==2:
+            clear_state(uid); send(chat_id,"الطلب اتعالج بالفعل.")
+        else:
+            send(chat_id,"⚠️ تعذر الرفض والاسترجاع بأمان. لم يتم اعتماد أي تغيير.")
+        return
+    if step=="market_commission":
+        if not redis or REDIS_DOWN:
+            send(chat_id, "⚠️ تعذر حفظ العمولة لأن قاعدة البيانات غير متاحة. لم يتم تغيير النسبة."); return
+        if not is_admin(uid):
+            clear_state(uid); send(chat_id, "❌ انت مش أدمن."); return
+        try:
+            new_rate=float(text.strip().replace(",", "."))
+            if not 0 <= new_rate <= 100: raise ValueError()
+        except:
+            send(chat_id, "❌ النسبة غير صحيحة. ابعت رقم من 0 إلى 100، مثال 10 أو 7.5:"); return
+        db_set("hootpay:marketplace:commission_rate", round(new_rate, 4))
+        clear_state(uid)
+        send(chat_id, f"✅ تم تحديث عمولة سوق المستخدمين إلى <b>{new_rate:g}%</b>.\nالتغيير هيطبق على الطلبات الجديدة فقط.")
+        return
     if step=="cat_add_name":
         new_name=text.strip()
         if find_cat(new_name, include_hidden=True):
@@ -535,19 +2573,34 @@ def handle_text(uid, chat_id, text):
         save_products(prods)
         clear_state(uid); send(chat_id, f"✅ اتعدل الايموجي بتاع قسم {esc(cname)} لـ {esc(text.strip())}"); return
     if step in ("edit_price","edit_stock","edit_name","edit_desc"):
-        pid=st.get("pid"); prods=get_products(); p=next((x for x in prods if x["id"]==pid), None)
-        if not p: send(chat_id, "المنتج مش موجود."); clear_state(uid); return
+        pid=st.get("pid")
         if step=="edit_price":
-            v=valid_amount(text)
-            if v is None: send(chat_id, "اكتب رقم أكبر من صفر"); return
-            p["price"]=v
+            value=valid_amount(text)
+            if value is None: send(chat_id, "اكتب رقم أكبر من صفر"); return
+            field="price"
         elif step=="edit_stock":
-            v=valid_amount(text)
-            if v is None: send(chat_id, "اكتب رقم أكبر من صفر"); return
-            p["stock"]=int(v)
-        elif step=="edit_name": p["name"]=text.strip()[:80]
-        elif step=="edit_desc": p["desc"]=text.strip()[:500]
-        save_products(prods); clear_state(uid); send(chat_id, f"✅ اتعدل واتحفظ: {esc(p['name'])}")
+            try:
+                value=int(text.strip())
+                if value < 0: raise ValueError()
+            except:
+                send(chat_id, "اكتب رقم صحيح أكبر من أو يساوي صفر"); return
+            field="stock"
+        elif step=="edit_name":
+            value=text.strip()[:80]
+            if not value: send(chat_id, "الاسم مينفعش يكون فاضي"); return
+            field="name"
+        else:
+            value=text.strip()[:500]
+            field="desc"
+        result=update_product_field_atomic(pid, field, value)
+        if result is None:
+            send(chat_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم تعديل المنتج."); return
+        if result == -3:
+            send(chat_id, "⚠️ لا يمكن تعديل المخزون أثناء وجود طلب شراء معلق على المنتج. عالج الطلب أولاً."); return
+        if result < 0:
+            send(chat_id, "المنتج مش موجود أو التعديل غير صالح."); clear_state(uid); return
+        clear_state(uid)
+        send(chat_id, "✅ تم تعديل المنتج وحفظ التغيير بأمان.")
         return
     if step=="search_user":
         target=text.strip(); prods=[x for x in get_products() if str(x.get("seller"))==target]
@@ -562,7 +2615,13 @@ def handle_text(uid, chat_id, text):
         if amt is None: send(chat_id, "اكتب مبلغ أكبر من صفر"); return
         st["amount"]=amt; st["step"]="topup_proof"; save_state(uid, st); num=VOD_NUMBER if st['method']=="فودافون كاش" else ETS_NUMBER; send(chat_id, f"حول {esc(amt)} ج على الرقم ده:\n{num}\n\nبعد ما تحول، هتجيلك رسالة فيها رقم العملية، انسخه وابعته هنا:")
     elif step=="topup_proof":
-        lst=get_list("hootpay:pending_topup"); lst.append({"uid":uid,"amount":st["amount"],"method":st["method"],"proof":text[:100]}); save_list("hootpay:pending_topup", lst); clear_state(uid); send(chat_id, f"⏳ اتبعت للأدمن وفي انتظار التأكيد.\n\nلو مستعجل تواصل مع الدعم: {SUPPORT}"); send(ADMIN_ID, f"💰 شحن جديد\nمن: {esc(uid)}\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nإثبات: {esc(text[:100])}")
+        item={"oid":uuid.uuid4().hex[:16],"uid":uid,"amount":st["amount"],"method":st["method"],"proof":text[:100]}
+        if not submit_topup_atomic(item):
+            send(chat_id,"⚠️ طلب الشحن ده موجود بالفعل وفي انتظار المراجعة، أو تعذر الاتصال بقاعدة البيانات. راجع طلباتك قبل إعادة الإرسال.")
+            return
+        clear_state(uid)
+        send(chat_id, f"⏳ اتبعت للأدمن وفي انتظار التأكيد.\n\nلو مستعجل تواصل مع الدعم: {SUPPORT}")
+        send(ADMIN_ID, f"💰 شحن جديد\nمن: {esc(uid)}\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nإثبات: {esc(text[:100])}")
     elif step=="sell_platform":
         found=find_cat(text, include_hidden=False)
         if not found:
@@ -580,16 +2639,45 @@ def handle_text(uid, chat_id, text):
         if price is None: send(chat_id, "اكتب رقم أكبر من صفر"); return
         st["price"]=price; st["step"]="sell_desc"; save_state(uid, st); send(chat_id, "✅ تمام.\n\n<b>6/6 - وصف الحساب؟</b>")
     elif step=="sell_desc":
-        st["desc"]=text.strip()[:300]; lst=get_list("hootpay:pending_sell"); lst.append({"uid":uid,"platform":st.get("platform",""),"username":st.get("username",""),"password":st.get("password",""),"recovery":st.get("recovery",""),"price":st.get("price",100),"desc":st.get("desc","")}); save_list("hootpay:pending_sell", lst); clear_state(uid); send(chat_id, "⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>\n⚠ غير الباسورد بعد البيع، ومتشاركش باسوردك الحقيقي في أي مكان تاني."); send(ADMIN_ID, f"💸 <b>بيع جديد - في انتظار المراجعة</b>\n\n🖥 <b>المنصة:</b> {esc(st.get('platform',''))}\n👤 <b>اليوزر:</b> {esc(st.get('username',''))}\n🔑 <b>الباسورد:</b> {esc(st.get('password',''))}\n📧 <b>الريكفري:</b> {esc(st.get('recovery',''))}\n💰 <b>السعر:</b> {esc(st.get('price',''))} ج\n📝 <b>الوصف:</b> {esc(st.get('desc',''))}\n🆔 <b>من:</b> {esc(uid)}")
+        st["desc"]=text.strip()[:300]
+        item={"oid":uuid.uuid4().hex[:16],"uid":uid,"platform":st.get("platform",""),"username":st.get("username",""),"password":st.get("password",""),"recovery":st.get("recovery",""),"price":st.get("price",100),"desc":st.get("desc","")}
+        sell_result=submit_pending_sell_atomic(item)
+        if sell_result != 1:
+            if sell_result == -1:
+                send(chat_id, "⚠️ الحساب ده موجود بالفعل في طلب بيع معلق أو في المتجر. مينفعش تعرض نفس الحساب للبيع مرتين.")
+            else:
+                send(chat_id, "⚠️ تعذر حفظ طلب البيع بأمان بسبب مشكلة في قاعدة البيانات. لم يتم إرسال الطلب؛ حاول مرة أخرى لاحقًا.")
+            return
+        clear_state(uid)
+        send(chat_id, "⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>\n⚠ غير الباسورد بعد البيع، ومتشاركش باسوردك الحقيقي في أي مكان تاني.")
+        send(ADMIN_ID, f"💸 <b>بيع جديد - في انتظار المراجعة</b>\n\n🖥 <b>المنصة:</b> {esc(st.get('platform',''))}\n👤 <b>اليوزر:</b> {esc(st.get('username',''))}\n🔑 <b>الباسورد:</b> {esc(st.get('password',''))}\n📧 <b>الريكفري:</b> {esc(st.get('recovery',''))}\n💰 <b>السعر:</b> {esc(st.get('price',''))} ج\n📝 <b>الوصف:</b> {esc(st.get('desc',''))}\n🆔 <b>من:</b> {esc(uid)}")
     elif step=="withdraw_amount":
         amt=valid_amount(text)
         if amt is None: send(chat_id, "اكتب مبلغ أكبر من صفر"); return
+        if not redis or REDIS_DOWN:
+            send(chat_id,"⚠️ السحب متوقف مؤقتًا لحماية رصيدك بسبب عدم اتصال قاعدة البيانات.")
+            return
         u=get_user(uid)
         if amt>u["earnings"]: send(chat_id, f"❌ أرباحك المتاحة {esc(u['earnings'])} ج بس."); return
-        u["earnings"]-=amt; save_user(u); st["amount"]=amt; st["step"]="withdraw_method"; save_state(uid, st); send(chat_id, "اكتب فودافون أو اتصالات:")
-    elif step=="withdraw_method": st["method"]=text.strip()[:20]; st["step"]="withdraw_number"; save_state(uid, st); send(chat_id, "ابعت رقم الكاش:")
+        st["amount"]=amt; st["step"]="withdraw_method"; save_state(uid, st); send(chat_id, "اكتب فودافون أو اتصالات:")
+    elif step=="withdraw_method":
+        method=text.strip()[:20]
+        if method not in ("فودافون","اتصالات","فودافون كاش","اتصالات كاش"):
+            send(chat_id,"اكتب فودافون أو اتصالات.")
+            return
+        st["method"]=method; st["step"]="withdraw_number"; save_state(uid, st); send(chat_id, "ابعت رقم الكاش:")
     elif step=="withdraw_number":
-        lst=get_list("hootpay:pending_withdraw"); lst.append({"uid":uid,"amount":st["amount"],"method":st["method"],"number":text.strip()[:20]}); save_list("hootpay:pending_withdraw", lst); clear_state(uid); send(chat_id, "⏳ اتبعت للأدمن."); send(ADMIN_ID, f"🏧 سحب\nمن: {esc(uid)}\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nالرقم: {esc(text.strip()[:20])}")
+        item={"oid":uuid.uuid4().hex[:16],"uid":uid,"amount":st["amount"],"method":st["method"],"number":text.strip()[:20]}
+        ok,error=submit_withdraw_atomic(item)
+        if not ok:
+            if error=="duplicate":
+                send(chat_id,"⏳ عندك بالفعل طلب سحب مطابق في انتظار المراجعة. لم يتم خصم أي مبلغ إضافي.")
+            else:
+                send(chat_id,"❌ رصيد الأرباح المتاح لم يعد كافيًا، أو تعذر الاتصال بقاعدة البيانات. لم يتم إرسال طلب السحب.")
+            return
+        clear_state(uid)
+        send(chat_id, "⏳ اتبعت للأدمن وتم حجز المبلغ من أرباحك.")
+        send(ADMIN_ID, f"🏧 سحب\nمن: {esc(uid)}\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nالرقم: {esc(text.strip()[:20])}")
     elif step=="add_name": st["name"]=text.strip()[:80]; st["step"]="add_cat"; save_state(uid, st); send(chat_id, "ابعت اسم القسم بالانجليزي؟ مثال: TikTok"); return
     elif step=="add_cat":
         found=find_cat(text, include_hidden=True)
@@ -605,5 +2693,9 @@ def handle_text(uid, chat_id, text):
         if v is None: send(chat_id, "اكتب رقم أكبر من صفر"); return
         st["stock"]=int(v); st["step"]="add_desc"; save_state(uid, st); send(chat_id, "ابعت الوصف:")
     elif step=="add_desc":
-        prods=get_products(); nid=str(len(prods)+1000); cat=find_cat(st.get("cat",""), include_hidden=True) or st.get("cat","【entity-Canva¦canonical_name=Canva】")
-        prods.append({"id":nid,"name":st["name"],"cat":cat,"price":st["price"],"stock":st["stock"],"desc":text.strip()[:500],"emoji":cat_emoji(cat),"seller":None}); save_products(prods); clear_state(uid); send(chat_id, f"✅ اتحفظت: {esc(st['name'])} - {esc(st['price'])} ج في قسم {esc(cat)}")
+        nid="p"+uuid.uuid4().hex[:12]; cat=find_cat(st.get("cat",""), include_hidden=True) or st.get("cat","【entity-Canva¦canonical_name=Canva】")
+        product={"id":nid,"name":st["name"],"cat":cat,"price":st["price"],"stock":st["stock"],"desc":text.strip()[:500],"emoji":cat_emoji(cat),"seller":None}
+        if not add_product_atomic(product):
+            send(chat_id, "⚠️ تعذر حفظ المنتج في قاعدة البيانات. لم تتم إضافته؛ حاول مرة أخرى.")
+            return
+        clear_state(uid); send(chat_id, f"✅ اتحفظت: {esc(st['name'])} - {esc(st['price'])} ج في قسم {esc(cat)}")

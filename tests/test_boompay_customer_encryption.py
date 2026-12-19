@@ -1,0 +1,237 @@
+import unittest
+from unittest.mock import patch
+
+from cryptography.fernet import Fernet
+
+import api.index as bot
+
+
+class BoomPayCustomerEncryptionTests(unittest.TestCase):
+    def test_customer_data_round_trip(self):
+        cipher = Fernet(Fernet.generate_key())
+        with patch.object(bot, "boompay_fernet", return_value=cipher):
+            encrypted = bot.encrypt_boompay_customer_data({
+                "email": "customer@example.com",
+                "region": "EU",
+            })
+            self.assertTrue(encrypted)
+            self.assertEqual(
+                bot.decrypt_boompay_customer_value(encrypted),
+                {"email": "customer@example.com", "region": "EU"},
+            )
+
+    def test_decryption_failure_is_not_treated_as_empty_customer_data(self):
+        cipher = Fernet(Fernet.generate_key())
+        with patch.object(bot, "boompay_fernet", return_value=cipher):
+            self.assertIsNone(bot.decrypt_boompay_customer_value("not-valid-ciphertext"))
+        with patch.object(bot, "boompay_fernet", return_value=None):
+            self.assertIsNone(bot.decrypt_boompay_customer_value("encrypted-value"))
+
+    def test_missing_customer_data_remains_an_empty_value(self):
+        self.assertEqual(bot.decrypt_boompay_customer_value(""), {})
+
+
+    def test_provider_submission_claim_is_locked_while_manual_mode_is_active(self):
+        with patch.object(bot, "redis", None), patch.object(bot, "REDIS_DOWN", False):
+            self.assertEqual(bot.get_boompay_fulfillment_mode(), "manual")
+            self.assertIsNone(bot.claim_boompay_provider_submission_atomic("bp-1", now=1000))
+
+    def test_submission_result_updates_fail_closed_without_redis(self):
+        with patch.object(bot, "redis", None), patch.object(bot, "REDIS_DOWN", False):
+            self.assertFalse(bot.mark_boompay_submission_uncertain_atomic("bp-1", now=1000))
+            self.assertFalse(bot.mark_boompay_submission_accepted_atomic(
+                "bp-1", {"code": "provider-1", "status": "QUEUED"}, now=1000
+            ))
+
+    def test_accepted_submission_preserves_unknown_provider_status_for_safe_polling(self):
+        class FakeRedis:
+            def eval(self, *args, **kwargs):
+                return 1
+        with patch.object(bot, "redis", FakeRedis()), patch.object(bot, "REDIS_DOWN", False):
+            self.assertTrue(bot.mark_boompay_submission_accepted_atomic(
+                "bp-1", {"code": "provider-1", "status": "MAYBE_DONE"}, now=1000
+            ))
+
+
+    def test_supplier_submission_uses_saved_idempotency_key_and_customer_input(self):
+        order = {
+            "oid": "bp-supplier", "provider_id": "product-9",
+            "provider_idempotency_key": "saved-stable-key",
+            "delivery_type": "supplier", "input_key": "email",
+            "required_fields": ["email"], "required_fields_json": "[\"email\"]", "customer_data_enc": "encrypted",
+        }
+        class Client:
+            def __init__(self):
+                self.call = None
+            def create_order(self, payload, key):
+                self.call = (payload, key)
+                return {"order": {"code": "provider-9", "status": "QUEUED"}}
+        client = Client()
+        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), patch.object(bot, "claim_boompay_provider_submission_atomic", return_value=order), patch.object(bot, "decrypt_boompay_customer_data", return_value={"email": "buyer@example.com"}), patch.object(bot, "build_boompay_client", return_value=client), patch.object(bot, "mark_boompay_submission_accepted_atomic", return_value=True):
+            result = bot.submit_boompay_provider_order("bp-supplier")
+        self.assertEqual(result, {"status": "accepted", "provider_status": "QUEUED"})
+        self.assertEqual(client.call, (
+            {"product_id": "product-9", "quantity": 1, "input": "buyer@example.com"},
+            "saved-stable-key",
+        ))
+
+    def test_uncertain_submission_reuses_saved_key_and_marks_uncertain(self):
+        order = {
+            "oid": "bp-uncertain", "provider_id": "product-10",
+            "provider_idempotency_key": "same-key",
+            "delivery_type": "supplier", "input_key": "email",
+            "required_fields": ["email"], "customer_data_enc": "encrypted",
+        }
+        class Client:
+            def create_order(self, payload, key):
+                self.key = key
+                raise bot.BoomPayUncertainResult("uncertain")
+        client = Client()
+        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), patch.object(bot, "claim_boompay_provider_submission_atomic", return_value=order), patch.object(bot, "decrypt_boompay_customer_data", return_value={"email": "buyer@example.com"}), patch.object(bot, "build_boompay_client", return_value=client), patch.object(bot, "mark_boompay_submission_uncertain_atomic", return_value=True) as uncertain:
+            result = bot.submit_boompay_provider_order("bp-uncertain")
+        self.assertEqual(result, {"status": "uncertain"})
+        self.assertEqual(client.key, "same-key")
+        uncertain.assert_called_once_with("bp-uncertain")
+
+    def test_submission_blocks_on_customer_data_decryption_failure_before_provider_call(self):
+        order = {
+            "oid": "bp-bad-data", "provider_id": "product-11",
+            "provider_idempotency_key": "stable-key",
+            "delivery_type": "supplier", "input_key": "email",
+            "required_fields": ["email"], "customer_data_enc": "bad-cipher",
+        }
+        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), patch.object(bot, "claim_boompay_provider_submission_atomic", return_value=order), patch.object(bot, "decrypt_boompay_customer_data", return_value=None), patch.object(bot, "mark_boompay_submission_blocked_atomic", return_value=True) as blocked, patch.object(bot, "build_boompay_client") as build_client:
+            result = bot.submit_boompay_provider_order("bp-bad-data")
+        self.assertEqual(result["status"], "blocked")
+        blocked.assert_called_once_with("bp-bad-data", "CUSTOMER_DATA_DECRYPTION_FAILED")
+        build_client.assert_not_called()
+
+    def test_worker_stays_manual_and_never_submits_when_mode_is_locked(self):
+        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="manual"), patch.object(bot, "submit_boompay_provider_order") as submit, patch.object(bot, "poll_boompay_provider_orders") as poll:
+            result = bot.run_boompay_worker()
+        self.assertEqual(result["mode"], "manual")
+        submit.assert_not_called()
+        poll.assert_not_called()
+
+    def test_provider_submission_dispatcher_is_locked_in_manual_mode(self):
+        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="manual"), \
+             patch.object(bot, "build_boompay_client") as build_client:
+            self.assertEqual(bot.submit_boompay_provider_order("bp-1"), {"status": "locked_manual"})
+        build_client.assert_not_called()
+
+    def test_accepted_submission_requires_provider_code_and_status(self):
+        self.assertFalse(bot.mark_boompay_submission_accepted_atomic(
+            "bp-1", {"status": "QUEUED"}, now=1000
+        ))
+        self.assertFalse(bot.mark_boompay_submission_accepted_atomic(
+            "bp-1", {"code": "provider-1"}, now=1000
+        ))
+
+
+    def test_polling_requires_durable_storage(self):
+        with patch.object(bot, "redis", None), patch.object(bot, "REDIS_DOWN", False):
+            self.assertEqual(
+                bot.poll_boompay_provider_orders(),
+                {"ok": False, "error": "storage_unavailable"},
+            )
+
+
+    def test_polling_completes_and_encrypts_delivery_once(self):
+        order = {"oid": "bp-2", "provider_submission_state": "accepted",
+                 "provider_order_code": "provider-2"}
+        class Client:
+            def get_order(self, code):
+                return {"order": {"code": code, "status": "COMPLETED", "delivery": "DELIVERY-123"}}
+        with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), patch.object(bot, "get_boompay_pending", return_value=[order]), patch.object(bot, "claim_boompay_poll_atomic", return_value=order), patch.object(bot, "build_boompay_client", return_value=Client()), patch.object(bot, "update_boompay_provider_status_atomic", return_value=True), patch.object(bot, "settle_boompay_order_atomic", return_value=1) as settle:
+            result = bot.poll_boompay_provider_orders()
+        self.assertEqual(result["completed"], 1)
+        settle.assert_called_once_with("bp-2", "completed", reference="provider-2", delivery="DELIVERY-123")
+
+    def test_polling_does_not_settle_completed_order_without_delivery(self):
+        order = {"oid": "bp-3", "provider_submission_state": "accepted",
+                 "provider_order_code": "provider-3"}
+        class Client:
+            def get_order(self, code):
+                return {"order": {"code": code, "status": "COMPLETED"}}
+        with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), patch.object(bot, "get_boompay_pending", return_value=[order]), patch.object(bot, "claim_boompay_poll_atomic", return_value=order), patch.object(bot, "build_boompay_client", return_value=Client()), patch.object(bot, "update_boompay_provider_status_atomic", return_value=True), patch.object(bot, "settle_boompay_order_atomic") as settle:
+            result = bot.poll_boompay_provider_orders()
+        self.assertEqual(result["delivery_missing"], 1)
+        settle.assert_not_called()
+
+    def test_polling_keeps_activation_info_and_unknown_states_unsettled(self):
+        order = {"oid": "bp-activation", "provider_submission_state": "accepted",
+                 "provider_order_code": "provider-activation"}
+        class Client:
+            def __init__(self, status):
+                self.status = status
+            def get_order(self, code):
+                return {"order": {"code": code, "status": self.status}}
+        for status, expected_key in (
+            ("AWAITING_ACTIVATION_INFO", "pending"),
+            ("FUTURE_PROVIDER_STATE", "unknown"),
+        ):
+            with self.subTest(status=status), patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), patch.object(bot, "get_boompay_pending", return_value=[order]), patch.object(bot, "claim_boompay_poll_atomic", return_value=order), patch.object(bot, "build_boompay_client", return_value=Client(status)), patch.object(bot, "update_boompay_provider_status_atomic", return_value=True), patch.object(bot, "settle_boompay_order_atomic") as settle:
+                result = bot.poll_boompay_provider_orders()
+            self.assertEqual(result[expected_key], 1)
+            settle.assert_not_called()
+
+    def test_polling_refunds_failed_provider_order_exactly_once(self):
+        order = {"oid": "bp-4", "provider_submission_state": "accepted",
+                 "provider_order_code": "provider-4"}
+        class Client:
+            def get_order(self, code):
+                return {"order": {"code": code, "status": "FAILED"}}
+        with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), patch.object(bot, "get_boompay_pending", return_value=[order]), patch.object(bot, "claim_boompay_poll_atomic", return_value=order), patch.object(bot, "build_boompay_client", return_value=Client()), patch.object(bot, "update_boompay_provider_status_atomic", return_value=True), patch.object(bot, "settle_boompay_order_atomic", return_value=1) as settle:
+            result = bot.poll_boompay_provider_orders()
+        self.assertEqual(result["refunded"], 1)
+        settle.assert_called_once_with("bp-4", "rejected", reference="FAILED")
+
+
+    def test_worker_endpoint_invokes_only_after_valid_cron_auth(self):
+        client = bot.app.test_client()
+        secret = "worker-secret-" + ("x" * 40)
+        with patch.object(bot, "CRON_SECRET", secret), patch.object(
+            bot, "run_boompay_worker",
+            return_value={"ok": True, "mode": "manual", "submitted": 0},
+        ) as worker:
+            response = client.post(
+                "/internal/boompay/worker",
+                headers={"Authorization": "Bearer " + secret},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["mode"], "manual")
+        worker.assert_called_once_with()
+
+    def test_worker_endpoint_fails_closed_without_strong_secret_or_valid_auth(self):
+        client = bot.app.test_client()
+        with patch.object(bot, "run_boompay_worker") as worker:
+            for secret, headers, expected in (
+                ("", {}, 503),
+                ("too-short", {"Authorization": "Bearer too-short"}, 503),
+                ("s" * 40, {}, 403),
+                ("s" * 40, {"Authorization": "Bearer " + ("x" * 40)}, 403),
+            ):
+                with self.subTest(expected=expected, secret_length=len(secret)), patch.object(bot, "CRON_SECRET", secret):
+                    response = client.post("/internal/boompay/worker", headers=headers)
+                    self.assertEqual(response.status_code, expected)
+            worker.assert_not_called()
+
+    def test_poll_endpoint_requires_configured_secret_and_authentication(self):
+        client = bot.app.test_client()
+        with patch.object(bot, "CRON_SECRET", ""):
+            self.assertEqual(client.post("/internal/boompay/poll").status_code, 503)
+        with patch.object(bot, "CRON_SECRET", "c" * 40):
+            self.assertEqual(client.post("/internal/boompay/poll").status_code, 403)
+
+    def test_delivery_decryption_distinguishes_missing_from_failure(self):
+        self.assertEqual(bot.decrypt_boompay_delivery({}), "")
+        with patch.object(bot, "boompay_fernet", return_value=None):
+            self.assertIsNone(bot.decrypt_boompay_delivery({"delivery": "ciphertext"}))
+        cipher = Fernet(Fernet.generate_key())
+        encrypted = cipher.encrypt("DELIVERY-CODE".encode("utf-8")).decode("ascii")
+        with patch.object(bot, "boompay_fernet", return_value=cipher):
+            self.assertEqual(bot.decrypt_boompay_delivery({"delivery": encrypted}), "DELIVERY-CODE")
+            self.assertIsNone(bot.decrypt_boompay_delivery({"delivery": "invalid"}))
+
+if __name__ == "__main__":
+    unittest.main()

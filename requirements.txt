@@ -2,3 +2,4 @@ Flask
 requests
 pyTelegramBotAPI
 upstash-redis
+cryptography

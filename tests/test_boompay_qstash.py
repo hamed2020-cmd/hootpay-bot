@@ -1,0 +1,108 @@
+import base64
+import hashlib
+import hmac
+import json
+import unittest
+
+from api import index as app
+
+
+def b64url(data):
+    return base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
+
+
+def signed_request(key, body, url, now):
+    header = b64url(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode())
+    claims = {
+        "iss": "Upstash",
+        "sub": url,
+        "exp": now + 300,
+        "nbf": now - 1,
+        "iat": now,
+        "jti": "test-message-id",
+        "body": base64.urlsafe_b64encode(hashlib.sha256(body).digest()).decode("ascii"),
+    }
+    payload = b64url(json.dumps(claims, separators=(",", ":")).encode())
+    signing_input = (header + "." + payload).encode("ascii")
+    signature = b64url(hmac.new(key.encode(), signing_input, hashlib.sha256).digest())
+    return header + "." + payload + "." + signature
+
+
+class QStashVerificationTests(unittest.TestCase):
+    def setUp(self):
+        self.old_values = (
+            app.QSTASH_CURRENT_SIGNING_KEY,
+            app.QSTASH_NEXT_SIGNING_KEY,
+            app.QSTASH_WORKER_URL,
+        )
+        app.QSTASH_CURRENT_SIGNING_KEY = "current-test-signing-key"
+        app.QSTASH_NEXT_SIGNING_KEY = "next-test-signing-key"
+        app.QSTASH_WORKER_URL = "https://example.com/internal/boompay/qstash-worker"
+        self.now = 1_800_000_000
+        self.body = b'{"task":"boompay"}'
+
+    def tearDown(self):
+        (app.QSTASH_CURRENT_SIGNING_KEY,
+         app.QSTASH_NEXT_SIGNING_KEY,
+         app.QSTASH_WORKER_URL) = self.old_values
+
+    def test_accepts_current_and_next_signing_keys(self):
+        for key in (app.QSTASH_CURRENT_SIGNING_KEY, app.QSTASH_NEXT_SIGNING_KEY):
+            token = signed_request(key, self.body, app.QSTASH_WORKER_URL, self.now)
+            self.assertTrue(app.verify_qstash_request(
+                self.body, token, now=self.now
+            ))
+
+    def test_rejects_tampered_body_wrong_destination_and_invalid_signature(self):
+        token = signed_request(
+            app.QSTASH_CURRENT_SIGNING_KEY, self.body,
+            app.QSTASH_WORKER_URL, self.now
+        )
+        self.assertFalse(app.verify_qstash_request(b'{"task":"other"}', token, now=self.now))
+        self.assertFalse(app.verify_qstash_request(
+            self.body, token, expected_url="https://evil.example/worker", now=self.now
+        ))
+        self.assertFalse(app.verify_qstash_request(self.body, token[:-1] + "x", now=self.now))
+
+    def test_rejects_expired_not_yet_valid_and_non_upstash_tokens(self):
+        expired = signed_request(
+            app.QSTASH_CURRENT_SIGNING_KEY, self.body,
+            app.QSTASH_WORKER_URL, self.now - 600
+        )
+        self.assertFalse(app.verify_qstash_request(self.body, expired, now=self.now))
+        future = signed_request(
+            app.QSTASH_CURRENT_SIGNING_KEY, self.body,
+            app.QSTASH_WORKER_URL, self.now + 600
+        )
+        self.assertFalse(app.verify_qstash_request(self.body, future, now=self.now))
+        token = signed_request(
+            app.QSTASH_CURRENT_SIGNING_KEY, self.body,
+            app.QSTASH_WORKER_URL, self.now
+        )
+        parts = token.split(".")
+        claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+        claims["iss"] = "NotUpstash"
+        payload = b64url(json.dumps(claims, separators=(",", ":")).encode())
+        signing_input = (parts[0] + "." + payload).encode("ascii")
+        signature = b64url(hmac.new(
+            app.QSTASH_CURRENT_SIGNING_KEY.encode(), signing_input, hashlib.sha256
+        ).digest())
+        self.assertFalse(app.verify_qstash_request(
+            self.body, parts[0] + "." + payload + "." + signature, now=self.now
+        ))
+
+    def test_configuration_requires_exact_https_endpoint_and_both_keys(self):
+        old_token = app.QSTASH_TOKEN
+        app.QSTASH_TOKEN = "qstash-test-token"
+        try:
+            self.assertTrue(app._qstash_configuration_ready())
+            app.QSTASH_WORKER_URL = "http://example.com/internal/boompay/qstash-worker"
+            self.assertFalse(app._qstash_configuration_ready())
+            app.QSTASH_WORKER_URL = "https://example.com/other"
+            self.assertFalse(app._qstash_configuration_ready())
+        finally:
+            app.QSTASH_TOKEN = old_token
+
+
+if __name__ == "__main__":
+    unittest.main()
