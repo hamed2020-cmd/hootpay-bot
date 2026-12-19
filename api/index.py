@@ -1,4 +1,5 @@
 import os, json, requests, re, html, time, hmac, uuid, hashlib, base64
+from urllib.parse import urlsplit
 from flask import Flask, request, jsonify
 from cryptography.fernet import Fernet, InvalidToken
 from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured
@@ -73,6 +74,68 @@ def delete_boompay_api_key():
         return True
     except Exception:
         return False
+
+def get_boompay_auth_scheme():
+    default = os.getenv("BOOMPAY_AUTH_SCHEME", "Bearer")
+    if not redis or REDIS_DOWN:
+        return default
+    try:
+        value = redis.get("hootpay:settings:boompay_auth_scheme")
+        if isinstance(value, bytes):
+            value = value.decode("utf-8")
+        return value if value in ("Bearer", "X-API-Key") else default
+    except Exception:
+        return default
+
+
+def save_boompay_auth_scheme(value):
+    if value not in ("Bearer", "X-API-Key") or not redis or REDIS_DOWN:
+        return False
+    try:
+        redis.set("hootpay:settings:boompay_auth_scheme", value)
+        return True
+    except Exception:
+        return False
+
+
+def get_boompay_base_url():
+    default = os.getenv("BOOMPAY_API_BASE_URL", "https://api.boompay.shop").rstrip("/")
+    if not redis or REDIS_DOWN:
+        return default
+    try:
+        value = redis.get("hootpay:settings:boompay_base_url")
+        if isinstance(value, bytes):
+            value = value.decode("utf-8")
+        return value.rstrip("/") if isinstance(value, str) and value else default
+    except Exception:
+        return default
+
+
+def save_boompay_base_url(value):
+    if not redis or REDIS_DOWN or not isinstance(value, str) or len(value) > 250:
+        return False
+    try:
+        normalized = value.strip()
+        parsed = urlsplit(normalized)
+        if (parsed.scheme != "https" or not parsed.hostname or "." not in parsed.hostname
+                or parsed.username or parsed.password or parsed.query or parsed.fragment):
+            return False
+        redis.set("hootpay:settings:boompay_base_url", normalized.rstrip("/"))
+        return True
+    except Exception:
+        return False
+
+
+def build_boompay_client():
+    key = load_boompay_api_key()
+    if not key:
+        raise BoomPayNotConfigured("BoomPay credentials are not configured.")
+    return BoomPayClient(
+        api_key=key,
+        base_url=get_boompay_base_url(),
+        auth_scheme=get_boompay_auth_scheme(),
+    )
+
 
 def telegram_delete_message(chat_id, message_id):
     try:
@@ -964,9 +1027,11 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data=="admin_boompay":
         configured = load_boompay_api_key() is not None
         status = "🔐 مفتاح محفوظ ومشفّر" if configured else "⚪ لم يتم ضبط المفتاح"
-        edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\\n\\nالحالة: {status}\\nالمفتاح لا يظهر بعد الحفظ.\\n\\nاختر الإجراء:", [
+        edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\\n\\nالحالة: {status}\\nالمصادقة: {esc(get_boompay_auth_scheme())}\\nرابط API: {esc(get_boompay_base_url())}\\nالمفتاح لا يظهر بعد الحفظ.\\n\\nاختر الإجراء:", [
             [{"text":"➕ إضافة / تغيير مفتاح API","callback_data":"admin_boompay_set"}],
             [{"text":"🔎 اختبار الاتصال","callback_data":"admin_boompay_test"}],
+            [{"text":"🔑 طريقة المصادقة: " + get_boompay_auth_scheme(),"callback_data":"admin_boompay_auth"}],
+            [{"text":"🌐 تغيير رابط API","callback_data":"admin_boompay_url"}],
             [{"text":"🗑 حذف المفتاح","callback_data":"admin_boompay_clear"}],
             [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}],
         ])
@@ -979,12 +1044,19 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ إعداد WEBHOOK_SECRET غير مكتمل. يلزم سر عشوائي قوي (32 حرفًا على الأقل) لتشفير المفتاح قبل حفظه."); return
         save_state(uid, {"step":"boompay_api_key"})
         edit(chat_id, msg_id, "🔑 ابعت مفتاح BoomPay API في الرسالة التالية.\\n\\nسيتم تشفيره وحفظه في Redis، ومحاولة حذف رسالتك فور استلامها. لن أعرض المفتاح مرة أخرى.")
+    elif data=="admin_boompay_auth":
+        current = get_boompay_auth_scheme()
+        updated = "X-API-Key" if current == "Bearer" else "Bearer"
+        if save_boompay_auth_scheme(updated):
+            edit(chat_id, msg_id, f"✅ تم تغيير طريقة المصادقة إلى {updated}.", [[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}]])
+        else:
+            edit(chat_id, msg_id, "⚠️ تعذر حفظ طريقة المصادقة. لم يتم تغيير الإعداد.")
+    elif data=="admin_boompay_url":
+        save_state(uid, {"step":"boompay_base_url"})
+        edit(chat_id, msg_id, "🌐 ابعت رابط API الأساسي باستخدام HTTPS فقط. الافتراضي: https://api.boompay.shop")
     elif data=="admin_boompay_test":
-        key = load_boompay_api_key()
-        if not key:
-            edit(chat_id, msg_id, "⚠️ لا يوجد مفتاح محفوظ، أو تعذر فك تشفيره. راجع إعدادات BoomPay."); return
         try:
-            BoomPayClient(api_key=key).get_balance()
+            build_boompay_client().get_balance()
             edit(chat_id, msg_id, "✅ اتصال BoomPay ناجح والمفتاح مقبول.")
         except BoomPayNotConfigured:
             edit(chat_id, msg_id, "⚠️ إعداد المفتاح غير مكتمل.")
@@ -1325,11 +1397,22 @@ def handle_text(uid, chat_id, text):
     if text in ("🆘 الدعم","الدعم"): send(chat_id, f"🆘 الدعم: {SUPPORT}"); return
     st=get_state(uid); step=st.get("step")
     if not step: send(chat_id, "استخدم القائمة بالأسفل."); return
+    if step=="boompay_base_url":
+        if not is_admin(uid) or str(chat_id) != str(uid):
+            clear_state(uid)
+            send(chat_id, "❌ تغيير إعدادات BoomPay متاح للأدمن في المحادثة الخاصة فقط.")
+            return
+        if not save_boompay_base_url(text.strip()):
+            send(chat_id, "❌ الرابط غير صالح. استخدم رابط HTTPS لمضيف عام بدون بيانات دخول أو query أو fragment.")
+            return
+        clear_state(uid)
+        send(chat_id, "✅ تم حفظ رابط BoomPay API. اختبر الاتصال من إعدادات BoomPay.")
+        return
     if step=="boompay_api_key":
         update = request.get_json(silent=True) or {}
         message = update.get("message", {})
         message_id = message.get("message_id")
-        if message.get("chat", {}).get("type") != "private":
+        if message.get("chat", {}).get("type") != "private" or str(chat_id) != str(uid):
             clear_state(uid)
             telegram_delete_message(chat_id, message_id)
             send(chat_id, "⚠️ لا ترسل مفتاح API في مجموعة. أعد العملية من المحادثة الخاصة مع البوت.")
