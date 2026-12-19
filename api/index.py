@@ -1236,7 +1236,7 @@ def handle(upd):
         elif text.startswith("/admin"):
             if is_admin(uid): admin_panel(chat_id)
             else: send(chat_id, "❌ انت مش أدمن.")
-        else: handle_text(uid, chat_id, text)
+        else: handle_text(uid, chat_id, text, m.get("chat", {}).get("type", ""))
 
 def admin_panel(chat_id):
     ps=get_list("hootpay:pending_sell"); pt=get_list("hootpay:pending_topup"); pw=get_list("hootpay:pending_withdraw"); po=get_list("hootpay:pending_orders"); bp=get_boompay_pending()
@@ -1347,6 +1347,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         item=products[index]
         edit(chat_id,msg_id,f"🛍 <b>{esc(item.get('name') or item.get('provider_id'))}</b>\n\n💵 سعر المزود: ${esc(item.get('price_usd'))}\n💰 سعر العميل: {esc(item.get('customer_price_egp'))} ج\n📅 سعر الصرف بتاريخ: {esc(item.get('fx_date'))}\n\nالتنفيذ يدوي بعد حجز المبلغ ومراجعة الأدمن.",[[{"text":"🛒 اطلب المنتج","callback_data":f"bp_buy:{index}:{version}"}],[{"text":"⬅ متجر BoomPay","callback_data":"bp_store"}]])
     elif data.startswith("bp_buy:"):
+        if chat_type != "private":
+            edit(chat_id,msg_id,"⚠️ طلبات BoomPay وإدخال بياناتها متاحان في المحادثة الخاصة مع البوت فقط لحماية بياناتك."); return
         if not redis or REDIS_DOWN:
             edit(chat_id,msg_id,"⚠️ الشراء متوقف لحماية رصيدك؛ قاعدة البيانات غير متاحة."); return
         snapshot=get_boompay_catalog()
@@ -1730,7 +1732,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if removed < 0: edit(chat_id, msg_id, "⚠️ لا يمكن حذف المنتج لوجود طلب شراء معلق عليه. عالج الطلب أولاً."); return
         edit(chat_id, msg_id, "✅ اتحذفت." if removed else "المنتج مش موجود أو اتحذف بالفعل.")
 
-def handle_text(uid, chat_id, text):
+def handle_text(uid, chat_id, text, chat_type=""):
     if text in ("🏪 BoomPay","BoomPay","/boompay"):
         snapshot=get_boompay_catalog()
         products=snapshot.get("products",[]) if snapshot else []
@@ -1771,6 +1773,8 @@ def handle_text(uid, chat_id, text):
     st=get_state(uid); step=st.get("step")
     if not step: send(chat_id, "استخدم القائمة بالأسفل."); return
     if step=="boompay_customer_data":
+        if chat_type != "private":
+            clear_state(uid); send(chat_id,"⚠️ تم إلغاء إدخال بيانات BoomPay لأن البيانات الشخصية لا تُرسل إلا في المحادثة الخاصة مع البوت."); return
         snapshot=get_boompay_catalog()
         fields=st.get("fields") or []
         values=decrypt_boompay_customer_value(st.get("values_enc"))
