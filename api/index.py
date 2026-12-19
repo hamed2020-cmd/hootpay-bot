@@ -2052,20 +2052,20 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 balance_usd = extract_balance_usd(balance_payload)
                 checks.append("✅ GET /v1/balance: نجح")
             except BoomPayError as e:
-                checks.append("❌ GET /v1/balance: " + str(e))
+                checks.append("❌ GET /v1/balance: " + esc(str(e)))
             except Exception:
                 checks.append("❌ GET /v1/balance: تعذر تنفيذ الفحص")
             try:
                 client.get_products()
                 checks.append("✅ GET /v1/products: نجح")
             except BoomPayError as e:
-                checks.append("❌ GET /v1/products: " + str(e))
+                checks.append("❌ GET /v1/products: " + esc(str(e)))
             except Exception:
                 checks.append("❌ GET /v1/products: تعذر تنفيذ الفحص")
             if balance_usd is not None:
                 checks.append("💵 رصيد محفظة المزوّد: <b>$" + esc(format(balance_usd, '.2f')) + " USD</b>")
             checks.append("هذا فحص قراءة فقط؛ لم يتم إنشاء أي طلب أو خصم رصيد.")
-            edit(chat_id, msg_id, "🔎 <b>نتيجة فحص BoomPay:</b>\\n\\n" + "\\n".join(esc(line) if not line.startswith(("✅", "❌", "💵", "هذا")) else line for line in checks))
+            edit(chat_id, msg_id, "🔎 <b>نتيجة فحص BoomPay:</b>\\n\\n" + "\\n".join(checks))
     elif data=="admin_boompay_clear":
         if delete_boompay_api_key():
             edit(chat_id, msg_id, "✅ تم حذف مفتاح BoomPay المحفوظ.")
