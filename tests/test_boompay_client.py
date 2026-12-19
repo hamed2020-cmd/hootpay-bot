@@ -233,19 +233,34 @@ class BoomPayClientTests(unittest.TestCase):
         self.assertEqual(rate, Decimal("50.25"))
         self.assertEqual(observed, "2026-12-12")
 
-    def test_stale_fx_rate_is_rejected(self):
+    def test_stale_fx_rate_is_rejected_with_safe_diagnostic(self):
         session = FakeSession(FakeResponse(200, {"date": "2026-12-01", "rate": "50.25"}))
-        with self.assertRaises(BoomPayError):
+        with self.assertRaisesRegex(BoomPayError, "FX_RATE_TOO_OLD.*18 days old"):
             fetch_usd_egp_rate(
                 session=session, today=date(2026, 12, 19)
             )
 
-    def test_future_fx_rate_is_rejected(self):
+    def test_future_fx_rate_is_rejected_with_safe_diagnostic(self):
         session = FakeSession(FakeResponse(200, {"date": "2026-12-20", "rate": "50.25"}))
-        with self.assertRaises(BoomPayError):
+        with self.assertRaisesRegex(BoomPayError, "FX_DATE_IN_FUTURE"):
             fetch_usd_egp_rate(
                 session=session, today=date(2026, 12, 19)
             )
+
+    def test_zero_fx_rate_is_rejected_with_safe_diagnostic(self):
+        session = FakeSession(FakeResponse(200, {"date": "2026-12-19", "rate": "0"}))
+        with self.assertRaisesRegex(BoomPayError, "FX_RATE_NON_POSITIVE"):
+            fetch_usd_egp_rate(session=session, today=date(2026, 12, 19))
+
+    def test_invalid_fx_rate_is_rejected_with_safe_diagnostic(self):
+        session = FakeSession(FakeResponse(200, {"date": "2026-12-19", "rate": "not-a-rate"}))
+        with self.assertRaisesRegex(BoomPayError, "FX_RATE_INVALID"):
+            fetch_usd_egp_rate(session=session, today=date(2026, 12, 19))
+
+    def test_invalid_fx_date_is_rejected_with_safe_diagnostic(self):
+        session = FakeSession(FakeResponse(200, {"date": "not-a-date", "rate": "50.25"}))
+        with self.assertRaisesRegex(BoomPayError, "FX_DATE_INVALID"):
+            fetch_usd_egp_rate(session=session, today=date(2026, 12, 19))
 
 
     def test_extract_documented_usd_balance(self):
