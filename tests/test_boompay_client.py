@@ -6,7 +6,7 @@ from boompay_client import (
     BoomPayClient, BoomPayNotConfigured, BoomPayError,
     calculate_customer_price, extract_product_list, normalize_product,
     fetch_usd_egp_rate, margin_for_channel, extract_order,
-    classify_order_status, BoomPayConflict,
+    classify_order_status, BoomPayConflict, extract_balance_usd, build_order_payload,
 )
 
 
@@ -204,6 +204,58 @@ class BoomPayClientTests(unittest.TestCase):
             fetch_usd_egp_rate(
                 session=session, max_age_days=3, today=date(2026, 12, 19)
             )
+
+
+    def test_extract_documented_usd_balance(self):
+        self.assertEqual(extract_balance_usd({
+            "ok": True, "balance": "4.00", "balance_cents": 400, "currency": "USD"
+        }), Decimal("4.00"))
+        self.assertEqual(extract_balance_usd({
+            "data": {"balance": "2.75", "currency": "USD"}
+        }), Decimal("2.75"))
+        for payload in (
+            {"balance": "-1", "currency": "USD"},
+            {"balance": "4", "currency": "EUR"},
+            {"currency": "USD"},
+            [],
+        ):
+            with self.subTest(payload=payload):
+                with self.assertRaises(BoomPayError):
+                    extract_balance_usd(payload)
+
+    def test_build_supplier_order_payload_requires_documented_single_input(self):
+        product = {
+            "provider_id": "12", "delivery_type": "supplier",
+            "input_key": "email", "required_fields": ["email"],
+        }
+        with self.assertRaises(ValueError):
+            build_order_payload(product)
+        with self.assertRaises(ValueError):
+            build_order_payload(product, customer_data={"email": "a@example.com"})
+        self.assertEqual(
+            build_order_payload(product, customer_input=" a@example.com "),
+            {"product_id": "12", "quantity": 1, "input": "a@example.com"},
+        )
+
+    def test_build_local_order_payload_validates_all_required_fields(self):
+        product = {
+            "provider_id": "5", "delivery_type": "manual",
+            "required_fields": ["email", "region"],
+        }
+        with self.assertRaises(ValueError):
+            build_order_payload(product, customer_data={"email": "a@example.com"})
+        self.assertEqual(
+            build_order_payload(product, customer_data={
+                "email": "a@example.com", "region": "EU"
+            }),
+            {"product_id": "5", "quantity": 1, "customer_data": {
+                "email": "a@example.com", "region": "EU"
+            }},
+        )
+        with self.assertRaises(ValueError):
+            build_order_payload(product, quantity=True, customer_data={
+                "email": "a@example.com", "region": "EU"
+            })
 
 
 if __name__ == "__main__":
