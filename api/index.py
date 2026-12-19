@@ -987,6 +987,111 @@ def get_boompay_catalog():
 def get_boompay_pending():
     return get_list(BOOMPAY_PENDING_KEY)
 
+def claim_boompay_provider_submission_atomic(oid, now=None):
+    """Atomically claim one provider POST attempt; disabled while Manual is effective."""
+    if get_boompay_fulfillment_mode() != "automatic" or not redis or REDIS_DOWN:
+        return None
+    try:
+        timestamp = int(time.time() if now is None else now)
+        result = redis.eval(
+            BOOMPAY_SUBMISSION_LUA,
+            keys=[BOOMPAY_PENDING_KEY, "hootpay:settings:boompay_fulfillment_mode"],
+            args=[str(oid), "claim", str(timestamp), "", ""]
+        )
+        if isinstance(result, bytes):
+            result = result.decode("utf-8")
+        if isinstance(result, str) and result.startswith("{"):
+            value = json.loads(result)
+            return value if isinstance(value, dict) else None
+        return None
+    except Exception:
+        print("BOOMPAY SUBMISSION CLAIM FAILED")
+        return None
+
+
+def mark_boompay_submission_uncertain_atomic(oid, now=None):
+    """Persist an ambiguous POST outcome without changing its idempotency key."""
+    return _update_boompay_submission_atomic(oid, "uncertain", now=now)
+
+
+def mark_boompay_submission_accepted_atomic(oid, provider_order, now=None):
+    """Persist the provider code/status after a documented accepted response."""
+    if not isinstance(provider_order, dict):
+        return False
+    code = str(provider_order.get("code") or "").strip()
+    status = str(provider_order.get("status") or "").strip().upper()
+    if not code or not status or len(code) > 160 or len(status) > 80:
+        return False
+    return _update_boompay_submission_atomic(
+        oid, "accepted", provider_code=code, provider_status=status, now=now
+    )
+
+
+def _update_boompay_submission_atomic(oid, action, provider_code="", provider_status="", now=None):
+    if not redis or REDIS_DOWN or action not in ("uncertain", "accepted"):
+        return False
+    try:
+        timestamp = int(time.time() if now is None else now)
+        result = redis.eval(
+            BOOMPAY_SUBMISSION_LUA,
+            keys=[BOOMPAY_PENDING_KEY, "hootpay:settings:boompay_fulfillment_mode"],
+            args=[str(oid), action, str(timestamp), str(provider_code), str(provider_status)]
+        )
+        if isinstance(result, bytes):
+            result = result.decode("utf-8")
+        return str(result) in ("1", "2")
+    except Exception:
+        print("BOOMPAY SUBMISSION UPDATE FAILED")
+        return False
+
+
+BOOMPAY_SUBMISSION_LUA = """
+local pending_raw=redis.call('GET',KEYS[1])
+if not pending_raw then return 0 end
+local pending=cjson.decode(pending_raw)
+local idx,order=nil,nil
+for i,v in ipairs(pending) do
+  if tostring(v.oid)==ARGV[1] then idx,order=i,v break end
+end
+if not idx then return 0 end
+local action=ARGV[2]
+local state=tostring(order.provider_submission_state or 'not_submitted')
+local now=tonumber(ARGV[3]) or 0
+if action=='claim' then
+  local mode=redis.call('GET',KEYS[2])
+  if mode~='automatic' then return -4 end
+  if not order.provider_idempotency_key or tostring(order.provider_idempotency_key)=='' then return -3 end
+  if state=='accepted' then return cjson.encode(order) end
+  if state=='submitting' and now-(tonumber(order.submission_started_at) or now)<90 then return -2 end
+  if state~='not_submitted' and state~='uncertain' and state~='submitting' then return -3 end
+  order.provider_submission_state='submitting'
+  order.submission_started_at=now
+  order.last_submission_attempt_at=now
+  order.provider_submission_attempts=(tonumber(order.provider_submission_attempts) or 0)+1
+elseif action=='uncertain' then
+  if state=='accepted' then return 2 end
+  if state~='submitting' then return 0 end
+  order.provider_submission_state='uncertain'
+  order.submission_uncertain_at=now
+elseif action=='accepted' then
+  if state=='accepted' then
+    if tostring(order.provider_order_code or '')==ARGV[4] then return 2 end
+    return -5
+  end
+  if state~='submitting' and state~='uncertain' then return 0 end
+  order.provider_submission_state='accepted'
+  order.provider_order_code=ARGV[4]
+  order.provider_order_status=ARGV[5]
+  order.provider_accepted_at=now
+else
+  return -6
+end
+pending[idx]=order
+redis.call('SET',KEYS[1],cjson.encode(pending))
+if action=='claim' then return cjson.encode(order) end
+return 1
+"""
+
 def get_boompay_fulfillment_mode():
     """Return the effective global mode; fail closed to Manual."""
     if not redis or REDIS_DOWN:
