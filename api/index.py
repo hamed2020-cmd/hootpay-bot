@@ -1107,10 +1107,9 @@ def boompay_store_keyboard():
     snapshot=get_boompay_catalog()
     products=snapshot.get("products",[]) if snapshot else []
     kb=[]
-    for item in products[:30]:
+    for index,item in enumerate(products[:30]):
         kb.append([{"text":f"🛍 {item.get('name') or item.get('provider_id')} — {item.get('customer_price_egp')} ج",
-                    "callback_data":f"bp_item:{item.get('provider_id')}"}])
-    kb.append([{"text":"🔄 تحديث المنتجات","callback_data":"bp_refresh"}])
+                    "callback_data":f"bp_item:{index}"}])
     return kb
 
 def tg(m,d):
@@ -1208,7 +1207,7 @@ def admin_panel(chat_id):
     ])
 
 def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
-    admin_prefixes = ("admin_","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
+    admin_prefixes = ("admin_","bp_admin_done:","bp_admin_no:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
     if data.startswith(admin_prefixes) and not is_admin(uid):
         edit(chat_id, msg_id, "❌ انت مش أدمن.")
         return
@@ -1717,6 +1716,44 @@ def handle_text(uid, chat_id, text):
             send(chat_id, "⚠️ لم يتم حفظ المفتاح. تأكد من اتصال Redis وإعداد WEBHOOK_SECRET. لم يتم تخزينه في الذاكرة المؤقتة."); return
         clear_state(uid)
         send(chat_id, "✅ تم حفظ مفتاح BoomPay مشفّرًا. استخدم «اختبار الاتصال» للتأكد من صلاحيته.")
+        return
+    if step in ("boompay_fulfill","boompay_reject_reason"):
+        if not is_admin(uid) or str(chat_id) != str(uid):
+            clear_state(uid)
+            send(chat_id,"❌ معالجة طلبات BoomPay متاحة للأدمن في المحادثة الخاصة فقط.")
+            return
+        oid=str(st.get("oid",""))
+        order=next((x for x in get_boompay_pending() if str(x.get("oid"))==oid),None)
+        if not order:
+            clear_state(uid); send(chat_id,"الطلب غير موجود أو اتعالج بالفعل."); return
+        if step=="boompay_fulfill":
+            if "|" not in text:
+                send(chat_id,"الصيغة غير صحيحة. ابعت: مرجع المزود | بيانات التسليم"); return
+            reference,delivery=[part.strip() for part in text.split("|",1)]
+            if not reference or not delivery:
+                send(chat_id,"لازم تدخل مرجع المزود وبيانات التسليم معًا."); return
+            result=settle_boompay_order_atomic(oid,"completed",reference,delivery)
+            if result==1:
+                clear_state(uid)
+                send(str(order["uid"]),f"✅ <b>تم تنفيذ طلب BoomPay</b>\\nالمنتج: {esc(order['name'])}\\nرقم الطلب: <code>{esc(oid)}</code>\\nمرجع المزود: <code>{esc(reference)}</code>\\n\\nبيانات التسليم:\\n<code>{esc(delivery)}</code>")
+                send(chat_id,f"✅ تم تسجيل التسليم للطلب {esc(oid)}.")
+            elif result==2:
+                clear_state(uid); send(chat_id,"الطلب اتعالج بالفعل.")
+            else:
+                send(chat_id,"⚠️ لم تتم التسوية. لم يتم اعتماد التسليم أو تحرير المبلغ؛ راجع اتصال Redis وحالة الطلب.")
+            return
+        reason=text.strip()[:300]
+        if not reason:
+            send(chat_id,"اكتب سبب الرفض."); return
+        result=settle_boompay_order_atomic(oid,"rejected",reason,"")
+        if result==1:
+            clear_state(uid)
+            send(str(order["uid"]),f"❌ تعذر تنفيذ طلب BoomPay. تم إرجاع {esc(order['price'])} ج إلى رصيدك.\\nالسبب: {esc(reason)}")
+            send(chat_id,f"✅ تم رفض الطلب وإرجاع المبلغ للعميل. رقم الطلب: {esc(oid)}")
+        elif result==2:
+            clear_state(uid); send(chat_id,"الطلب اتعالج بالفعل.")
+        else:
+            send(chat_id,"⚠️ تعذر الرفض والاسترجاع بأمان. لم يتم اعتماد أي تغيير.")
         return
     if step=="market_commission":
         if not redis or REDIS_DOWN:
