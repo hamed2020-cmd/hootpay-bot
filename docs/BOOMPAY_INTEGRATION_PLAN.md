@@ -217,6 +217,12 @@ Automatic means automatic submission and tracking; it does not guarantee instant
 - Preflight/decryption/metadata failures are marked blocked before network I/O. Ambiguous network/provider results are marked uncertain and retain the original key.
 - Unknown provider statuses are persisted without being treated as success/failure.
 - The dispatcher remains disconnected from customer checkout and external workers; the global effective mode is hard-locked to Manual, so no live provider POST is currently possible. A worker trigger and full integration tests remain before activation.
+## Admin readiness and persistent runner
+
+- The Telegram admin panel now exposes a read-only readiness report for Redis configuration, encryption configuration, encrypted provider credentials, and CRON_SECRET length. It explicitly marks scheduler deployment, provider wallet funding, full lifecycle verification, and activation-info schema as externally unverified/incomplete.
+- `scripts/boompay_worker.py` provides a persistent HTTPS runner for a background-service host. It calls the protected worker endpoint every five seconds by default, rejects redirects, and never logs the bearer secret.
+- The runner is not deployed to an external host. A service host and its environment variables still need to be configured; Vercel Cron at one-minute granularity is not sufficient for the provider's five-second polling recommendation.
+- CI now includes worker-runner unit tests and compiles the runner source. Automatic remains hard-locked to Manual; adding the runner does not authorize provider POST requests.
 ## Protected worker trigger
 
 - Added POST /internal/boompay/worker, protected by CRON_SECRET bearer authentication, to coordinate automatic submissions and provider polling.
