@@ -383,6 +383,10 @@ def handle_cb(uid, chat_id, msg_id, data):
             try: i=int(order_ref)
             except: i=None
         if i is None or i<0 or i>=len(lst): edit(chat_id, msg_id, "اتعالج خلاص."); return
+        x=lst[i]
+        settlement_oid=str(x.get("oid") or f"legacy-{x.get('uid')}-{x.get('pid')}-{x.get('price')}")
+        if x.get("seller") and not claim_marketplace_settlement(settlement_oid):
+            edit(chat_id, msg_id, "⚠️ تعذر تأكيد مستحقات البائع بأمان. تأكد من اتصال Upstash Redis، أو راجع حالة الطلب قبل إعادة المحاولة."); return
         x=lst.pop(i); save_list("hootpay:pending_orders", lst)
         u=get_user(str(x["uid"])); u["held"]=max(0, u.get("held",0)-x["price"]); u["orders"].append({"name":x["name"],"price":x["price"],"status":"done"}); save_user(u)
         if x.get("seller"):
@@ -396,6 +400,7 @@ def handle_cb(uid, chat_id, msg_id, data):
             ledger=get_list("hootpay:marketplace:commission_ledger")
             ledger.append({"order":x.get("oid"),"seller":str(x["seller"]),"gross":gross,"rate":rate,"commission":fee,"seller_net":seller_net,"time":int(time.time())})
             save_list("hootpay:marketplace:commission_ledger",ledger)
+            finish_marketplace_settlement(settlement_oid)
             send(str(x["seller"]), f"💰 تم بيع حسابك: {esc(x['name'])}\nسعر البيع: {gross:.2f} ج\nالعمولة ({rate:g}%): {fee:.2f} ج\nصافي أرباحك المتاح للسحب: {seller_net:.2f} ج")
         send(str(x["uid"]), f"✅ <b>تم اكتمال طلبك!</b>\n\n🛒 {esc(x['name'])}\n💰 {esc(x['price'])} ج اتخصمت من رصيدك\n\nللاستلام تواصل مع الدعم: {SUPPORT}")
         edit(chat_id, msg_id, f"✅ تم تأكيد الطلب وخصم {esc(x['price'])} ج من العميل {esc(x['uid'])}.")
