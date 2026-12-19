@@ -938,6 +938,181 @@ def finish_marketplace_settlement(oid):
     except Exception:
         return False
 
+
+# BoomPay customer storefront: cached provider catalog + Manual-only order flow.
+BOOMPAY_CATALOG_KEY = "hootpay:boompay:catalog"
+BOOMPAY_PENDING_KEY = "hootpay:boompay:pending_orders"
+BOOMPAY_HISTORY_KEY = "hootpay:boompay:orders"
+
+def refresh_boompay_catalog():
+    if not redis or REDIS_DOWN:
+        raise BoomPayError("Durable storage is unavailable.")
+    from boompay_client import fetch_usd_egp_rate, calculate_customer_price, margin_for_channel
+    payload = build_boompay_client().get_products()
+    raw_products = [normalize_product(item) for item in extract_product_list(payload)]
+    rate, rate_date = fetch_usd_egp_rate()
+    items = []
+    for product in raw_products:
+        if product["available"] is not True:
+            continue
+        stock = product.get("stock")
+        if stock is not None:
+            try:
+                if int(stock) <= 0:
+                    continue
+            except (TypeError, ValueError):
+                continue
+        if product["currency"].upper() != "USD":
+            continue
+        price = calculate_customer_price(product["price_usd"], rate, margin_for_channel("telegram"))
+        product["customer_price_egp"] = str(price)
+        product["fx_rate"] = str(rate)
+        product["fx_date"] = rate_date
+        items.append(product)
+    snapshot = {"updated_at": int(time.time()), "fx_rate": str(rate),
+                "fx_date": rate_date, "products": items}
+    redis.set(BOOMPAY_CATALOG_KEY, json.dumps(snapshot, ensure_ascii=False))
+    return snapshot
+
+def get_boompay_catalog():
+    if not redis or REDIS_DOWN:
+        return None
+    try:
+        value = redis.get(BOOMPAY_CATALOG_KEY)
+        if isinstance(value, bytes): value = value.decode("utf-8")
+        return json.loads(value) if value else None
+    except Exception:
+        return None
+
+def get_boompay_pending():
+    return get_list(BOOMPAY_PENDING_KEY)
+
+def reserve_boompay_order_atomic(uid, product, oid):
+    if not redis or REDIS_DOWN:
+        return None, "database"
+    try:
+        get_user(str(uid))
+        result = redis.eval(
+            BOOMPAY_RESERVE_LUA,
+            keys=[f"hootpay:user:{uid}", BOOMPAY_PENDING_KEY],
+            args=[str(uid), json.dumps(product, ensure_ascii=False), str(oid), str(int(time.time()))]
+        )
+        if isinstance(result, bytes): result = result.decode()
+        if isinstance(result, str):
+            try:
+                parsed = json.loads(result)
+                if isinstance(parsed, dict): return parsed, None
+                result = int(parsed)
+            except Exception:
+                try: result = int(result)
+                except Exception: return None, "failed"
+        code = int(result)
+        return None, {-1:"balance", -2:"duplicate", -3:"database"}.get(code, "failed")
+    except Exception:
+        print("BOOMPAY RESERVATION FAILED")
+        return None, "database"
+
+BOOMPAY_RESERVE_LUA = """
+local user_raw=redis.call('GET',KEYS[1])
+if not user_raw then return -3 end
+local user=cjson.decode(user_raw)
+local pending_raw=redis.call('GET',KEYS[2])
+local pending=pending_raw and cjson.decode(pending_raw) or {}
+local product=cjson.decode(ARGV[2])
+for _,v in ipairs(pending) do
+  if tostring(v.uid)==ARGV[1] and tostring(v.provider_id)==tostring(product.provider_id) then
+    return -2
+  end
+end
+local price=tonumber(product.customer_price_egp) or 0
+if price<=0 then return -3 end
+local topup=tonumber(user.topup) or 0
+local earnings=tonumber(user.earnings) or 0
+if topup+earnings<price then return -1 end
+local use_top=math.min(topup,price)
+local use_earn=price-use_top
+user.topup=math.floor((topup-use_top)*100+0.5)/100
+user.earnings=math.floor((earnings-use_earn)*100+0.5)/100
+user.held=math.floor(((tonumber(user.held) or 0)+price)*100+0.5)/100
+local order={oid=ARGV[3],uid=ARGV[1],provider='boompay',
+ provider_id=tostring(product.provider_id),name=tostring(product.name or product.provider_id),
+ provider_usd=tostring(product.price_usd),fx_rate=tostring(product.fx_rate),
+ fx_date=tostring(product.fx_date),margin_percent=5,price=price,
+ use_top=use_top,use_earn=use_earn,status='awaiting_manual_fulfillment',
+ fulfillment_mode='manual',created_at=tonumber(ARGV[4])}
+table.insert(pending,order)
+redis.call('SET',KEYS[1],cjson.encode(user))
+redis.call('SET',KEYS[2],cjson.encode(pending))
+return cjson.encode(order)
+"""
+
+BOOMPAY_SETTLE_LUA = """
+local marker=redis.call('GET',KEYS[1])
+if marker then return 2 end
+local pending_raw=redis.call('GET',KEYS[2])
+local pending=pending_raw and cjson.decode(pending_raw) or {}
+local idx,order=nil,nil
+for i,v in ipairs(pending) do
+ if tostring(v.oid)==ARGV[1] then idx,order=i,v break end
+end
+if not idx then return 0 end
+local user_raw=redis.call('GET',KEYS[3])
+if not user_raw then return -1 end
+local user=cjson.decode(user_raw)
+local action=ARGV[2]
+local price=tonumber(order.price) or 0
+user.held=math.floor(math.max(0,(tonumber(user.held) or 0)-price)*100+0.5)/100
+if action=='completed' then
+ local orders=user.orders or {}
+ table.insert(orders,{name=order.name,price=price,status='done',provider='boompay',oid=order.oid})
+ user.orders=orders
+ order.status='completed'
+ order.provider_reference=ARGV[3]
+ order.delivery=ARGV[4]
+ order.completed_at=tonumber(ARGV[5])
+elseif action=='rejected' then
+ user.topup=math.floor(((tonumber(user.topup) or 0)+(tonumber(order.use_top) or 0))*100+0.5)/100
+ user.earnings=math.floor(((tonumber(user.earnings) or 0)+(tonumber(order.use_earn) or 0))*100+0.5)/100
+ order.status='rejected'
+ order.reason=ARGV[3]
+ order.completed_at=tonumber(ARGV[5])
+else return -2 end
+local history_raw=redis.call('GET',KEYS[4])
+local history=history_raw and cjson.decode(history_raw) or {}
+table.insert(history,order)
+table.remove(pending,idx)
+redis.call('SET',KEYS[1],action)
+redis.call('SET',KEYS[2],cjson.encode(pending))
+redis.call('SET',KEYS[3],cjson.encode(user))
+redis.call('SET',KEYS[4],cjson.encode(history))
+return 1
+"""
+
+def settle_boompay_order_atomic(oid, action, reference="", delivery=""):
+    if not redis or REDIS_DOWN or action not in ("completed", "rejected"):
+        return 0
+    try:
+        return int(redis.eval(
+            BOOMPAY_SETTLE_LUA,
+            keys=[f"hootpay:boompay:settlement:{oid}", BOOMPAY_PENDING_KEY,
+                  f"hootpay:user:{next((x.get('uid') for x in get_boompay_pending() if str(x.get('oid'))==str(oid)), '')}",
+                  BOOMPAY_HISTORY_KEY],
+            args=[str(oid), action, str(reference)[:160], str(delivery)[:2000], str(int(time.time()))]
+        ))
+    except Exception:
+        print("BOOMPAY SETTLEMENT FAILED")
+        return 0
+
+def boompay_store_keyboard():
+    snapshot=get_boompay_catalog()
+    products=snapshot.get("products",[]) if snapshot else []
+    kb=[]
+    for item in products[:30]:
+        kb.append([{"text":f"🛍 {item.get('name') or item.get('provider_id')} — {item.get('customer_price_egp')} ج",
+                    "callback_data":f"bp_item:{item.get('provider_id')}"}])
+    kb.append([{"text":"🔄 تحديث المنتجات","callback_data":"bp_refresh"}])
+    return kb
+
 def tg(m,d):
     try: requests.post(f"{API}/{m}", json=d, timeout=10)
     except: pass
