@@ -8,6 +8,7 @@
   - `BOOMPAY_AUTH_SCHEME=X-API-Key`
 - The BoomPay API key can be added, replaced, tested, or deleted from the Telegram admin panel. It is encrypted with Fernet before being stored in Redis; plaintext is never written to Git or process-local fallback memory.
 - The API base URL and authentication scheme (`Bearer` or `X-API-Key`) can also be changed from the admin panel and are stored in Redis. Custom base URLs must use HTTPS and a public hostname; a trailing `/v1` is normalized away because the client appends `/v1/...` endpoints. The default is `https://api.boompay.shop`.
+- The admin connection test now validates and displays the reseller wallet balance in USD using the documented balance response. This is read-only and does not submit or charge a provider order.
 - Admins can run a read-only catalog preview, or separately sync the catalog into a dedicated Redis snapshot for the Telegram storefront. The sync includes only products explicitly marked available, with positive stock when stock is supplied, and USD pricing; it refreshes the USD/EGP reference rate and applies the 5% Telegram margin. It does not create provider orders.
 - BoomPay customer prices are rounded to the nearest Egyptian piastre (0.01 EGP) using decimal `ROUND_HALF_UP`; exact half-piastre values round upward. The pricing helper applies this by default.
 - Credential entry is restricted to the administrator's private Telegram chat. The bot attempts to delete the incoming message immediately after reading it; do not paste the key into a group or shared chat.
