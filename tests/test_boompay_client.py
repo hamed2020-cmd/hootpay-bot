@@ -5,7 +5,8 @@ from decimal import Decimal
 from boompay_client import (
     BoomPayClient, BoomPayNotConfigured, BoomPayError,
     calculate_customer_price, extract_product_list, normalize_product,
-    fetch_usd_egp_rate, margin_for_channel,
+    fetch_usd_egp_rate, margin_for_channel, extract_order,
+    classify_order_status, BoomPayConflict,
 )
 
 
@@ -76,6 +77,46 @@ class BoomPayClientTests(unittest.TestCase):
         client = BoomPayClient(api_key="secret", session=session)
         client.create_order({"product_id": "p1"}, "stable-order-1")
         self.assertEqual(session.kwargs[1]["headers"]["Idempotency-Key"], "stable-order-1")
+
+    def test_create_order_validates_documented_payload(self):
+        client = BoomPayClient(api_key="secret", session=FakeSession(FakeResponse(201, {"code": "BP-1"})))
+        for payload in ({}, {"quantity": 1}, {"product_id": 5}, {"product_id": 5, "quantity": 0},
+                        {"product_id": 5, "quantity": True},
+                        {"product_id": 5, "quantity": 1, "input": 123},
+                        {"product_id": 5, "quantity": 1, "customer_data": "email@example.com"},
+                        {"product_id": 5, "quantity": 1, "input": "x", "customer_data": {"email": "x"}}):
+            with self.subTest(payload=payload):
+                with self.assertRaises(ValueError):
+                    client.create_order(payload, "stable-key")
+        client.create_order({"product_id": 12, "quantity": 1, "input": "customer@example.com"}, "stable-key")
+        self.assertEqual(client.session.kwargs[1]["json"], {
+            "product_id": 12, "quantity": 1, "input": "customer@example.com"
+        })
+
+    def test_extract_order_and_classify_documented_lifecycle(self):
+        order = extract_order({"ok": True, "order": {
+            "code": "BP-117144", "status": "paid_pending_delivery"
+        }})
+        self.assertEqual(order["code"], "BP-117144")
+        self.assertEqual(order["status"], "PAID_PENDING_DELIVERY")
+        self.assertEqual(classify_order_status(order["status"]), "pending")
+        self.assertEqual(classify_order_status("AWAITING_ACTIVATION_INFO"), "pending")
+        self.assertEqual(classify_order_status("COMPLETED"), "completed")
+        self.assertEqual(classify_order_status("FAILED"), "failed")
+        self.assertEqual(classify_order_status("CANCELLED"), "failed")
+        self.assertEqual(classify_order_status("SUPPORT_REQUIRED"), "failed")
+        self.assertEqual(classify_order_status("NEW_PROVIDER_STATE"), "unknown")
+        with self.assertRaises(BoomPayError):
+            extract_order({"ok": True, "order": {"status": "COMPLETED"}})
+
+    def test_provider_conflicts_are_classified_without_exposing_response(self):
+        session = FakeSession(FakeResponse(409, {"code": "IDEMPOTENCY_IN_PROGRESS", "message": "private"}))
+        client = BoomPayClient(api_key="secret", session=session)
+        with self.assertRaises(BoomPayConflict) as ctx:
+            client.create_order({"product_id": 5, "quantity": 1}, "same-key")
+        self.assertEqual(ctx.exception.code, "IDEMPOTENCY_IN_PROGRESS")
+        self.assertNotIn("private", str(ctx.exception))
+        self.assertNotIn("secret", str(ctx.exception))
 
     def test_redirects_are_not_followed_when_sending_credentials(self):
         session = FakeSession(FakeResponse(302, {"location": "https://attacker.example"}))
