@@ -3,7 +3,7 @@ from urllib.parse import urlsplit
 import ipaddress
 from flask import Flask, request, jsonify
 from cryptography.fernet import Fernet, InvalidToken
-from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured, extract_product_list, normalize_product, extract_balance_usd, provider_idempotency_key, customer_input_fields, extract_order, classify_order_status
+from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured, BoomPayUncertainResult, BoomPayConflict, extract_product_list, normalize_product, extract_balance_usd, provider_idempotency_key, customer_input_fields, extract_order, classify_order_status, build_order_payload
 app = Flask(__name__)
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMIN_ID = os.environ.get("ADMIN_ID", "")
@@ -1018,6 +1018,17 @@ def claim_boompay_provider_submission_atomic(oid, now=None):
         return None
 
 
+
+def mark_boompay_submission_blocked_atomic(oid, reason, now=None):
+    allowed = {"CUSTOMER_DATA_DECRYPTION_FAILED", "INPUT_VALIDATION_FAILED",
+               "PROVIDER_NOT_CONFIGURED"}
+    if reason not in allowed:
+        return False
+    return _update_boompay_submission_atomic(
+        oid, "blocked", provider_code=reason, now=now
+    )
+
+
 def mark_boompay_submission_uncertain_atomic(oid, now=None):
     """Persist an ambiguous POST outcome without changing its idempotency key."""
     return _update_boompay_submission_atomic(oid, "uncertain", now=now)
@@ -1029,21 +1040,76 @@ def mark_boompay_submission_accepted_atomic(oid, provider_order, now=None):
         return False
     code = str(provider_order.get("code") or "").strip()
     status = str(provider_order.get("status") or "").strip().upper()
-    documented_statuses = {
-        "QUEUED", "PAID_PENDING_DELIVERY", "MANUAL_PENDING",
-        "AWAITING_ACTIVATION_INFO", "COMPLETED", "FAILED",
-        "CANCELLED", "SUPPORT_REQUIRED",
-    }
-    if (not code or not status or len(code) > 160 or len(status) > 80
-            or status not in documented_statuses):
+    if not code or not status or len(code) > 160 or len(status) > 80:
         return False
     return _update_boompay_submission_atomic(
         oid, "accepted", provider_code=code, provider_status=status, now=now
     )
 
 
+
+def submit_boompay_provider_order(oid):
+    """Submit one reserved order only when the global Automatic gate is truly open."""
+    if get_boompay_fulfillment_mode() != "automatic":
+        return {"status": "locked_manual"}
+    order = claim_boompay_provider_submission_atomic(oid)
+    if not order:
+        return {"status": "not_claimed"}
+    customer_data = decrypt_boompay_customer_data(order)
+    if customer_data is None:
+        mark_boompay_submission_blocked_atomic(oid, "CUSTOMER_DATA_DECRYPTION_FAILED")
+        return {"status": "blocked", "reason": "customer_data_unavailable"}
+    product = {
+        "provider_id": order.get("provider_id"),
+        "delivery_type": order.get("delivery_type", ""),
+        "input_key": order.get("input_key", ""),
+        "required_fields": order.get("required_fields") or [],
+    }
+    supplier_product = (str(product["delivery_type"]).strip().lower() == "supplier"
+                        or bool(str(product["input_key"]).strip()))
+    try:
+        if supplier_product:
+            if isinstance(customer_data, dict):
+                customer_input = customer_data.get(product["input_key"])
+            else:
+                customer_input = customer_data if isinstance(customer_data, str) else None
+            payload = build_order_payload(product, quantity=1, customer_input=customer_input)
+        else:
+            required = product["required_fields"]
+            payload = build_order_payload(
+                product, quantity=1,
+                customer_data=customer_data if required else None
+            )
+    except (TypeError, ValueError):
+        mark_boompay_submission_blocked_atomic(oid, "INPUT_VALIDATION_FAILED")
+        return {"status": "blocked", "reason": "customer_input_invalid"}
+    try:
+        client = build_boompay_client()
+    except BoomPayNotConfigured:
+        mark_boompay_submission_blocked_atomic(oid, "PROVIDER_NOT_CONFIGURED")
+        return {"status": "blocked", "reason": "provider_not_configured"}
+    try:
+        response = client.create_order(payload, order["provider_idempotency_key"])
+        provider_order = extract_order(response)
+        if not mark_boompay_submission_accepted_atomic(oid, provider_order):
+            mark_boompay_submission_uncertain_atomic(oid)
+            return {"status": "uncertain"}
+        return {"status": "accepted", "provider_status": provider_order["status"]}
+    except (BoomPayUncertainResult, BoomPayConflict):
+        mark_boompay_submission_uncertain_atomic(oid)
+        return {"status": "uncertain"}
+    except BoomPayError:
+        # Until the provider exposes a documented reconciliation operation,
+        # fail closed and retain the same idempotency key for safe recovery.
+        mark_boompay_submission_uncertain_atomic(oid)
+        return {"status": "uncertain"}
+    except Exception:
+        mark_boompay_submission_uncertain_atomic(oid)
+        return {"status": "uncertain"}
+
+
 def _update_boompay_submission_atomic(oid, action, provider_code="", provider_status="", now=None):
-    if not redis or REDIS_DOWN or action not in ("uncertain", "accepted"):
+    if not redis or REDIS_DOWN or action not in ("uncertain", "accepted", "blocked"):
         return False
     try:
         timestamp = int(time.time() if now is None else now)
@@ -1098,6 +1164,11 @@ elseif action=='accepted' then
   order.provider_order_code=ARGV[4]
   order.provider_order_status=ARGV[5]
   order.provider_accepted_at=now
+elseif action=='blocked' then
+  if state~='submitting' then return 0 end
+  order.provider_submission_state='blocked'
+  order.provider_submission_error=ARGV[4]
+  order.provider_submission_blocked_at=now
 else
   return -6
 end
@@ -1189,6 +1260,8 @@ local order={oid=ARGV[3],uid=ARGV[1],provider='boompay',
  provider_id=tostring(product.provider_id),name=tostring(product.name or product.provider_id),
  provider_usd=tostring(product.price_usd),fx_rate=tostring(product.fx_rate),
  fx_date=tostring(product.fx_date),margin_percent=5,price=price,
+ delivery_type=tostring(product.delivery_type or ''),input_key=tostring(product.input_key or ''),
+ required_fields=product.required_fields or {},
  use_top=use_top,use_earn=use_earn,status='awaiting_manual_fulfillment',
  fulfillment_mode='manual',provider_idempotency_key=ARGV[6],provider_submission_state='not_submitted',
  customer_data_enc=ARGV[7],created_at=tonumber(ARGV[4])}
