@@ -3,7 +3,7 @@ from urllib.parse import urlsplit
 import ipaddress
 from flask import Flask, request, jsonify
 from cryptography.fernet import Fernet, InvalidToken
-from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured, extract_product_list, normalize_product, extract_balance_usd
+from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured, extract_product_list, normalize_product, extract_balance_usd, provider_idempotency_key
 app = Flask(__name__)
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMIN_ID = os.environ.get("ADMIN_ID", "")
@@ -995,7 +995,7 @@ def reserve_boompay_order_atomic(uid, product, oid, catalog_version):
         result = redis.eval(
             BOOMPAY_RESERVE_LUA,
             keys=[f"hootpay:user:{uid}", BOOMPAY_PENDING_KEY, BOOMPAY_CATALOG_KEY],
-            args=[str(uid), json.dumps(product, ensure_ascii=False), str(oid), str(int(time.time())), str(catalog_version)]
+            args=[str(uid), json.dumps(product, ensure_ascii=False), str(oid), str(int(time.time())), str(catalog_version), provider_idempotency_key(oid)]
         )
         if isinstance(result, bytes): result = result.decode()
         if isinstance(result, str):
@@ -1043,7 +1043,7 @@ local order={oid=ARGV[3],uid=ARGV[1],provider='boompay',
  provider_usd=tostring(product.price_usd),fx_rate=tostring(product.fx_rate),
  fx_date=tostring(product.fx_date),margin_percent=5,price=price,
  use_top=use_top,use_earn=use_earn,status='awaiting_manual_fulfillment',
- fulfillment_mode='manual',created_at=tonumber(ARGV[4])}
+ fulfillment_mode='manual',provider_idempotency_key=ARGV[6],provider_submission_state='not_submitted',created_at=tonumber(ARGV[4])}
 table.insert(pending,order)
 redis.call('SET',KEYS[1],cjson.encode(user))
 redis.call('SET',KEYS[2],cjson.encode(pending))
