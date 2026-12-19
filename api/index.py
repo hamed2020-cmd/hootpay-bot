@@ -391,7 +391,7 @@ def handle_cb(uid, chat_id, msg_id, data):
         u=get_user(str(x["uid"])); u["held"]=max(0, u.get("held",0)-x["price"]); u["orders"].append({"name":x["name"],"price":x["price"],"status":"done"}); save_user(u)
         if x.get("seller"):
             gross=round(float(x["price"]),2)
-            rate=float(x.get("commission_rate", get_marketplace_commission_rate()))
+            rate=float(x.get("commission_rate", 10))
             fee=round(gross*rate/100,2)
             seller_net=round(gross-fee,2)
             s=get_user(str(x["seller"])); s["earnings"]=round(float(s["earnings"])+seller_net,2); save_user(s)
