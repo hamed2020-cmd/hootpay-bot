@@ -2003,7 +2003,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ الكتالوج غير متاح أو انتهت صلاحيته. اطلب من الأدمن تحديثه.")
             return
         edit(chat_id, msg_id,
-             f"🛍 <b>متجر BoomPay</b>\\nعدد المنتجات المتاحة: {len(products)}\\nالصفحة: {page + 1} من {page_count}",
+             f"🛍 <b>متجر BoomPay</b>\nعدد المنتجات المتاحة: {len(products)}\nالصفحة: {page + 1} من {page_count}",
              boompay_store_keyboard(snapshot, page))
     elif data.startswith("bp_item:"):
         snapshot=get_boompay_catalog()
