@@ -50,7 +50,8 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
         snapshot = self.snapshot
         snapshot["products"][0]["name"] = "ChatGPT Plus"
         saved = {}
-        with patch.object(bot, "get_boompay_catalog", return_value=snapshot), \
+        with patch.object(bot, "is_admin", return_value=True), \
+             patch.object(bot, "get_boompay_catalog", return_value=snapshot), \
              patch.object(bot, "get_boompay_category_overrides", return_value={}), \
              patch.object(bot, "save_boompay_category_overrides", side_effect=lambda value: saved.update(value) or True), \
              patch.object(bot, "edit") as edit:
@@ -61,7 +62,8 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
     def test_admin_can_reset_category_to_automatic(self):
         snapshot = self.snapshot
         saved = {"product-0": "design"}
-        with patch.object(bot, "get_boompay_catalog", return_value=snapshot), \
+        with patch.object(bot, "is_admin", return_value=True), \
+             patch.object(bot, "get_boompay_catalog", return_value=snapshot), \
              patch.object(bot, "get_boompay_category_overrides", return_value=saved.copy()), \
              patch.object(bot, "save_boompay_category_overrides", side_effect=lambda value: saved.clear() or saved.update(value) or True), \
              patch.object(bot, "edit"):
