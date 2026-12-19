@@ -278,18 +278,22 @@ def settle_marketplace_order_atomic(order, action):
         seller_net = round(gross - fee, 2)
         buyer_order = {"name": order.get("name", ""), "price": gross, "status": "done"}
         result = redis.eval(
-            MARKETPLACE_SETTLEMENT_LUA, 6,
-            f"hootpay:marketplace:settlement:{order_id}",
-            f"hootpay:user:{order['uid']}",
-            f"hootpay:user:{order['seller']}",
-            "hootpay:marketplace:commission_total",
-            "hootpay:marketplace:commission_ledger",
-            "hootpay:products",
-            order_id, action, str(gross), str(rate), str(fee),
-            str(seller_net), json.dumps(buyer_order, ensure_ascii=False),
-            str(order.get("use_top", 0)), str(order.get("use_earn", 0)),
-            str(gross), str(order.get("pid", "")), str(order["seller"]),
-            str(int(time.time()))
+            MARKETPLACE_SETTLEMENT_LUA,
+            keys=[
+                f"hootpay:marketplace:settlement:{order_id}",
+                f"hootpay:user:{order['uid']}",
+                f"hootpay:user:{order['seller']}",
+                "hootpay:marketplace:commission_total",
+                "hootpay:marketplace:commission_ledger",
+                "hootpay:products"
+            ],
+            args=[
+                order_id, action, str(gross), str(rate), str(fee),
+                str(seller_net), json.dumps(buyer_order, ensure_ascii=False),
+                str(order.get("use_top", 0)), str(order.get("use_earn", 0)),
+                str(gross), str(order.get("pid", "")), str(order["seller"]),
+                str(int(time.time()))
+            ]
         )
         return result in (1, 2, "1", "2")
     except Exception:
