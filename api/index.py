@@ -1202,6 +1202,55 @@ def get_boompay_fulfillment_mode():
         return "manual"
 
 
+def get_boompay_automatic_readiness():
+    """Return non-secret operational checks; this report never unlocks Automatic."""
+    storage_ready = bool(redis) and not REDIS_DOWN
+    encryption_ready = boompay_fernet() is not None
+    cron_secret_ready = bool(CRON_SECRET) and len(CRON_SECRET) >= 32
+    provider_key_ready = load_boompay_api_key() is not None if storage_ready and encryption_ready else False
+    return {
+        "storage": storage_ready,
+        "encryption": encryption_ready,
+        "cron_secret": cron_secret_ready,
+        "provider_key": provider_key_ready,
+        # These require external platform/provider verification and cannot be
+        # inferred from environment variables or a successful build.
+        "scheduler": False,
+        "provider_wallet": None,
+        "live_lifecycle": False,
+        "activation_info_schema": False,
+        "effective_mode": get_boompay_fulfillment_mode(),
+    }
+
+
+def format_boompay_readiness():
+    checks = get_boompay_automatic_readiness()
+    def label(value):
+        if value is True:
+            return "✅ متاح"
+        if value is False:
+            return "❌ غير مكتمل"
+        return "⚪ يحتاج تحقق خارجي"
+    rows = [
+        ("Redis للتخزين الدائم", checks["storage"]),
+        ("مفتاح التشفير WEBHOOK_SECRET", checks["encryption"]),
+        ("CRON_SECRET بطول آمن", checks["cron_secret"]),
+        ("مفتاح BoomPay محفوظ ومشفّر", checks["provider_key"]),
+        ("Scheduler خارجي بتكرار مناسب", checks["scheduler"]),
+        ("تمويل محفظة المزود", checks["provider_wallet"]),
+        ("اختبار دورة الطلب والتسليم والاسترجاع", checks["live_lifecycle"]),
+        ("توثيق متابعة AWAITING_ACTIVATION_INFO", checks["activation_info_schema"]),
+    ]
+    body = "\\n".join(f"{label(value)} {name}" for name, value in rows)
+    return (
+        "🧪 <b>فحص جاهزية BoomPay</b>\\n\\n"
+        + body
+        + "\\n\\n🔒 <b>وضع التنفيذ الفعلي: يدوي فقط</b>"
+        + "\\nهذه الشاشة للفحص فقط ولا تفعّل التنفيذ التلقائي. "
+          "يلزم التحقق من الـ Scheduler والمحفظة والاختبارات مع المزود خارج البوت."
+    )
+
+
 def save_boompay_fulfillment_mode(mode):
     """Persist Manual only; Automatic cannot be enabled by a setting flip."""
     if mode != "manual" or not redis or REDIS_DOWN:
@@ -1686,12 +1735,18 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             [{"text":"➕ إضافة / تغيير مفتاح API","callback_data":"admin_boompay_set"}],
             [{"text":"🔎 اختبار الاتصال","callback_data":"admin_boompay_test"}],
             [{"text":"📚 معاينة كتالوج BoomPay","callback_data":"admin_boompay_catalog"}],
+            [{"text":"🧪 فحص جاهزية التشغيل","callback_data":"admin_boompay_readiness"}],
             [{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}],
             [{"text":"📦 طلبات BoomPay اليدوية","callback_data":"admin_boompay_orders"}],
             [{"text":"🔑 طريقة المصادقة: " + get_boompay_auth_scheme(),"callback_data":"admin_boompay_auth"}],
             [{"text":"🌐 تغيير رابط API","callback_data":"admin_boompay_url"}],
             [{"text":"🗑 حذف المفتاح","callback_data":"admin_boompay_clear"}],
             [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}],
+        ])
+    elif data=="admin_boompay_readiness":
+        edit(chat_id, msg_id, format_boompay_readiness(), [
+            [{"text":"🔄 إعادة الفحص","callback_data":"admin_boompay_readiness"}],
+            [{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}],
         ])
     elif data=="admin_boompay_mode_auto":
         # Never allow a UI/configuration toggle to activate a partially
