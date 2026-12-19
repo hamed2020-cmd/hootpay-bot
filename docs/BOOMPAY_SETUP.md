@@ -53,6 +53,8 @@ The Telegram Manual storefront is implemented on this feature branch: admins syn
 
 - Manual Telegram storefront is available in this feature branch only; it is not live until a deployment is explicitly approved.
 - Manual fulfillment is the only implemented customer checkout mode and must not call `POST /v1/orders`.
+- BoomPay checkout, customer-input collection, and admin fulfillment are restricted to private Telegram chats. Group messages are not accepted for these flows.
+- If an encrypted customer delivery cannot be decrypted (for example, after an incorrect `WEBHOOK_SECRET` rotation), the customer's order history displays a clear support warning instead of silently hiding the delivery or presenting it as an empty result.
 - Automatic fulfillment must remain disabled until every activation gate above is verified.
 - If Redis is unavailable, new financial orders must fail closed; process-local memory is not an acceptable balance ledger.
 - A successful Vercel build is not evidence that real Telegram, Redis, or BoomPay financial flows have passed integration testing.

@@ -183,7 +183,7 @@ Hoot Pay starts in **Manual** mode because the operator does not initially maint
 4. The operator places the corresponding order with BoomPay manually, outside the automated Hoot Pay-to-BoomPay order-creation flow.
 5. The operator records the outcome in Hoot Pay. On successful fulfillment, the operator marks the order completed and enters/attaches the delivery result where applicable. If the operator cannot fulfill it, the order is rejected/failed and the customer's reservation is released/refunded exactly once.
 
-In Manual mode, Hoot Pay **must not call POST /v1/orders automatically**. The order must remain clearly distinguishable from a provider-submitted order; do not fabricate a BoomPay order code or provider status.
+In Manual mode, Hoot Pay **must not call POST /v1/orders automatically**. Customer checkout and fulfillment data entry are restricted to private Telegram chats; delivery decryption failures must be surfaced to the order owner as an explicit support warning. The order must remain clearly distinguishable from a provider-submitted order; do not fabricate a BoomPay order code or provider status.
 
 ### Future mode: Automatic
 
