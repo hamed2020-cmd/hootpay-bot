@@ -64,7 +64,12 @@ class AdminBoomPaySettingsTests(unittest.TestCase):
 
     def test_base_url_requires_https_public_host_and_is_persisted(self):
         self.assertTrue(bot.save_boompay_base_url("https://sandbox.boompay.example/v1"))
-        self.assertEqual(bot.get_boompay_base_url(), "https://sandbox.boompay.example/v1")
+        # The HTTP client appends /v1 endpoints, so a pasted /v1 suffix
+        # must be normalized rather than duplicated in the final request URL.
+        self.assertEqual(bot.get_boompay_base_url(), "https://sandbox.boompay.example")
+        self.assertTrue(bot.save_boompay_base_url("https://sandbox.boompay.example/"))
+        self.assertEqual(bot.get_boompay_base_url(), "https://sandbox.boompay.example")
+        self.assertFalse(bot.save_boompay_base_url("https://sandbox.boompay.example/custom"))
         self.assertFalse(bot.save_boompay_base_url("http://api.example.com"))
         self.assertFalse(bot.save_boompay_base_url("https://user:pass@api.example.com"))
         self.assertFalse(bot.save_boompay_base_url("https://localhost"))
