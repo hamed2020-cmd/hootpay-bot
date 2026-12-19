@@ -210,43 +210,54 @@ local action = ARGV[2]
 if marker then
     if marker == action then return 2 else return 0 end
 end
+
+-- Decode and validate every record before writing anything.
 local buyer_raw = redis.call('GET', KEYS[2])
 if not buyer_raw then return -1 end
 local buyer = cjson.decode(buyer_raw)
+local seller, total, ledger, products
+if action == 'done' then
+    local seller_raw = redis.call('GET', KEYS[3])
+    if not seller_raw then return -2 end
+    seller = cjson.decode(seller_raw)
+    local total_raw = redis.call('GET', KEYS[4])
+    total = total_raw and tonumber(cjson.decode(total_raw)) or 0
+    local ledger_raw = redis.call('GET', KEYS[5])
+    ledger = ledger_raw and cjson.decode(ledger_raw) or {}
+else
+    local products_raw = redis.call('GET', KEYS[6])
+    if not products_raw then return -3 end
+    products = cjson.decode(products_raw)
+end
+
 local price = tonumber(ARGV[11]) or 0
 buyer.held = math.max(0, (tonumber(buyer.held) or 0) - price)
 if action == 'done' then
     local orders = buyer.orders or {}
     table.insert(orders, cjson.decode(ARGV[7]))
     buyer.orders = orders
+    seller.earnings = math.floor(((tonumber(seller.earnings) or 0) + (tonumber(ARGV[6]) or 0)) * 100 + 0.5) / 100
+    total = math.floor((total + (tonumber(ARGV[5]) or 0)) * 100 + 0.5) / 100
+    table.insert(ledger, {order=ARGV[1], seller=ARGV[12], gross=tonumber(ARGV[3]), rate=tonumber(ARGV[4]), commission=tonumber(ARGV[5]), seller_net=tonumber(ARGV[6]), time=tonumber(ARGV[13])})
 else
     buyer.topup = (tonumber(buyer.topup) or 0) + (tonumber(ARGV[8]) or 0)
     buyer.earnings = (tonumber(buyer.earnings) or 0) + (tonumber(ARGV[9]) or 0)
-end
-if action == 'done' then
-    local seller_raw = redis.call('GET', KEYS[3])
-    if not seller_raw then return redis.error_reply('seller record missing') end
-    local seller = cjson.decode(seller_raw)
-    seller.earnings = math.floor(((tonumber(seller.earnings) or 0) + (tonumber(ARGV[6]) or 0)) * 100 + 0.5) / 100
-    redis.call('SET', KEYS[3], cjson.encode(seller))
-    local total_raw = redis.call('GET', KEYS[4])
-    local total = total_raw and tonumber(cjson.decode(total_raw)) or 0
-    total = math.floor((total + (tonumber(ARGV[5]) or 0)) * 100 + 0.5) / 100
-    redis.call('SET', KEYS[4], cjson.encode(total))
-    local ledger_raw = redis.call('GET', KEYS[5])
-    local ledger = ledger_raw and cjson.decode(ledger_raw) or {}
-    table.insert(ledger, {order=ARGV[1], seller=ARGV[12], gross=tonumber(ARGV[3]), rate=tonumber(ARGV[4]), commission=tonumber(ARGV[5]), seller_net=tonumber(ARGV[6]), time=tonumber(ARGV[13])})
-    redis.call('SET', KEYS[5], cjson.encode(ledger))
-else
-    local products_raw = redis.call('GET', KEYS[6])
-    if not products_raw then return redis.error_reply('products record missing') end
-    local products = cjson.decode(products_raw)
+    local found = false
     for _, product in ipairs(products) do
         if tostring(product.id) == ARGV[10] then
             product.stock = (tonumber(product.stock) or 0) + 1
+            found = true
             break
         end
     end
+    if not found then return -4 end
+end
+
+if action == 'done' then
+    redis.call('SET', KEYS[3], cjson.encode(seller))
+    redis.call('SET', KEYS[4], cjson.encode(total))
+    redis.call('SET', KEYS[5], cjson.encode(ledger))
+else
     redis.call('SET', KEYS[6], cjson.encode(products))
 end
 redis.call('SET', KEYS[2], cjson.encode(buyer))
