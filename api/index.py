@@ -1,5 +1,7 @@
-import os, json, requests, re, html, time, hmac, uuid
+import os, json, requests, re, html, time, hmac, uuid, hashlib, base64
 from flask import Flask, request, jsonify
+from cryptography.fernet import Fernet, InvalidToken
+from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured
 app = Flask(__name__)
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMIN_ID = os.environ.get("ADMIN_ID", "")
@@ -21,6 +23,63 @@ except:
 
 def is_admin(uid):
     return str(ADMIN_ID) != "" and str(uid) == str(ADMIN_ID)
+
+def boompay_fernet():
+    # Reuse the dedicated webhook secret as the encryption root; never store
+    # the provider key in plaintext or in process-local fallback memory.
+    if not WEBHOOK_SECRET or len(WEBHOOK_SECRET) < 32:
+        return None
+    derived = base64.urlsafe_b64encode(hashlib.sha256(
+        ("hootpay-boompay-settings:" + WEBHOOK_SECRET).encode("utf-8")
+    ).digest())
+    return Fernet(derived)
+
+def save_boompay_api_key(api_key):
+    if not redis or REDIS_DOWN:
+        return False
+    cipher = boompay_fernet()
+    if cipher is None:
+        return False
+    try:
+        encrypted = cipher.encrypt(api_key.encode("utf-8")).decode("ascii")
+        redis.set("hootpay:settings:boompay_api_key_enc", encrypted)
+        return True
+    except Exception:
+        return False
+
+def load_boompay_api_key():
+    if not redis or REDIS_DOWN:
+        return None
+    cipher = boompay_fernet()
+    if cipher is None:
+        return None
+    try:
+        encrypted = redis.get("hootpay:settings:boompay_api_key_enc")
+        if not encrypted:
+            return None
+        if isinstance(encrypted, bytes):
+            encrypted = encrypted.decode("ascii")
+        return cipher.decrypt(encrypted.encode("ascii")).decode("utf-8")
+    except (InvalidToken, UnicodeError, ValueError):
+        return None
+    except Exception:
+        return None
+
+def delete_boompay_api_key():
+    if not redis or REDIS_DOWN:
+        return False
+    try:
+        redis.delete("hootpay:settings:boompay_api_key_enc")
+        return True
+    except Exception:
+        return False
+
+def telegram_delete_message(chat_id, message_id):
+    try:
+        tg("deleteMessage", {"chat_id": chat_id, "message_id": message_id})
+    except Exception:
+        pass
+
 def esc(s):
     return html.escape(str(s), quote=False) if s is not None else ""
 def check_rate(uid):
@@ -889,6 +948,7 @@ def admin_panel(chat_id):
         [{"text":f"بيع معلق ({len(ps)})","callback_data":"admin_sell"},{"text":f"شحن معلق ({len(pt)})","callback_data":"admin_topup"}],
         [{"text":f"سحب معلق ({len(pw)})","callback_data":"admin_withdraw"},{"text":"➕ إضافة خدمة","callback_data":"admin_add"}],
         [{"text":f"💸 عمولة السوق: {get_marketplace_commission_rate():g}%","callback_data":"admin_commission"}],
+        [{"text":"🔐 إعدادات مزود BoomPay","callback_data":"admin_boompay"}],
         [{"text":"🔍 بحث ب ID مستخدم","callback_data":"admin_search"}],
         [{"text":"🗑 مسح كل المنتجات","callback_data":"admin_wipe"}],
     ])
@@ -901,6 +961,40 @@ def handle_cb(uid, chat_id, msg_id, data):
     if data=="admin_wipe":
         if wipe_all(): edit(chat_id, msg_id, "✅ اتمسحت منتجات المتجر وأقسامه.")
         else: edit(chat_id, msg_id, "⚠️ لا يمكن مسح المتجر الآن: قاعدة البيانات غير متاحة أو توجد طلبات شراء معلقة. عالج الطلبات أولاً.")
+    elif data=="admin_boompay":
+        configured = load_boompay_api_key() is not None
+        status = "🔐 مفتاح محفوظ ومشفّر" if configured else "⚪ لم يتم ضبط المفتاح"
+        edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\\n\\nالحالة: {status}\\nالمفتاح لا يظهر بعد الحفظ.\\n\\nاختر الإجراء:", [
+            [{"text":"➕ إضافة / تغيير مفتاح API","callback_data":"admin_boompay_set"}],
+            [{"text":"🔎 اختبار الاتصال","callback_data":"admin_boompay_test"}],
+            [{"text":"🗑 حذف المفتاح","callback_data":"admin_boompay_clear"}],
+            [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}],
+        ])
+    elif data=="admin_boompay_set":
+        if not redis or REDIS_DOWN:
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم طلب المفتاح أو حفظه."); return
+        if boompay_fernet() is None:
+            edit(chat_id, msg_id, "⚠️ إعداد WEBHOOK_SECRET غير مكتمل. يلزم سر عشوائي قوي (32 حرفًا على الأقل) لتشفير المفتاح قبل حفظه."); return
+        save_state(uid, {"step":"boompay_api_key"})
+        edit(chat_id, msg_id, "🔑 ابعت مفتاح BoomPay API في الرسالة التالية.\\n\\nسيتم تشفيره وحفظه في Redis، ومحاولة حذف رسالتك فور استلامها. لن أعرض المفتاح مرة أخرى.")
+    elif data=="admin_boompay_test":
+        key = load_boompay_api_key()
+        if not key:
+            edit(chat_id, msg_id, "⚠️ لا يوجد مفتاح محفوظ، أو تعذر فك تشفيره. راجع إعدادات BoomPay."); return
+        try:
+            BoomPayClient(api_key=key).get_balance()
+            edit(chat_id, msg_id, "✅ اتصال BoomPay ناجح والمفتاح مقبول.")
+        except BoomPayNotConfigured:
+            edit(chat_id, msg_id, "⚠️ إعداد المفتاح غير مكتمل.")
+        except BoomPayError:
+            edit(chat_id, msg_id, "❌ تعذر التحقق من اتصال BoomPay. راجع المفتاح أو حالة خدمة المزوّد.")
+        except Exception:
+            edit(chat_id, msg_id, "❌ تعذر اختبار الاتصال حاليًا.")
+    elif data=="admin_boompay_clear":
+        if delete_boompay_api_key():
+            edit(chat_id, msg_id, "✅ تم حذف مفتاح BoomPay المحفوظ.")
+        else:
+            edit(chat_id, msg_id, "⚠️ تعذر حذف المفتاح لأن قاعدة البيانات غير متاحة.")
     elif data=="admin_commission":
         rate=get_marketplace_commission_rate()
         total=get_marketplace_commission_total()
@@ -1229,6 +1323,18 @@ def handle_text(uid, chat_id, text):
     if text in ("🆘 الدعم","الدعم"): send(chat_id, f"🆘 الدعم: {SUPPORT}"); return
     st=get_state(uid); step=st.get("step")
     if not step: send(chat_id, "استخدم القائمة بالأسفل."); return
+    if step=="boompay_api_key":
+        if not is_admin(uid):
+            clear_state(uid); telegram_delete_message(chat_id, request.json.get("message", {}).get("message_id")); return
+        api_key = text.strip()
+        telegram_delete_message(chat_id, request.json.get("message", {}).get("message_id"))
+        if not api_key or len(api_key) > 4096 or any(ch.isspace() for ch in api_key):
+            send(chat_id, "❌ المفتاح غير صالح. ابعت قيمة API Key فقط بدون مسافات أو أسطر."); return
+        if not save_boompay_api_key(api_key):
+            send(chat_id, "⚠️ لم يتم حفظ المفتاح. تأكد من اتصال Redis وإعداد WEBHOOK_SECRET. لم يتم تخزينه في الذاكرة المؤقتة."); return
+        clear_state(uid)
+        send(chat_id, "✅ تم حفظ مفتاح BoomPay مشفّرًا. استخدم «اختبار الاتصال» للتأكد من صلاحيته.")
+        return
     if step=="market_commission":
         if not redis or REDIS_DOWN:
             send(chat_id, "⚠️ تعذر حفظ العمولة لأن قاعدة البيانات غير متاحة. لم يتم تغيير النسبة."); return
