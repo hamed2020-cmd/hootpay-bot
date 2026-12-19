@@ -969,7 +969,7 @@ def refresh_boompay_catalog():
         product["fx_rate"] = str(rate)
         product["fx_date"] = rate_date
         items.append(product)
-    snapshot = {"updated_at": int(time.time()), "fx_rate": str(rate),
+    snapshot = {"updated_at": int(time.time()), "version": uuid.uuid4().hex[:8], "fx_rate": str(rate),
                 "fx_date": rate_date, "products": items}
     redis.set(BOOMPAY_CATALOG_KEY, json.dumps(snapshot, ensure_ascii=False))
     return snapshot
@@ -1117,7 +1117,7 @@ def boompay_store_keyboard():
     kb=[]
     for index,item in enumerate(products[:30]):
         kb.append([{"text":f"🛍 {item.get('name') or item.get('provider_id')} — {item.get('customer_price_egp')} ج",
-                    "callback_data":f"bp_item:{index}"}])
+                    "callback_data":f"bp_item:{index}:{snapshot.get('version', '')}"}])
     return kb
 
 def tg(m,d):
@@ -1290,20 +1290,24 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data.startswith("bp_item:"):
         snapshot=get_boompay_catalog()
         products=snapshot.get("products",[]) if snapshot else []
-        try: index=int(data.split(":",1)[1])
+        parts=data.split(":")
+        try: index=int(parts[1])
         except: index=-1
-        if index<0 or index>=len(products) or time.time()-int(snapshot.get("updated_at",0))>21600:
+        version=parts[2] if len(parts)>2 else ""
+        if version!=str(snapshot.get("version","") if snapshot else "") or index<0 or index>=len(products) or time.time()-int(snapshot.get("updated_at",0))>21600:
             edit(chat_id,msg_id,"⚠️ الكتالوج غير متاح أو انتهت صلاحيته. اطلب من الأدمن تحديثه."); return
         item=products[index]
-        edit(chat_id,msg_id,f"🛍 <b>${esc(item.get('name') or item.get('provider_id'))}</b>\\n\\n💵 سعر المزود: ${esc(item.get('price_usd'))}\\n💰 سعر العميل: ${esc(item.get('customer_price_egp'))} ج\\n📅 سعر الصرف بتاريخ: ${esc(item.get('fx_date'))}\\n\\nالتنفيذ يدوي بعد حجز المبلغ ومراجعة الأدمن.",[[{"text":"🛒 اطلب المنتج","callback_data":f"bp_buy:{index}"}],[{"text":"⬅ متجر BoomPay","callback_data":"bp_store"}]])
+        edit(chat_id,msg_id,f"🛍 <b>${esc(item.get('name') or item.get('provider_id'))}</b>\\n\\n💵 سعر المزود: ${esc(item.get('price_usd'))}\\n💰 سعر العميل: ${esc(item.get('customer_price_egp'))} ج\\n📅 سعر الصرف بتاريخ: ${esc(item.get('fx_date'))}\\n\\nالتنفيذ يدوي بعد حجز المبلغ ومراجعة الأدمن.",[[{"text":"🛒 اطلب المنتج","callback_data":f"bp_buy:{index}:{version}"}],[{"text":"⬅ متجر BoomPay","callback_data":"bp_store"}]])
     elif data.startswith("bp_buy:"):
         if not redis or REDIS_DOWN:
             edit(chat_id,msg_id,"⚠️ الشراء متوقف لحماية رصيدك؛ قاعدة البيانات غير متاحة."); return
         snapshot=get_boompay_catalog()
         products=snapshot.get("products",[]) if snapshot else []
-        try: index=int(data.split(":",1)[1])
+        parts=data.split(":")
+        try: index=int(parts[1])
         except: index=-1
-        if index<0 or index>=len(products) or time.time()-int(snapshot.get("updated_at",0))>21600:
+        version=parts[2] if len(parts)>2 else ""
+        if version!=str(snapshot.get("version","") if snapshot else "") or index<0 or index>=len(products) or time.time()-int(snapshot.get("updated_at",0))>21600:
             edit(chat_id,msg_id,"⚠️ سعر المنتج أو الكتالوج قديم. لم يتم حجز أي مبلغ؛ اطلب تحديث الكتالوج."); return
         item=products[index]
         order,error=reserve_boompay_order_atomic(uid,item,uuid.uuid4().hex[:16])
