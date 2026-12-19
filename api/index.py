@@ -1313,7 +1313,14 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not order:
             edit(chat_id,msg_id,"الطلب غير موجود أو اتعالج بالفعل."); return
         save_state(uid,{"step":"boompay_fulfill","oid":oid})
-        edit(chat_id,msg_id,"ابعت في رسالة واحدة: رقم مرجع الطلب عند المزود ثم | ثم بيانات التسليم للعميل.\\nمثال: BP-123 | كود التفعيل أو بيانات الحساب")
+        customer_data=decrypt_boompay_customer_data(order)
+        if isinstance(customer_data,dict):
+            customer_lines="\\n".join("• "+esc(k)+": "+esc(v) for k,v in customer_data.items())
+        elif isinstance(customer_data,str):
+            customer_lines=esc(customer_data)
+        else:
+            customer_lines=""
+        edit(chat_id,msg_id,"📋 <b>بيانات العميل للطلب</b>\\n"+(customer_lines or "لا توجد بيانات إضافية.")+"\\n\\nابعت: مرجع الطلب عند المزود ثم | ثم بيانات التسليم للعميل.\\nمثال: BP-123 | كود التفعيل")
     elif data.startswith("bp_admin_no:"):
         if chat_type != "private":
             edit(chat_id,msg_id,"⚠️ معالجة طلبات BoomPay متاحة في المحادثة الخاصة مع البوت فقط."); return
