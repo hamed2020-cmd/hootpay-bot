@@ -1774,7 +1774,7 @@ def boompay_qstash_worker_endpoint():
     signature = request.headers.get("Upstash-Signature", "")
     if not verify_qstash_request(raw_body, signature, QSTASH_WORKER_URL):
         return jsonify({"ok": False}), 403
-    result = run_boompay_worker()
+    result = run_boompay_worker(limit=5)
     if not result.get("ok"):
         return jsonify(result), 503
     if _boompay_has_automatic_work():
