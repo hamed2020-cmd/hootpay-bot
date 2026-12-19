@@ -1102,8 +1102,7 @@ def encrypt_boompay_customer_data(value):
         return cipher.encrypt(raw.encode("utf-8")).decode("ascii")
     except Exception: return None
 
-def decrypt_boompay_customer_data(order):
-    encrypted=order.get("customer_data_enc")
+def decrypt_boompay_customer_value(encrypted):
     if not encrypted: return {}
     cipher=boompay_fernet()
     if cipher is None: return {}
@@ -1111,6 +1110,9 @@ def decrypt_boompay_customer_data(order):
         value=json.loads(cipher.decrypt(str(encrypted).encode("ascii")).decode("utf-8"))
         return value if isinstance(value,(dict,str)) else {}
     except Exception: return {}
+
+def decrypt_boompay_customer_data(order):
+    return decrypt_boompay_customer_value(order.get("customer_data_enc"))
 
 def decrypt_boompay_delivery(order):
     encrypted = order.get("delivery")
@@ -1768,7 +1770,9 @@ def handle_text(uid, chat_id, text):
     if not step: send(chat_id, "استخدم القائمة بالأسفل."); return
     if step=="boompay_customer_data":
         snapshot=get_boompay_catalog()
-        fields=st.get("fields") or []; values=st.get("values") or {}
+        fields=st.get("fields") or []
+        values=decrypt_boompay_customer_value(st.get("values_enc"))
+        if not isinstance(values,dict): values={}
         try: field_index=int(st.get("field_index",0))
         except (TypeError,ValueError):
             clear_state(uid); send(chat_id,"⚠️ انتهت جلسة إدخال البيانات. ابدأ الطلب من جديد."); return
@@ -1781,7 +1785,11 @@ def handle_text(uid, chat_id, text):
             send(chat_id,"❌ القيمة غير صالحة. ابعت قيمة من 1 إلى 1000 حرف."); return
         values[str(fields[field_index])]=value; field_index+=1
         if field_index<len(fields):
-            st["values"]=values; st["field_index"]=field_index; save_state(uid,st)
+            encrypted_values=encrypt_boompay_customer_data(values)
+            if encrypted_values is None:
+                clear_state(uid); send(chat_id,"⚠️ تعذر تشفير البيانات بأمان. لم يتم حجز أي مبلغ."); return
+            st.pop("values",None); st["values_enc"]=encrypted_values
+            st["field_index"]=field_index; save_state(uid,st)
             send(chat_id,f"📝 اكتب قيمة: <b>{esc(fields[field_index])}</b>"); return
         version=str(st.get("catalog_version","")); products=snapshot.get("products",[]) if snapshot else []
         try: product_index=int(st.get("product_index",-1))
