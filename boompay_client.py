@@ -99,37 +99,71 @@ class BoomPayClient:
         if response.status_code == 401:
             raise BoomPayError("BoomPay rejected the configured credentials.")
         if response.status_code == 403:
-            # Surface only a short, sanitized provider diagnostic. Never expose
-            # headers, request data, or arbitrary response bodies to the admin UI.
-            diagnostic = ""
+            # Extract a short diagnostic from JSON, plain text, or HTML gateway
+            # responses. Never expose credentials or arbitrary response headers.
+            import re
+            import html
+            diagnostic_parts = []
             try:
                 payload = response.json()
-                if isinstance(payload, dict):
-                    code = payload.get("code")
-                    error = payload.get("error")
-                    message = payload.get("message") or payload.get("detail")
-                    if isinstance(error, dict):
-                        code = code or error.get("code")
-                        message = message or error.get("message")
-                    elif isinstance(error, str):
-                        code = code or error
-                    if isinstance(code, str):
-                        import re
-                        safe_code = re.sub(r"[^A-Za-z0-9_.-]", "", code)[:48]
-                        if safe_code:
-                            diagnostic = f" ({safe_code})"
-                    if isinstance(message, str):
-                        import re
-                        safe_message = message[:240]
-                        safe_message = re.sub(r"(?i)(bearer\\s+)[^\\s,;]+", r"\\1[redacted]", safe_message)
-                        safe_message = re.sub(r"(?i)(api[-_ ]?key\\s*[:=]?\\s*)[^\\s,;]+", r"\\1[redacted]", safe_message)
-                        safe_message = re.sub(r"(?i)bp_[A-Za-z0-9_-]+", "[redacted]", safe_message)
-                        safe_message = re.sub(r"[^\\w\\s.,:;()/_-]", "", safe_message, flags=re.UNICODE)[:180].strip()
-                        if safe_message:
-                            diagnostic += f": {safe_message}"
-            except (ValueError, AttributeError, TypeError):
-                pass
-            raise BoomPayError("BoomPay denied this API request (HTTP 403)" + diagnostic + ".")
+            except (ValueError, TypeError):
+                payload = None
+
+            if isinstance(payload, dict):
+                def collect_error_fields(value, depth=0):
+                    if depth > 3 or not isinstance(value, dict):
+                        return
+                    for key in ("code", "error_code", "type", "message", "detail",
+                                "error_description", "reason", "title", "error"):
+                        item = value.get(key)
+                        if isinstance(item, str) and item.strip():
+                            diagnostic_parts.append(item.strip())
+                        elif isinstance(item, dict):
+                            collect_error_fields(item, depth + 1)
+                collect_error_fields(payload)
+                for nested_key in ("data", "errors", "meta"):
+                    nested = payload.get(nested_key)
+                    if isinstance(nested, dict):
+                        collect_error_fields(nested, 1)
+                    elif isinstance(nested, list):
+                        for item in nested[:3]:
+                            collect_error_fields(item, 1)
+            elif isinstance(response.text, str):
+                raw = response.text[:1200]
+                # Strip markup commonly returned by reverse proxies/WAF pages.
+                raw = re.sub(r"(?is)<(script|style).*?</\\1>", " ", raw)
+                raw = re.sub(r"(?s)<[^>]+>", " ", raw)
+                raw = html.unescape(raw)
+                raw = re.sub(r"\\s+", " ", raw).strip()
+                if raw:
+                    diagnostic_parts.append(raw[:240])
+
+            safe_parts = []
+            for item in diagnostic_parts:
+                value = str(item)[:300]
+                value = re.sub(r"(?i)(bearer\\s+)[^\\s,;]+", r"\\1[redacted]", value)
+                value = re.sub(r"(?i)(api[-_ ]?key\\s*[:=]?\\s*)[^\\s,;]+", r"\\1[redacted]", value)
+                value = re.sub(r"(?i)bp_[A-Za-z0-9_-]+", "[redacted]", value)
+                value = re.sub(r"(?i)(token|secret|password)(\\s*[:=]\\s*)[^\\s,;]+", r"\\1\\2[redacted]", value)
+                value = re.sub(r"[^\\w\\s.,:;()/_-]", "", value, flags=re.UNICODE)
+                value = value.strip()
+                if value and value not in safe_parts:
+                    safe_parts.append(value)
+            content_type = response.headers.get("Content-Type", "").split(";")[0][:48]
+            request_id = (response.headers.get("X-Request-ID")
+                          or response.headers.get("X-Correlation-ID")
+                          or response.headers.get("CF-Ray") or "")
+            request_id = re.sub(r"[^A-Za-z0-9_.-]", "", request_id)[:64]
+            metadata = []
+            if content_type:
+                metadata.append("type=" + content_type)
+            if request_id:
+                metadata.append("request_id=" + request_id)
+            details = "; ".join(safe_parts[:2])
+            if metadata:
+                details = (details + " | " if details else "") + ", ".join(metadata)
+            suffix = ": " + details if details else ""
+            raise BoomPayError("BoomPay denied this API request (HTTP 403)" + suffix + ".")
         if response.status_code == 402:
             raise BoomPayError("BoomPay reseller wallet has insufficient funds.")
         if response.status_code == 404:
