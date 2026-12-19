@@ -370,15 +370,19 @@ def handle_cb(uid, chat_id, msg_id, data):
         if not lst: edit(chat_id, msg_id, "مفيش طلبات شراء معلقة."); return
         kb=[]
         for i,x in enumerate(lst):
-            kb.append([{"text":f"✅ تأكيد - {esc(x['name'])[:20]} - {esc(x['price'])} ج","callback_data":f"ao_ok:{i}"}])
-            kb.append([{"text":f"❌ رفض - ID: {esc(x['uid'])}","callback_data":f"ao_no:{i}"}])
+            kb.append([{"text":f"✅ تأكيد - {esc(x['name'])[:20]} - {esc(x['price'])} ج","callback_data":f"ao_ok:{x.get('oid', i)}"}])
+            kb.append([{"text":f"❌ رفض - ID: {esc(x['uid'])}","callback_data":f"ao_no:{x.get('oid', i)}"}])
         kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
         edit(chat_id, msg_id, f"📦 <b>طلبات شراء معلقة: {len(lst)}</b>\n\nدوس تأكيد عشان تخصم وتتم الطلب، او رفض عشان الفلوس ترجع للعميل.", kb)
         for i,x in enumerate(lst):
             send(ADMIN_ID, f"📦 <b>طلب شراء #{i}</b>\n\n🛒 <b>المنتج:</b> {esc(x['name'])}\n💰 <b>السعر:</b> {esc(x['price'])} ج\n🆔 <b>ID العميل:</b> {esc(x['uid'])}\n📦 <b>ID المنتج:</b> {esc(x['pid'])}")
     elif data.startswith("ao_ok:"):
-        i=int(data[6:]); lst=get_list("hootpay:pending_orders")
-        if i>=len(lst): edit(chat_id, msg_id, "اتعالج خلاص."); return
+        order_ref=data[6:]; lst=get_list("hootpay:pending_orders")
+        i=next((n for n,item in enumerate(lst) if str(item.get("oid",""))==order_ref), None)
+        if i is None:
+            try: i=int(order_ref)
+            except: i=None
+        if i is None or i<0 or i>=len(lst): edit(chat_id, msg_id, "اتعالج خلاص."); return
         x=lst.pop(i); save_list("hootpay:pending_orders", lst)
         u=get_user(str(x["uid"])); u["held"]=max(0, u.get("held",0)-x["price"]); u["orders"].append({"name":x["name"],"price":x["price"],"status":"done"}); save_user(u)
         if x.get("seller"):
@@ -396,8 +400,12 @@ def handle_cb(uid, chat_id, msg_id, data):
         send(str(x["uid"]), f"✅ <b>تم اكتمال طلبك!</b>\n\n🛒 {esc(x['name'])}\n💰 {esc(x['price'])} ج اتخصمت من رصيدك\n\nللاستلام تواصل مع الدعم: {SUPPORT}")
         edit(chat_id, msg_id, f"✅ تم تأكيد الطلب وخصم {esc(x['price'])} ج من العميل {esc(x['uid'])}.")
     elif data.startswith("ao_no:"):
-        i=int(data[6:]); lst=get_list("hootpay:pending_orders")
-        if i>=len(lst): edit(chat_id, msg_id, "اتعالج خلاص."); return
+        order_ref=data[6:]; lst=get_list("hootpay:pending_orders")
+        i=next((n for n,item in enumerate(lst) if str(item.get("oid",""))==order_ref), None)
+        if i is None:
+            try: i=int(order_ref)
+            except: i=None
+        if i is None or i<0 or i>=len(lst): edit(chat_id, msg_id, "اتعالج خلاص."); return
         x=lst.pop(i); save_list("hootpay:pending_orders", lst)
         u=get_user(str(x["uid"])); u["topup"]+=x.get("use_top",0); u["earnings"]+=x.get("use_earn",0); u["held"]=max(0, u.get("held",0)-x["price"]); save_user(u)
         prods=get_products()
@@ -472,7 +480,7 @@ def handle_cb(uid, chat_id, msg_id, data):
         need=p["price"]; use_top=min(u["topup"], need); use_earn=need-use_top
         u["topup"]-=use_top; u["earnings"]-=use_earn; u["held"]=u.get("held",0)+p["price"]; save_user(u)
         p["stock"]-=1; save_products(prods)
-        lst=get_list("hootpay:pending_orders"); oid=str(len(lst)+1000)+str(uid)[-3:]
+        lst=get_list("hootpay:pending_orders"); oid=uuid.uuid4().hex[:16]
         order={"oid":oid,"uid":uid,"pid":pid,"name":p["name"],"price":p["price"],"use_top":use_top,"use_earn":use_earn,"seller":p.get("seller")}
         if p.get("seller"): order["commission_rate"]=get_marketplace_commission_rate()
         lst.append(order); save_list("hootpay:pending_orders", lst)
