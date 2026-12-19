@@ -1019,7 +1019,13 @@ def handle_text(uid, chat_id, text):
         if amt is None: send(chat_id, "اكتب مبلغ أكبر من صفر"); return
         st["amount"]=amt; st["step"]="topup_proof"; save_state(uid, st); num=VOD_NUMBER if st['method']=="فودافون كاش" else ETS_NUMBER; send(chat_id, f"حول {esc(amt)} ج على الرقم ده:\n{num}\n\nبعد ما تحول، هتجيلك رسالة فيها رقم العملية، انسخه وابعته هنا:")
     elif step=="topup_proof":
-        lst=get_list("hootpay:pending_topup"); lst.append({"uid":uid,"amount":st["amount"],"method":st["method"],"proof":text[:100]}); save_list("hootpay:pending_topup", lst); clear_state(uid); send(chat_id, f"⏳ اتبعت للأدمن وفي انتظار التأكيد.\n\nلو مستعجل تواصل مع الدعم: {SUPPORT}"); send(ADMIN_ID, f"💰 شحن جديد\nمن: {esc(uid)}\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nإثبات: {esc(text[:100])}")
+        item={"oid":uuid.uuid4().hex[:16],"uid":uid,"amount":st["amount"],"method":st["method"],"proof":text[:100]}
+        if not submit_topup_atomic(item):
+            send(chat_id,"⚠️ تعذر إرسال طلب الشحن بأمان بسبب مشكلة في قاعدة البيانات. حاول لاحقًا.")
+            return
+        clear_state(uid)
+        send(chat_id, f"⏳ اتبعت للأدمن وفي انتظار التأكيد.\\n\\nلو مستعجل تواصل مع الدعم: {SUPPORT}")
+        send(ADMIN_ID, f"💰 شحن جديد\\nمن: {esc(uid)}\\nالمبلغ: {esc(st['amount'])} ج\\nالطريقة: {esc(st['method'])}\\nإثبات: {esc(text[:100])}")
     elif step=="sell_platform":
         found=find_cat(text, include_hidden=False)
         if not found:
@@ -1048,12 +1054,27 @@ def handle_text(uid, chat_id, text):
     elif step=="withdraw_amount":
         amt=valid_amount(text)
         if amt is None: send(chat_id, "اكتب مبلغ أكبر من صفر"); return
+        if not redis or REDIS_DOWN:
+            send(chat_id,"⚠️ السحب متوقف مؤقتًا لحماية رصيدك بسبب عدم اتصال قاعدة البيانات.")
+            return
         u=get_user(uid)
         if amt>u["earnings"]: send(chat_id, f"❌ أرباحك المتاحة {esc(u['earnings'])} ج بس."); return
-        u["earnings"]-=amt; save_user(u); st["amount"]=amt; st["step"]="withdraw_method"; save_state(uid, st); send(chat_id, "اكتب فودافون أو اتصالات:")
-    elif step=="withdraw_method": st["method"]=text.strip()[:20]; st["step"]="withdraw_number"; save_state(uid, st); send(chat_id, "ابعت رقم الكاش:")
+        st["amount"]=amt; st["step"]="withdraw_method"; save_state(uid, st); send(chat_id, "اكتب فودافون أو اتصالات:")
+    elif step=="withdraw_method":
+        method=text.strip()[:20]
+        if method not in ("فودافون","اتصالات","فودافون كاش","اتصالات كاش"):
+            send(chat_id,"اكتب فودافون أو اتصالات.")
+            return
+        st["method"]=method; st["step"]="withdraw_number"; save_state(uid, st); send(chat_id, "ابعت رقم الكاش:")
     elif step=="withdraw_number":
-        lst=get_list("hootpay:pending_withdraw"); lst.append({"uid":uid,"amount":st["amount"],"method":st["method"],"number":text.strip()[:20]}); save_list("hootpay:pending_withdraw", lst); clear_state(uid); send(chat_id, "⏳ اتبعت للأدمن."); send(ADMIN_ID, f"🏧 سحب\nمن: {esc(uid)}\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nالرقم: {esc(text.strip()[:20])}")
+        item={"oid":uuid.uuid4().hex[:16],"uid":uid,"amount":st["amount"],"method":st["method"],"number":text.strip()[:20]}
+        ok,error=submit_withdraw_atomic(item)
+        if not ok:
+            send(chat_id,"❌ رصيد الأرباح المتاح لم يعد كافيًا، أو تعذر الاتصال بقاعدة البيانات. لم يتم إرسال طلب السحب.")
+            return
+        clear_state(uid)
+        send(chat_id, "⏳ اتبعت للأدمن وتم حجز المبلغ من أرباحك.")
+        send(ADMIN_ID, f"🏧 سحب\\nمن: {esc(uid)}\\nالمبلغ: {esc(st['amount'])} ج\\nالطريقة: {esc(st['method'])}\\nالرقم: {esc(text.strip()[:20])}")
     elif step=="add_name": st["name"]=text.strip()[:80]; st["step"]="add_cat"; save_state(uid, st); send(chat_id, "ابعت اسم القسم بالانجليزي؟ مثال: TikTok"); return
     elif step=="add_cat":
         found=find_cat(text, include_hidden=True)
