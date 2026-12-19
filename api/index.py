@@ -1917,10 +1917,15 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id,msg_id,f"✅ تمت مزامنة كتالوج BoomPay.\n\nالمنتجات المتاحة: {len(snapshot['products'])}\nسعر الصرف المرجعي: {esc(snapshot['fx_rate'])} ج لكل دولار\nتاريخ السعر: {esc(snapshot['fx_date'])}\n\nتم استبعاد المنتجات غير المتاحة أو غير المؤكدة، ولم يتم إنشاء أي طلب لدى المزود.",[[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}]])
         except BoomPayNotConfigured:
             edit(chat_id,msg_id,"⚠️ أضف مفتاح BoomPay أولاً.")
-        except BoomPayError:
-            edit(chat_id,msg_id,"❌ تعذرت المزامنة. لم يتم تغيير الكتالوج الحالي.")
-        except Exception:
-            edit(chat_id,msg_id,"❌ تعذرت المزامنة أو حفظ الكتالوج بأمان.")
+        except BoomPayError as exc:
+            # BoomPayError messages are sanitized by the provider adapter.
+            diagnostic = str(exc)[:300]
+            print("BOOMPAY CATALOG SYNC FAILED: " + diagnostic)
+            edit(chat_id,msg_id,"❌ تعذرت المزامنة. لم يتم تغيير الكتالوج الحالي.\\n\\nالسبب: " + esc(diagnostic))
+        except Exception as exc:
+            # Do not log arbitrary exception text: it may contain sensitive config.
+            print("BOOMPAY CATALOG SYNC INTERNAL ERROR: " + type(exc).__name__)
+            edit(chat_id,msg_id,"❌ تعذرت المزامنة أو حفظ الكتالوج بأمان. لم يتم تغيير الكتالوج الحالي.\\n\\nكود التشخيص: " + esc(type(exc).__name__))
     elif data=="admin_boompay_orders":
         if not redis or REDIS_DOWN:
             edit(chat_id,msg_id,"⚠️ قاعدة البيانات غير متاحة."); return
