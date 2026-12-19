@@ -35,7 +35,7 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
 
     def test_middle_page_keeps_global_product_indexes_and_both_navigation_buttons(self):
         keyboard = bot.boompay_store_keyboard(self.snapshot, 1)
-        product_rows = [row for row in keyboard if len(row) == 1]
+        product_rows = [row for row in keyboard if row[0]["callback_data"].startswith("bp_item:")]
         self.assertEqual(len(product_rows), 20)
         self.assertEqual(product_rows[0][0]["callback_data"], "bp_item:20:v1234567:1")
         self.assertEqual(product_rows[-1][0]["callback_data"], "bp_item:39:v1234567:1")
