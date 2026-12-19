@@ -43,6 +43,34 @@ class BoomPayClientTests(unittest.TestCase):
             client.get_balance()
         self.assertNotIn("secret", str(ctx.exception))
 
+    def test_documented_boompay_routes_and_base_url(self):
+        cases = [
+            ("get_products", "GET", "https://api.boompay.shop/v1/products"),
+            ("get_balance", "GET", "https://api.boompay.shop/v1/balance"),
+            ("get_orders", "GET", "https://api.boompay.shop/v1/orders"),
+        ]
+        for method_name, http_method, expected_url in cases:
+            session = FakeSession(FakeResponse(200, {}))
+            client = BoomPayClient(api_key="secret", session=session)
+            getattr(client, method_name)()
+            args, kwargs = session.kwargs
+            self.assertEqual(args[0], http_method)
+            self.assertEqual(args[1], expected_url)
+
+        session = FakeSession(FakeResponse(200, {"code": "BP/123"}))
+        client = BoomPayClient(api_key="secret", session=session)
+        client.get_order("BP/123")
+        self.assertEqual(session.kwargs[0][0], "GET")
+        self.assertEqual(session.kwargs[0][1],
+                         "https://api.boompay.shop/v1/orders/BP%2F123")
+
+        session = FakeSession(FakeResponse(200, {"code": "BP-1"}))
+        client = BoomPayClient(api_key="secret", session=session)
+        client.create_order({"product_id": "p1"}, "stable-1")
+        self.assertEqual(session.kwargs[0][0], "POST")
+        self.assertEqual(session.kwargs[0][1],
+                         "https://api.boompay.shop/v1/orders")
+
     def test_order_uses_idempotency_header(self):
         session = FakeSession(FakeResponse(200, {"code": "BP-1"}))
         client = BoomPayClient(api_key="secret", session=session)
