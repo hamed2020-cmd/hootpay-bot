@@ -613,7 +613,7 @@ if not user_raw then return -1 end
 local user=cjson.decode(user_raw)
 local amount=tonumber(ARGV[2]) or 0
 local earnings=tonumber(user.earnings) or 0
-if amount<=0 or earnings<amount then return -2 end
+if amount<=0 then return -2 end
 local raw=redis.call('GET',KEYS[2])
 local list=raw and cjson.decode(raw) or {}
 local item=cjson.decode(ARGV[1])
@@ -623,6 +623,7 @@ for _,existing in ipairs(list) do
         and tostring(existing.number or '')==tostring(item.number or '')
         and tonumber(existing.amount)==amount then return 2 end
 end
+if earnings<amount then return -2 end
 table.insert(list,item)
 user.earnings=math.floor((earnings-amount)*100+0.5)/100
 redis.call('SET',KEYS[1],cjson.encode(user))
