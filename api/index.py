@@ -1584,8 +1584,65 @@ def settle_boompay_order_atomic(oid, action, reference="", delivery=""):
         return 0
 
 BOOMPAY_STORE_PAGE_SIZE = 20
+BOOMPAY_CATEGORY_KEY = "hootpay:boompay:product_categories"
+BOOMPAY_CATEGORIES = {
+    "ai": "🤖 الذكاء الاصطناعي",
+    "design": "🎨 التصميم",
+    "productivity": "📚 الإنتاجية والتعليم",
+    "development": "💻 البرمجة والتطوير",
+    "video_audio": "🎬 الفيديو والصوت",
+    "security": "🔐 VPN والأمان",
+    "other": "📦 خدمات أخرى",
+}
 
-def boompay_store_keyboard(snapshot=None, page=0):
+def get_boompay_category_overrides():
+    if not redis or REDIS_DOWN:
+        return {}
+    try:
+        raw = redis.get(BOOMPAY_CATEGORY_KEY)
+        if isinstance(raw, bytes):
+            raw = raw.decode("utf-8")
+        value = json.loads(raw) if raw else {}
+        return value if isinstance(value, dict) else {}
+    except Exception:
+        return {}
+
+def save_boompay_category_overrides(value):
+    if not redis or REDIS_DOWN or not isinstance(value, dict):
+        return False
+    try:
+        redis.set(BOOMPAY_CATEGORY_KEY, json.dumps(value, ensure_ascii=False))
+        return True
+    except Exception:
+        return False
+
+def classify_boompay_product(item):
+    name = str(item.get("name") or "").lower()
+    groups = [
+        ("ai", ("chatgpt", "gemini", "claude", "grok", "manus", "copilot", "perplexity", "midjourney")),
+        ("design", ("figma", "canva", "adobe", "photoshop", "illustrator", "envato", "freepik", "gamma", "miro")),
+        ("development", ("cursor", "replit", "jetbrains", "github", "warp", "railway", "lovable", "api token", "n8n")),
+        ("video_audio", ("capcut", "kling", "runway", "elevenlabs", "suno", "veo", "invideo", "prime video", "spotify")),
+        ("security", ("vpn", "surfshark", "nord", "expressvpn", "cyberghost")),
+        ("productivity", ("notion", "office 365", "microsoft 365", "turnitin", "grammarly", "google workspace", "zoom")),
+    ]
+    for category, keywords in groups:
+        if any(keyword in name for keyword in keywords):
+            return category
+    return "other"
+
+def boompay_product_category(item, overrides=None):
+    overrides = overrides if isinstance(overrides, dict) else get_boompay_category_overrides()
+    selected = overrides.get(str(item.get("provider_id") or ""))
+    return selected if selected in BOOMPAY_CATEGORIES else classify_boompay_product(item)
+
+def boompay_categories_for_snapshot(snapshot):
+    products = snapshot.get("products", []) if snapshot else []
+    overrides = get_boompay_category_overrides()
+    return {category: sum(1 for item in products if boompay_product_category(item, overrides) == category)
+            for category in BOOMPAY_CATEGORIES}
+
+def boompay_store_keyboard(snapshot=None, page=0, category=None):
     snapshot = snapshot or get_boompay_catalog()
     products = snapshot.get("products", []) if snapshot else []
     if not isinstance(products, list):
@@ -1596,19 +1653,28 @@ def boompay_store_keyboard(snapshot=None, page=0):
         page = 0
     page_count = max(1, (len(products) + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
     page = max(0, min(page, page_count - 1))
-    start = page * BOOMPAY_STORE_PAGE_SIZE
-    end = min(start + BOOMPAY_STORE_PAGE_SIZE, len(products))
     version = snapshot.get("version", "") if snapshot else ""
+    if category in BOOMPAY_CATEGORIES:
+        overrides = get_boompay_category_overrides()
+        indexed_products = [(i, item) for i, item in enumerate(products)
+                            if boompay_product_category(item, overrides) == category]
+    else:
+        indexed_products = list(enumerate(products))
+    page_count = max(1, (len(indexed_products) + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
+    page = max(0, min(page, page_count - 1))
+    start = page * BOOMPAY_STORE_PAGE_SIZE
+    end = min(start + BOOMPAY_STORE_PAGE_SIZE, len(indexed_products))
     kb = []
-    for index in range(start, end):
-        item = products[index]
+    for index, item in indexed_products[start:end]:
         kb.append([{"text":f"🛍 {item.get('name') or item.get('provider_id')} — {item.get('customer_price_egp')} ج",
-                    "callback_data":f"bp_item:{index}:{version}:{page}"}])
+                    "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}"}])
     navigation = []
     if page > 0:
-        navigation.append({"text":"⬅️ السابقة","callback_data":f"bp_page:{page - 1}:{version}"})
+        navigation.append({"text":"⬅️ السابقة","callback_data":f"bp_cat_page:{page - 1}:{version}:{category or 'all'}"})
     if page + 1 < page_count:
-        navigation.append({"text":"التالي ➡️","callback_data":f"bp_page:{page + 1}:{version}"})
+        navigation.append({"text":"التالي ➡️","callback_data":f"bp_cat_page:{page + 1}:{version}:{category or 'all'}"})
+    if category in BOOMPAY_CATEGORIES:
+        navigation.append({"text":"📂 الأقسام","callback_data":"menu_shop"})
     if navigation:
         kb.append(navigation)
     return kb
@@ -1616,7 +1682,7 @@ def boompay_store_keyboard(snapshot=None, page=0):
 def tg(m,d):
     try: requests.post(f"{API}/{m}", json=d, timeout=10)
     except: pass
-BOTTOM_KB = {"keyboard":[[{"text":"🏠 القائمة"},{"text":"🏪 BoomPay"},{"text":"💰 الرصيد"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"},{"text":"💸 بيع"}],[{"text":"➕ شحن"},{"text":"🏧 سحب"},{"text":"🆘 الدعم"}]],"resize_keyboard":True,"is_persistent":True}
+BOTTOM_KB = {"keyboard":[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"},{"text":"💸 بيع"}],[{"text":"➕ شحن"},{"text":"🏧 سحب"},{"text":"🆘 الدعم"}]],"resize_keyboard":True,"is_persistent":True}
 def send(chat_id, text, kb=None, bottom=False):
     d={"chat_id":chat_id,"text":text,"parse_mode":"HTML"}
     if kb: d["reply_markup"]={"inline_keyboard":kb}
@@ -1636,10 +1702,19 @@ def cats_kb():
         if p["cat"] not in cats and p["cat"] not in hidden: cats.append(p["cat"])
     for c in get_custom_cats():
         if c not in cats and c not in hidden and len([x for x in prods if x["cat"]==c])>0: cats.append(c)
+    boompay_snapshot = get_boompay_catalog()
+    if boompay_snapshot and time.time() - int(boompay_snapshot.get("updated_at", 0)) <= 21600:
+        for category, count in boompay_categories_for_snapshot(boompay_snapshot).items():
+            if count:
+                cats.append(("boompay", category, count))
     kb=[]; row=[]
     for c in cats:
-        cnt=len([x for x in prods if x["cat"]==c])
-        row.append({"text":f"{cat_emoji(c)} {c} ({cnt})","callback_data":f"cat:{c}"})
+        if isinstance(c, tuple) and c[0] == "boompay":
+            _, category, cnt = c
+            row.append({"text":f"{BOOMPAY_CATEGORIES[category]} ({cnt})","callback_data":f"bp_cat:{category}"})
+        else:
+            cnt=len([x for x in prods if x["cat"]==c])
+            row.append({"text":f"{cat_emoji(c)} {c} ({cnt})","callback_data":f"cat:{c}"})
         if len(row)==3: kb.append(row); row=[]
     if row: kb.append(row)
     return kb
