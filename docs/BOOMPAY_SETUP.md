@@ -13,7 +13,9 @@
 - Credential entry is restricted to the administrator's private Telegram chat. The bot attempts to delete the incoming message immediately after reading it; do not paste the key into a group or shared chat.
 - Encryption derives from `WEBHOOK_SECRET` (must be a strong random value of at least 32 characters). Rotating `WEBHOOK_SECRET` makes the previously encrypted provider key and stored BoomPay delivery data unreadable; re-enter the provider key after rotation. Existing encrypted delivery records cannot be decrypted with the new secret.
 - Requests use explicit connect/read timeouts and sanitized error messages.
-- Order creation requires a caller-supplied stable `Idempotency-Key`.
+- Order creation validates the documented `product_id` + positive integer `quantity` contract, and permits either supplier `input` or local/manual `customer_data` (not both). A caller-supplied stable `Idempotency-Key` is mandatory.
+- The adapter recognizes documented provider conflict codes (including `IDEMPOTENCY_IN_PROGRESS`) without exposing provider response bodies or credentials.
+- Order response normalization requires a public `code` and `status`; the documented states are classified as pending (`QUEUED`, `PAID_PENDING_DELIVERY`, `MANUAL_PENDING`, `AWAITING_ACTIVATION_INFO`), success (`COMPLETED`), and failure/support (`FAILED`, `CANCELLED`, `SUPPORT_REQUIRED`). Unknown future states remain unknown and must not be treated as success or failure.
 - Product parsing rejects unknown catalog shapes and does not assume availability.
 - EGP pricing uses `Decimal`; the approved default is nearest Egyptian piastre (0.01 EGP) with `ROUND_HALF_UP`. Telegram storefront margin is 5%; the 3% Hoot Pay API margin helper exists, but API customer checkout is not implemented yet.
 - Offline unit tests cover missing credentials, sanitized provider errors, idempotency headers, both auth methods, catalog normalization, and pricing.
@@ -39,9 +41,10 @@ The Telegram Manual storefront is implemented on this feature branch: admins syn
 4. Verify the live reseller account, catalog response, exchange-rate service, and the complete Manual Telegram order/refund lifecycle with Redis.
 5. Add the Hoot Pay customer API order endpoints and authentication/ledger integration before offering the 3% API-channel price to API customers; currently the 3% margin helper exists, but customer API checkout is not implemented.
 6. Verify the provider wallet is funded before enabling Automatic fulfillment.
-7. Implement and test automatic provider submission, idempotency recovery, status polling, delivery ownership, and exactly-once refunds.
+7. Implement and test automatic provider submission, idempotency recovery, status polling, delivery ownership, and exactly-once refunds. The adapter now validates the documented create-order payload and classifies order responses, but the Telegram storefront still does not submit provider orders or poll provider statuses.
+8. Obtain the documented `AWAITING_ACTIVATION_INFO` follow-up operation/schema from BoomPay before implementing it; the supplied docs do not identify an endpoint or request body for submitting activation details.
 8. Confirm the Vercel deployment target and a reliable scheduler for polling.
-9. Complete integration tests with a provider test product/account before production activation.
+10. Complete integration tests with a provider test product/account before production activation.
 
 ## Operating safety
 
