@@ -1,6 +1,6 @@
 # BoomPay Integration — Technical Review and Implementation Plan
 
-Status: planning/review only. No production code or credentials changed.
+Status: integration foundation and admin-side configuration implemented on `feature/boompay-integration`; customer checkout remains disabled and Production has not been deployed.
 
 ## Approved business settings
 
@@ -156,7 +156,7 @@ Never put any of these secrets in source code, commits, issues, or chat messages
 ## Safety gates before production checkout is enabled
 
 1. Confirm the hosting target (Vercel or the separate Gunicorn/Procfile deployment).
-2. The final price rounding policy is confirmed: nearest piastre (0.01 EGP), decimal `ROUND_HALF_UP`.
+2. The final price rounding policy is confirmed: nearest piastre (0.01 EGP), decimal `ROUND_HALF_UP`. The helper applies this by default.
 3. Confirm how customers fund Hoot Pay wallets and whether Telegram and API customers share the existing wallet or use separate wallet ledgers.
 4. Confirm the provider account is funded and obtain its API key through a secure environment-variable channel.
 5. Implement and test atomic wallet reservations, idempotent provider order creation, duplicate webhook/update handling, and exactly-once refunds.
