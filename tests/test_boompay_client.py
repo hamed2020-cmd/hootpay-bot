@@ -1,9 +1,11 @@
 import unittest
+from datetime import date
 from decimal import Decimal
 
 from boompay_client import (
     BoomPayClient, BoomPayNotConfigured, BoomPayError,
     calculate_customer_price, extract_product_list, normalize_product,
+    fetch_usd_egp_rate,
 )
 
 
@@ -22,6 +24,9 @@ class FakeSession:
         self.response = response
         self.kwargs = None
     def request(self, *args, **kwargs):
+        self.kwargs = (args, kwargs)
+        return self.response
+    def get(self, *args, **kwargs):
         self.kwargs = (args, kwargs)
         return self.response
 
@@ -81,6 +86,21 @@ class BoomPayClientTests(unittest.TestCase):
     def test_unknown_catalog_shape_rejected(self):
         with self.assertRaises(BoomPayError):
             extract_product_list({"items": []})
+
+    def test_fx_rate_is_returned_with_observation_date(self):
+        session = FakeSession(FakeResponse(200, {"date": "2026-12-19", "rate": "50.25"}))
+        rate, observed = fetch_usd_egp_rate(
+            session=session, max_age_days=1, today=date(2026, 12, 19)
+        )
+        self.assertEqual(rate, Decimal("50.25"))
+        self.assertEqual(observed, "2026-12-19")
+
+    def test_stale_fx_rate_is_rejected(self):
+        session = FakeSession(FakeResponse(200, {"date": "2026-12-01", "rate": "50.25"}))
+        with self.assertRaises(BoomPayError):
+            fetch_usd_egp_rate(
+                session=session, max_age_days=3, today=date(2026, 12, 19)
+            )
 
 
 if __name__ == "__main__":
