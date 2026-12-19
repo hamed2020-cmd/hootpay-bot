@@ -2135,7 +2135,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         edit(chat_id,msg_id,f"🛍 <b>{esc(item.get('name') or item.get('provider_id'))}</b>\n\n💰 <b>السعر:</b> {esc(item.get('customer_price_egp'))} ج\n📅 <b>تاريخ تحديث السعر:</b> {esc(item.get('fx_date'))}\n\nالطلب يخضع لمراجعة الإدارة قبل التنفيذ.",[[{"text":"🛒 اطلب المنتج","callback_data":f"bp_buy:{index}:{version}"}],[{"text":"⬅️ رجوع للقسم","callback_data":f"bp_cat_page:{page}:{version}:{category}" if category in BOOMPAY_CATEGORIES else "menu_shop"}]])
     elif data.startswith("bp_buy:"):
         if chat_type != "private":
-            edit(chat_id,msg_id,"⚠️ طلبات BoomPay وإدخال بياناتها متاحان في المحادثة الخاصة مع البوت فقط لحماية بياناتك."); return
+            edit(chat_id,msg_id,"⚠️ إتمام الطلب وإدخال البيانات متاحان في المحادثة الخاصة مع البوت فقط لحماية بياناتك."); return
         if not redis or REDIS_DOWN:
             edit(chat_id,msg_id,"⚠️ الشراء متوقف لحماية رصيدك؛ قاعدة البيانات غير متاحة."); return
         snapshot=get_boompay_catalog()
@@ -2150,7 +2150,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         try:
             required_fields=customer_input_fields(item)
         except ValueError:
-            edit(chat_id,msg_id,"⚠️ بيانات إدخال المنتج غير مكتملة أو غير متوافقة مع توثيق BoomPay. لم يتم حجز أي مبلغ."); return
+            edit(chat_id,msg_id,"⚠️ بيانات المنتج غير مكتملة أو غير متوافقة. لم يتم حجز أي مبلغ."); return
         if required_fields:
             save_state(uid,{"step":"boompay_customer_data","product_index":index,"catalog_version":version,"fields":required_fields,"values":{},"field_index":0})
             edit(chat_id,msg_id,f"📝 المنتج يحتاج بيانات قبل تأكيد الحجز.\\nاكتب قيمة: <b>{esc(required_fields[0])}</b>\\nلن يتم خصم أي مبلغ إلا بعد استكمال البيانات.")
@@ -2159,16 +2159,16 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if error:
             messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ."}
             edit(chat_id,msg_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
-        edit(chat_id,msg_id,f"✅ تم استلام طلب BoomPay وحجز {esc(order['price'])} ج.\n\n🛍 {esc(order['name'])}\n🆔 رقم الطلب: <code>{esc(order['oid'])}</code>\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.\nلم يتم إرسال أي طلب تلقائي إلى BoomPay.")
+        edit(chat_id,msg_id,f"✅ تم استلام طلبك وحجز {esc(order['price'])} ج.\n\n🛍 {esc(order['name'])}\n🆔 رقم الطلب: <code>{esc(order['oid'])}</code>\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.\nالطلب في انتظار مراجعة الإدارة وتنفيذه.")
         send(ADMIN_ID,f"📦 <b>طلب BoomPay يدوي جديد</b>\nالمنتج: {esc(order['name'])}\nالسعر: {esc(order['price'])} ج\nالعميل: {esc(uid)}\nرقم الطلب: <code>{esc(order['oid'])}</code>\nتكلفة المزود: ${esc(order['provider_usd'])}\nمرجع سعر الصرف: {esc(order['fx_rate'])} بتاريخ {esc(order['fx_date'])}")
     elif data=="bp_store":
         snapshot=get_boompay_catalog()
         products=snapshot.get("products",[]) if snapshot else []
         if not products or time.time()-int(snapshot.get("updated_at",0))>21600:
-            edit(chat_id,msg_id,"🛍 متجر BoomPay غير متاح حاليًا. اطلب من الأدمن تحديث الكتالوج.")
+            edit(chat_id,msg_id,"المتجر غير متاح حاليًا. حاول مرة أخرى لاحقًا.")
             return
         page_count = max(1, (len(products) + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
-        edit(chat_id,msg_id,f"🛍 <b>متجر BoomPay</b>\nعدد المنتجات المتاحة: {len(products)}\nالصفحة: 1 من {page_count}\nآخر تحديث: {time.strftime('%Y-%m-%d %H:%M UTC',time.gmtime(snapshot.get('updated_at',0)))}",boompay_store_keyboard(snapshot, 0))
+        edit(chat_id,msg_id,"افتح 🏠 القائمة لاختيار القسم والمنتج.", [[{"text":"📂 عرض الأقسام","callback_data":"menu_shop"}]])
 
     elif data=="admin_boompay_categories":
         snapshot = get_boompay_catalog()
@@ -2611,7 +2611,7 @@ def handle_text(uid, chat_id, text, chat_type=""):
         bp_history=[x for x in get_list(BOOMPAY_HISTORY_KEY) if str(x.get("uid"))==str(uid)]
         txt=""
         if po: txt+="⏳ <b>طلبات المتجر العادي:</b>\n"+"\n".join([f"- {esc(x['name'])} - {esc(x['price'])} ج (معلق)" for x in po])+"\n\n"
-        if bp_pending: txt+="🛍 <b>طلبات BoomPay المعلقة:</b>\n"+"\n".join([f"- {esc(x.get('name'))} - {esc(x.get('price'))} ج (تنفيذ يدوي — {esc(x.get('oid'))})" for x in bp_pending])+"\n\n"
+        if bp_pending: txt+="🛍 <b>طلباتك المعلقة:</b>\n"+"\n".join([f"- {esc(x.get('name'))} - {esc(x.get('price'))} ج (تنفيذ يدوي — {esc(x.get('oid'))})" for x in bp_pending])+"\n\n"
         if u["orders"]: txt+="✅ <b>طلبات مكتملة:</b>\n"+"\n".join([f"- {esc(o['name'])} - {esc(o['price'])} ج" for o in u["orders"]])+"\n"
         if bp_history:
             txt+="📚 <b>سجل BoomPay:</b>\n"+"\n".join([f"- {esc(x.get('name'))} - {esc(x.get('price'))} ج — {'مكتمل' if x.get('status')=='completed' else 'مرفوض/مسترجع'}" for x in bp_history])+"\n"
@@ -2637,7 +2637,7 @@ def handle_text(uid, chat_id, text, chat_type=""):
     if not step: send(chat_id, "استخدم القائمة بالأسفل."); return
     if step=="boompay_customer_data":
         if chat_type != "private":
-            clear_state(uid); send(chat_id,"⚠️ تم إلغاء إدخال بيانات BoomPay لأن البيانات الشخصية لا تُرسل إلا في المحادثة الخاصة مع البوت."); return
+            clear_state(uid); send(chat_id,"⚠️ تم إلغاء إدخال البيانات لأن البيانات الشخصية لا تُرسل إلا في المحادثة الخاصة مع البوت."); return
         snapshot=get_boompay_catalog()
         fields=st.get("fields") or []
         values=decrypt_boompay_customer_value(st.get("values_enc"))
@@ -2671,7 +2671,7 @@ def handle_text(uid, chat_id, text, chat_type=""):
         try:
             product_fields=customer_input_fields(item)
         except ValueError:
-            clear_state(uid); send(chat_id,"⚠️ بيانات المنتج غير متوافقة مع توثيق BoomPay. لم يتم حجز أي مبلغ."); return
+            clear_state(uid); send(chat_id,"⚠️ بيانات المنتج غير متوافقة. لم يتم حجز أي مبلغ."); return
         if [str(field).strip() for field in fields] != product_fields:
             clear_state(uid); send(chat_id,"⚠️ تغيرت بيانات المنتج المطلوبة. لم يتم حجز أي مبلغ؛ ابدأ من جديد."); return
         supplier_product=(str(item.get("delivery_type") or "").strip().lower()=="supplier"
@@ -2686,7 +2686,7 @@ def handle_text(uid, chat_id, text, chat_type=""):
             messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ."}
             send(chat_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
         clear_state(uid)
-        send(chat_id,"✅ تم استلام طلب BoomPay وحجز "+esc(order["price"])+" ج.\\nالمنتج: "+esc(order["name"])+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.")
+        send(chat_id,"✅ تم استلام طلبك وحجز "+esc(order["price"])+" ج.\\nالمنتج: "+esc(order["name"])+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.")
         send(ADMIN_ID,"📦 <b>طلب BoomPay يدوي جديد</b>\\nالمنتج: "+esc(order["name"])+"\\nالسعر: "+esc(order["price"])+" ج\\nالعميل: "+esc(uid)+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nتكلفة المزود: $"+esc(order["provider_usd"])+"\\nبيانات العميل محفوظة مشفرة.")
         return
     if step=="boompay_base_url":
@@ -2738,7 +2738,7 @@ def handle_text(uid, chat_id, text, chat_type=""):
             result=settle_boompay_order_atomic(oid,"completed",reference,delivery)
             if result==1:
                 clear_state(uid)
-                send(str(order["uid"]),f"✅ <b>تم تنفيذ طلب BoomPay</b>\\nالمنتج: {esc(order['name'])}\\nرقم الطلب: <code>{esc(oid)}</code>\\nمرجع المزود: <code>{esc(reference)}</code>\\n\\nبيانات التسليم:\\n<code>{esc(delivery)}</code>")
+                send(str(order["uid"]),f"✅ <b>تم تنفيذ طلبك</b>\\nالمنتج: {esc(order['name'])}\\nرقم الطلب: <code>{esc(oid)}</code>\\n\\nبيانات التسليم:\\n<code>{esc(delivery)}</code>")
                 send(chat_id,f"✅ تم تسجيل التسليم للطلب {esc(oid)}.")
             elif result==2:
                 clear_state(uid); send(chat_id,"الطلب اتعالج بالفعل.")
@@ -2751,7 +2751,7 @@ def handle_text(uid, chat_id, text, chat_type=""):
         result=settle_boompay_order_atomic(oid,"rejected",reason,"")
         if result==1:
             clear_state(uid)
-            send(str(order["uid"]),f"❌ تعذر تنفيذ طلب BoomPay. تم إرجاع {esc(order['price'])} ج إلى رصيدك.\\nالسبب: {esc(reason)}")
+            send(str(order["uid"]),f"❌ تعذر تنفيذ طلبك. تم إرجاع {esc(order['price'])} ج إلى رصيدك.\\nالسبب: {esc(reason)}")
             send(chat_id,f"✅ تم رفض الطلب وإرجاع المبلغ للعميل. رقم الطلب: {esc(oid)}")
         elif result==2:
             clear_state(uid); send(chat_id,"الطلب اتعالج بالفعل.")
