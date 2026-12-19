@@ -2045,8 +2045,10 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, f"✅ اتصال BoomPay ناجح والمفتاح مقبول.\\n\\n💵 رصيد محفظة المزوّد: <b>${esc(format(balance_usd, '.2f'))} USD</b>\\n\\nهذا فحص قراءة فقط؛ لم يتم إنشاء أي طلب أو خصم رصيد.")
         except BoomPayNotConfigured:
             edit(chat_id, msg_id, "⚠️ إعداد المفتاح غير مكتمل.")
-        except BoomPayError:
-            edit(chat_id, msg_id, "❌ تعذر التحقق من اتصال BoomPay أو قراءة رصيد المحفظة. راجع المفتاح أو حالة خدمة المزوّد.")
+        except BoomPayError as e:
+            # BoomPayError messages are sanitized by boompay_client; show the
+            # safe diagnostic to distinguish auth, URL, availability, and format failures.
+            edit(chat_id, msg_id, f"❌ فشل اختبار BoomPay: {esc(str(e))}")
         except Exception:
             edit(chat_id, msg_id, "❌ تعذر اختبار الاتصال حاليًا.")
     elif data=="admin_boompay_clear":
