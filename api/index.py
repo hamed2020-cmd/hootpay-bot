@@ -483,6 +483,82 @@ def purchase_product_atomic(uid, pid, oid):
         print("MARKETPLACE PURCHASE FAILED")
         return None, "database"
 
+REGULAR_ORDER_SETTLEMENT_LUA = """
+local marker = redis.call('GET', KEYS[1])
+local action = ARGV[2]
+if marker then
+    if marker == action then return 2 else return 0 end
+end
+local pending_raw = redis.call('GET', KEYS[2])
+local pending = pending_raw and cjson.decode(pending_raw) or {}
+local found, order = nil, nil
+for i, candidate in ipairs(pending) do
+    local same_id = tostring(candidate.oid or '') == ARGV[1]
+    local legacy_match = (candidate.oid == nil or candidate.oid == '')
+        and tostring(candidate.uid or '') == ARGV[5]
+        and tostring(candidate.pid or '') == ARGV[6]
+        and tonumber(candidate.price) == tonumber(ARGV[7])
+    if same_id or legacy_match then found, order = i, candidate break end
+end
+if not found then return 0 end
+local buyer_raw = redis.call('GET', KEYS[3])
+if not buyer_raw then return -1 end
+local buyer = cjson.decode(buyer_raw)
+local products_raw = redis.call('GET', KEYS[4])
+if not products_raw then return -2 end
+local products = cjson.decode(products_raw)
+local price = tonumber(order.price) or 0
+buyer.held = math.floor(math.max(0, (tonumber(buyer.held) or 0) - price) * 100 + 0.5) / 100
+if action == 'done' then
+    local orders = buyer.orders or {}
+    table.insert(orders, {name=tostring(order.name or ''), price=price, status='done'})
+    buyer.orders = orders
+elseif action == 'rejected' then
+    buyer.topup = math.floor(((tonumber(buyer.topup) or 0) + (tonumber(order.use_top) or 0)) * 100 + 0.5) / 100
+    buyer.earnings = math.floor(((tonumber(buyer.earnings) or 0) + (tonumber(order.use_earn) or 0)) * 100 + 0.5) / 100
+    local restored = false
+    for _, product in ipairs(products) do
+        if tostring(product.id) == tostring(order.pid) then
+            product.stock = (tonumber(product.stock) or 0) + 1
+            restored = true
+            break
+        end
+    end
+    if not restored then return -3 end
+else
+    return -4
+end
+table.remove(pending, found)
+redis.call('SET', KEYS[2], cjson.encode(pending))
+redis.call('SET', KEYS[3], cjson.encode(buyer))
+if action == 'rejected' then redis.call('SET', KEYS[4], cjson.encode(products)) end
+redis.call('SET', KEYS[1], action)
+return 1
+"""
+
+def settle_regular_order_atomic(order, action):
+    if not redis or REDIS_DOWN or action not in ("done", "rejected"):
+        return False
+    try:
+        oid = str(order.get("oid") or f"legacy-{order.get('uid')}-{order.get('pid')}-{order.get('price')}")
+        result = redis.eval(
+            REGULAR_ORDER_SETTLEMENT_LUA,
+            keys=[
+                f"hootpay:orders:settlement:{oid}",
+                "hootpay:pending_orders",
+                f"hootpay:user:{order['uid']}",
+                "hootpay:products"
+            ],
+            args=[
+                oid, action, "", "", str(order.get("uid", "")),
+                str(order.get("pid", "")), str(order.get("price", 0))
+            ]
+        )
+        return int(result) in (1, 2)
+    except Exception:
+        print("REGULAR ORDER SETTLEMENT FAILED")
+        return False
+
 TOPUP_SUBMIT_LUA = """
 local raw=redis.call('GET',KEYS[1])
 local list=raw and cjson.decode(raw) or {}
@@ -857,8 +933,8 @@ def handle_cb(uid, chat_id, msg_id, data):
             seller_net=round(gross-fee,2)
             send(str(x["seller"]), f"💰 تم بيع حسابك: {esc(x['name'])}\nسعر البيع: {gross:.2f} ج\nالعمولة ({rate:g}%): {fee:.2f} ج\nصافي أرباحك المتاح للسحب: {seller_net:.2f} ج")
         else:
-            x=lst.pop(i); save_list("hootpay:pending_orders", lst)
-            u=get_user(str(x["uid"])); u["held"]=max(0, u.get("held",0)-x["price"]); u["orders"].append({"name":x["name"],"price":x["price"],"status":"done"}); save_user(u)
+            if not settle_regular_order_atomic(x, "done"):
+                edit(chat_id, msg_id, "⚠️ لم يتم تأكيد الطلب. تعذر تحديث الرصيد والطلب بأمان؛ لم يتم اعتماد أي تغيير."); return
         send(str(x["uid"]), f"✅ <b>تم اكتمال طلبك!</b>\n\n🛒 {esc(x['name'])}\n💰 {esc(x['price'])} ج اتخصمت من رصيدك\n\nللاستلام تواصل مع الدعم: {SUPPORT}")
         edit(chat_id, msg_id, f"✅ تم تأكيد الطلب وخصم {esc(x['price'])} ج من العميل {esc(x['uid'])}.")
     elif data.startswith("ao_no:"):
@@ -873,12 +949,8 @@ def handle_cb(uid, chat_id, msg_id, data):
             if not settle_marketplace_order_atomic(x, "rejected"):
                 edit(chat_id, msg_id, "⚠️ تعذر تنفيذ الاسترجاع بأمان. تأكد من اتصال Upstash Redis، ولم يتم تغيير الأرصدة أو المخزون."); return
         else:
-            x=lst.pop(i); save_list("hootpay:pending_orders", lst)
-            u=get_user(str(x["uid"])); u["topup"]+=x.get("use_top",0); u["earnings"]+=x.get("use_earn",0); u["held"]=max(0, u.get("held",0)-x["price"]); save_user(u)
-            prods=get_products()
-            for p in prods:
-                if p["id"]==x["pid"]: p["stock"]+=1
-            save_products(prods)
+            if not settle_regular_order_atomic(x, "rejected"):
+                edit(chat_id, msg_id, "⚠️ تعذر رفض الطلب واسترجاع المبلغ بأمان. لم يتم اعتماد أي تغيير؛ راجع اتصال Upstash وحالة الطلب."); return
         send(str(x["uid"]), f"❌ <b>تم رفض طلبك</b>\n\n🛒 {esc(x['name'])}\n💰 {esc(x['price'])} ج رجعت لرصيدك\n\nتواصل مع الدعم لمعرفة السبب: {SUPPORT}")
         edit(chat_id, msg_id, f"❌ تم رفض الطلب ورجعت الفلوس للعميل {esc(x['uid'])}.")
     elif data=="admin_manage":
