@@ -301,6 +301,61 @@ def settle_marketplace_order_atomic(order, action):
         return False
 
 
+MARKETPLACE_SELL_SUBMIT_LUA = """
+local raw = redis.call('GET', KEYS[1])
+local pending = raw and cjson.decode(raw) or {}
+table.insert(pending, cjson.decode(ARGV[1]))
+redis.call('SET', KEYS[1], cjson.encode(pending))
+return 1
+"""
+
+MARKETPLACE_SELL_REVIEW_LUA = """
+local marker = redis.call('GET', KEYS[1])
+local action = ARGV[2]
+if marker then
+    if marker == action then return 2 else return 0 end
+end
+local pending_raw = redis.call('GET', KEYS[2])
+local pending = pending_raw and cjson.decode(pending_raw) or {}
+local found = nil
+for i, candidate in ipairs(pending) do
+    if tostring(candidate.oid or '') == ARGV[1] then found = i break end
+end
+if not found then return 0 end
+if action == 'accept' then
+    local products_raw = redis.call('GET', KEYS[3])
+    local products = products_raw and cjson.decode(products_raw) or {}
+    table.insert(products, cjson.decode(ARGV[3]))
+    redis.call('SET', KEYS[3], cjson.encode(products))
+end
+table.remove(pending, found)
+redis.call('SET', KEYS[2], cjson.encode(pending))
+redis.call('SET', KEYS[1], action)
+return 1
+"""
+
+def submit_pending_sell_atomic(item):
+    if not redis or REDIS_DOWN: return False
+    try:
+        result=redis.eval(MARKETPLACE_SELL_SUBMIT_LUA, keys=["hootpay:pending_sell"], args=[json.dumps(item, ensure_ascii=False)])
+        return result in (1, "1")
+    except Exception:
+        print("MARKETPLACE SELL SUBMIT FAILED")
+        return False
+
+def review_pending_sell_atomic(oid, action, product=None):
+    if not redis or REDIS_DOWN or action not in ("accept", "reject"): return 0
+    try:
+        result=redis.eval(
+            MARKETPLACE_SELL_REVIEW_LUA,
+            keys=[f"hootpay:marketplace:sell-review:{oid}", "hootpay:pending_sell", "hootpay:products"],
+            args=[str(oid), action, json.dumps(product or {}, ensure_ascii=False)]
+        )
+        return int(result)
+    except Exception:
+        print("MARKETPLACE SELL REVIEW FAILED")
+        return 0
+
 def claim_marketplace_settlement(oid):
     if not redis or REDIS_DOWN:
         return False
@@ -600,22 +655,43 @@ def handle_cb(uid, chat_id, msg_id, data):
         save_state(uid, {"step":"sell_platform"}); edit(chat_id, msg_id, "💸 <b>بيع حساب</b>\n\n<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>\nمثال: TikTok / Canva / Netflix")
     elif data=="menu_withdraw": save_state(uid, {"step":"withdraw_amount"}); edit(chat_id, msg_id, "🏧 اكتب المبلغ اللي عايز تسحبه:")
     elif data=="admin_sell":
+        if not redis or REDIS_DOWN:
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة، لا يمكن مراجعة طلبات البيع بأمان."); return
         lst=get_list("hootpay:pending_sell")
         if not lst: edit(chat_id, msg_id, "مفيش بيع معلق."); return
+        changed=False
+        for item in lst:
+            if not item.get("oid"):
+                item["oid"]=uuid.uuid4().hex[:16]
+                changed=True
+        if changed: save_list("hootpay:pending_sell", lst)
         kb=[]
-        for i,x in enumerate(lst): kb.append([{"text":f"✅ قبول {esc(x.get('platform',''))} - {esc(x.get('price',''))} ج","callback_data":f"as_ok:{i}"},{"text":"❌ رفض","callback_data":f"as_no:{i}"}])
+        for item in lst:
+            oid=str(item["oid"])
+            kb.append([{"text":f"✅ قبول {esc(item.get('platform',''))} - {esc(item.get('price',''))} ج","callback_data":f"as_ok:{oid}"},{"text":"❌ رفض","callback_data":f"as_no:{oid}"}])
         edit(chat_id, msg_id, "⏳ <b>بيع معلق:</b>", kb)
-        for i,x in enumerate(lst):
-            send(ADMIN_ID, f"📦 <b>طلب بيع #{i}</b>\n\n🖥 <b>المنصة:</b> {esc(x.get('platform',''))}\n👤 <b>اليوزر:</b> {esc(x.get('username',''))}\n🔑 <b>الباسورد:</b> {esc(x.get('password',''))}\n📧 <b>الريكفري:</b> {esc(x.get('recovery',''))}\n💰 <b>السعر:</b> {esc(x.get('price',''))} ج\n📝 <b>الوصف:</b> {esc(x.get('desc',''))}\n🆔 <b>من:</b> {esc(x.get('uid',''))}")
-    elif data.startswith("as_ok:"):
-        i=int(data[6:]); lst=get_list("hootpay:pending_sell")
-        if i>=len(lst): edit(chat_id, msg_id, "اتعالج خلاص."); return
-        x=lst.pop(i); save_list("hootpay:pending_sell", lst)
-        prods=get_products(); nid=str(len(prods)+1000); cat=find_cat(x.get("platform",""), include_hidden=True) or x.get("platform","TikTok")
-        prods.append({"id":nid,"name":f"{cat} - {x.get('desc','حساب')[:25]}","cat":cat,"price":float(x.get("price",100)),"stock":1,"desc":x.get("desc",""),"emoji":cat_emoji(cat),"seller":x["uid"]}); save_products(prods)
-        send(x["uid"], "✅ تم قبول حسابك ونزوله في المتجر."); edit(chat_id, msg_id, "✅ تم القبول.")
-    elif data.startswith("as_no:"):
-        i=int(data[6:]); lst=get_list("hootpay:pending_sell"); x=lst.pop(i); save_list("hootpay:pending_sell", lst); send(x["uid"], "❌ تم رفض حسابك."); edit(chat_id, msg_id, "❌ تم الرفض.")
+        for item in lst:
+            send(ADMIN_ID, f"📦 <b>طلب بيع {esc(item.get('oid',''))}</b>\\n\\n🖥 <b>المنصة:</b> {esc(item.get('platform',''))}\\n👤 <b>اليوزر:</b> {esc(item.get('username',''))}\\n🔑 <b>الباسورد:</b> {esc(item.get('password',''))}\\n📧 <b>الريكفري:</b> {esc(item.get('recovery',''))}\\n💰 <b>السعر:</b> {esc(item.get('price',''))} ج\\n📝 <b>الوصف:</b> {esc(item.get('desc',''))}\\n🆔 <b>من:</b> {esc(item.get('uid',''))}")
+    elif data.startswith("as_ok:") or data.startswith("as_no:"):
+        if not redis or REDIS_DOWN:
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم تغيير طلب البيع."); return
+        action="accept" if data.startswith("as_ok:") else "reject"
+        oid=data.split(":",1)[1]
+        pending=next((item for item in get_list("hootpay:pending_sell") if str(item.get("oid",""))==oid), None)
+        if not pending:
+            edit(chat_id, msg_id, "الطلب اتعالج بالفعل أو لم يعد موجودًا."); return
+        product=None
+        if action=="accept":
+            cat=find_cat(pending.get("platform",""), include_hidden=True) or pending.get("platform","TikTok")
+            product={"id":"u"+uuid.uuid4().hex[:12],"name":f"{cat} - {pending.get('desc','حساب')[:25]}","cat":cat,"price":float(pending.get("price",100)),"stock":1,"desc":pending.get("desc",""),"emoji":cat_emoji(cat),"seller":str(pending["uid"])}
+        result=review_pending_sell_atomic(oid, action, product)
+        if result==1:
+            send(str(pending["uid"]), "✅ تم قبول حسابك ونزوله في المتجر." if action=="accept" else "❌ تم رفض حسابك.")
+            edit(chat_id, msg_id, "✅ تم قبول طلب البيع وإضافة الحساب للمتجر." if action=="accept" else "❌ تم رفض طلب البيع.")
+        elif result==2:
+            edit(chat_id, msg_id, "الطلب اتعالج بالفعل.")
+        else:
+            edit(chat_id, msg_id, "⚠️ تعذر معالجة الطلب. لم يتم اعتماد أي تغيير؛ حدّث قائمة طلبات البيع وحاول مرة أخرى.")
     elif data=="admin_topup":
         lst=get_list("hootpay:pending_topup")
         if not lst: edit(chat_id, msg_id, "مفيش شحن معلق."); return
@@ -760,7 +836,14 @@ def handle_text(uid, chat_id, text):
         if price is None: send(chat_id, "اكتب رقم أكبر من صفر"); return
         st["price"]=price; st["step"]="sell_desc"; save_state(uid, st); send(chat_id, "✅ تمام.\n\n<b>6/6 - وصف الحساب؟</b>")
     elif step=="sell_desc":
-        st["desc"]=text.strip()[:300]; lst=get_list("hootpay:pending_sell"); lst.append({"uid":uid,"platform":st.get("platform",""),"username":st.get("username",""),"password":st.get("password",""),"recovery":st.get("recovery",""),"price":st.get("price",100),"desc":st.get("desc","")}); save_list("hootpay:pending_sell", lst); clear_state(uid); send(chat_id, "⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>\n⚠ غير الباسورد بعد البيع، ومتشاركش باسوردك الحقيقي في أي مكان تاني."); send(ADMIN_ID, f"💸 <b>بيع جديد - في انتظار المراجعة</b>\n\n🖥 <b>المنصة:</b> {esc(st.get('platform',''))}\n👤 <b>اليوزر:</b> {esc(st.get('username',''))}\n🔑 <b>الباسورد:</b> {esc(st.get('password',''))}\n📧 <b>الريكفري:</b> {esc(st.get('recovery',''))}\n💰 <b>السعر:</b> {esc(st.get('price',''))} ج\n📝 <b>الوصف:</b> {esc(st.get('desc',''))}\n🆔 <b>من:</b> {esc(uid)}")
+        st["desc"]=text.strip()[:300]
+        item={"oid":uuid.uuid4().hex[:16],"uid":uid,"platform":st.get("platform",""),"username":st.get("username",""),"password":st.get("password",""),"recovery":st.get("recovery",""),"price":st.get("price",100),"desc":st.get("desc","")}
+        if not submit_pending_sell_atomic(item):
+            send(chat_id, "⚠️ تعذر حفظ طلب البيع بأمان بسبب مشكلة في قاعدة البيانات. لم يتم إرسال الطلب؛ حاول مرة أخرى لاحقًا.")
+            return
+        clear_state(uid)
+        send(chat_id, "⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>\\n⚠ غير الباسورد بعد البيع، ومتشاركش باسوردك الحقيقي في أي مكان تاني.")
+        send(ADMIN_ID, f"💸 <b>بيع جديد - في انتظار المراجعة</b>\\n\\n🖥 <b>المنصة:</b> {esc(st.get('platform',''))}\\n👤 <b>اليوزر:</b> {esc(st.get('username',''))}\\n🔑 <b>الباسورد:</b> {esc(st.get('password',''))}\\n📧 <b>الريكفري:</b> {esc(st.get('recovery',''))}\\n💰 <b>السعر:</b> {esc(st.get('price',''))} ج\\n📝 <b>الوصف:</b> {esc(st.get('desc',''))}\\n🆔 <b>من:</b> {esc(uid)}")
     elif step=="withdraw_amount":
         amt=valid_amount(text)
         if amt is None: send(chat_id, "اكتب مبلغ أكبر من صفر"); return
