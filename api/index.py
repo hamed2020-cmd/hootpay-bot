@@ -1291,7 +1291,12 @@ def reserve_boompay_order_atomic(uid, product, oid, catalog_version, customer_da
         if isinstance(result, str):
             try:
                 parsed = json.loads(result)
-                if isinstance(parsed, dict): return parsed, None
+                if isinstance(parsed, dict):
+                    if get_boompay_fulfillment_mode() == "automatic":
+                        start_id = "hootpay-start-" + hashlib.sha256(str(oid).encode("utf-8")).hexdigest()[:40]
+                        if not publish_boompay_qstash_tick(start_id, delay="1s"):
+                            print("BOOMPAY QSTASH INITIAL SCHEDULE FAILED")
+                    return parsed, None
                 result = int(parsed)
             except Exception:
                 try: result = int(result)
