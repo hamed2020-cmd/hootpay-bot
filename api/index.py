@@ -570,8 +570,12 @@ def handle_cb(uid, chat_id, msg_id, data):
         if not p: return
         edit(chat_id, msg_id, product_card(p), [[{"text":"🛒 شراء الآن","callback_data":f"buy:{pid}"}],[{"text":"⬅ رجوع","callback_data":f"cat:{p['cat']}"}]])
     elif data.startswith("buy:"):
+        if not redis or REDIS_DOWN:
+            edit(chat_id, msg_id, "⚠️ الشراء متوقف مؤقتًا لحماية الأرصدة. قاعدة البيانات غير متاحة، حاول لاحقًا."); return
         pid=data[4:]; prods=get_products(); p=next((x for x in prods if x["id"]==pid), None)
         if not p or p["stock"]<=0: edit(chat_id, msg_id, "🔴 المنتج خلص."); return
+        if p.get("seller") and str(p.get("seller")) == str(uid):
+            edit(chat_id, msg_id, "❌ مينفعش تشتري الحساب اللي انت عارضه للبيع."); return
         u=get_user(uid); total=u["topup"]+u["earnings"]
         if total < p["price"]:
             edit(chat_id, msg_id, f"❌ رصيدك مش كافي.\nرصيدك المتاح: {esc(total)} ج\nالمطلوب: {esc(p['price'])} ج\nمحجوز: {esc(u.get('held',0))} ج"); return
@@ -659,6 +663,8 @@ def handle_text(uid, chat_id, text):
     st=get_state(uid); step=st.get("step")
     if not step: send(chat_id, "استخدم القائمة بالأسفل."); return
     if step=="market_commission":
+        if not redis or REDIS_DOWN:
+            send(chat_id, "⚠️ تعذر حفظ العمولة لأن قاعدة البيانات غير متاحة. لم يتم تغيير النسبة."); return
         if not is_admin(uid):
             clear_state(uid); send(chat_id, "❌ انت مش أدمن."); return
         try:
