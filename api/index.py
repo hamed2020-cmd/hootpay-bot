@@ -203,6 +203,88 @@ def get_marketplace_commission_total():
     except:
         return 0
 
+
+MARKETPLACE_SETTLEMENT_LUA = """
+local marker = redis.call('GET', KEYS[1])
+local action = ARGV[2]
+if marker then
+    if marker == action then return 2 else return 0 end
+end
+local buyer_raw = redis.call('GET', KEYS[2])
+if not buyer_raw then return -1 end
+local buyer = cjson.decode(buyer_raw)
+local price = tonumber(ARGV[11]) or 0
+buyer.held = math.max(0, (tonumber(buyer.held) or 0) - price)
+if action == 'done' then
+    local orders = buyer.orders or {}
+    table.insert(orders, cjson.decode(ARGV[7]))
+    buyer.orders = orders
+else
+    buyer.topup = (tonumber(buyer.topup) or 0) + (tonumber(ARGV[8]) or 0)
+    buyer.earnings = (tonumber(buyer.earnings) or 0) + (tonumber(ARGV[9]) or 0)
+end
+if action == 'done' then
+    local seller_raw = redis.call('GET', KEYS[3])
+    if not seller_raw then return redis.error_reply('seller record missing') end
+    local seller = cjson.decode(seller_raw)
+    seller.earnings = math.floor(((tonumber(seller.earnings) or 0) + (tonumber(ARGV[6]) or 0)) * 100 + 0.5) / 100
+    redis.call('SET', KEYS[3], cjson.encode(seller))
+    local total_raw = redis.call('GET', KEYS[4])
+    local total = total_raw and tonumber(cjson.decode(total_raw)) or 0
+    total = math.floor((total + (tonumber(ARGV[5]) or 0)) * 100 + 0.5) / 100
+    redis.call('SET', KEYS[4], cjson.encode(total))
+    local ledger_raw = redis.call('GET', KEYS[5])
+    local ledger = ledger_raw and cjson.decode(ledger_raw) or {}
+    table.insert(ledger, {order=ARGV[1], seller=ARGV[12], gross=tonumber(ARGV[3]), rate=tonumber(ARGV[4]), commission=tonumber(ARGV[5]), seller_net=tonumber(ARGV[6]), time=tonumber(ARGV[13])})
+    redis.call('SET', KEYS[5], cjson.encode(ledger))
+else
+    local products_raw = redis.call('GET', KEYS[6])
+    if not products_raw then return redis.error_reply('products record missing') end
+    local products = cjson.decode(products_raw)
+    for _, product in ipairs(products) do
+        if tostring(product.id) == ARGV[10] then
+            product.stock = (tonumber(product.stock) or 0) + 1
+            break
+        end
+    end
+    redis.call('SET', KEYS[6], cjson.encode(products))
+end
+redis.call('SET', KEYS[2], cjson.encode(buyer))
+redis.call('SET', KEYS[1], action)
+return 1
+"""
+
+def settle_marketplace_order_atomic(order, action):
+    if not redis or REDIS_DOWN or not order.get("seller") or not order.get("oid"):
+        return False
+    try:
+        gross = round(float(order.get("price", 0)), 2)
+        rate = float(order.get("commission_rate", 10))
+        if not 0 <= rate <= 100 or gross <= 0:
+            return False
+        fee = round(gross * rate / 100, 2)
+        seller_net = round(gross - fee, 2)
+        buyer_order = {"name": order.get("name", ""), "price": gross, "status": "done"}
+        result = redis.eval(
+            MARKETPLACE_SETTLEMENT_LUA, 6,
+            f"hootpay:marketplace:settlement:{order['oid']}",
+            f"hootpay:user:{order['uid']}",
+            f"hootpay:user:{order['seller']}",
+            "hootpay:marketplace:commission_total",
+            "hootpay:marketplace:commission_ledger",
+            "hootpay:products",
+            str(order["oid"]), action, str(gross), str(rate), str(fee),
+            str(seller_net), json.dumps(buyer_order, ensure_ascii=False),
+            str(order.get("use_top", 0)), str(order.get("use_earn", 0)),
+            str(gross), str(order.get("pid", "")), str(order["seller"]),
+            str(int(time.time()))
+        )
+        return result in (1, 2, "1", "2")
+    except Exception:
+        print("MARKETPLACE ATOMIC SETTLEMENT FAILED")
+        return False
+
+
 def claim_marketplace_settlement(oid):
     if not redis or REDIS_DOWN:
         return False
@@ -384,24 +466,18 @@ def handle_cb(uid, chat_id, msg_id, data):
             except: i=None
         if i is None or i<0 or i>=len(lst): edit(chat_id, msg_id, "اتعالج خلاص."); return
         x=lst[i]
-        settlement_oid=str(x.get("oid") or f"legacy-{x.get('uid')}-{x.get('pid')}-{x.get('price')}")
-        if x.get("seller") and not claim_marketplace_settlement(settlement_oid):
-            edit(chat_id, msg_id, "⚠️ تعذر تأكيد مستحقات البائع بأمان. تأكد من اتصال Upstash Redis، أو راجع حالة الطلب قبل إعادة المحاولة."); return
-        x=lst.pop(i); save_list("hootpay:pending_orders", lst)
-        u=get_user(str(x["uid"])); u["held"]=max(0, u.get("held",0)-x["price"]); u["orders"].append({"name":x["name"],"price":x["price"],"status":"done"}); save_user(u)
         if x.get("seller"):
+            if not settle_marketplace_order_atomic(x, "done"):
+                edit(chat_id, msg_id, "⚠️ لم تتم التسوية المالية. تأكد من اتصال Upstash Redis، ولم يتم اعتماد البيع. راجع حالة الطلب قبل المحاولة مرة أخرى."); return
             gross=round(float(x["price"]),2)
             rate=float(x.get("commission_rate", 10))
             fee=round(gross*rate/100,2)
             seller_net=round(gross-fee,2)
-            s=get_user(str(x["seller"])); s["earnings"]=round(float(s["earnings"])+seller_net,2); save_user(s)
-            total=round(float(db_get("hootpay:marketplace:commission_total",0))+fee,2)
-            db_set("hootpay:marketplace:commission_total",total)
-            ledger=get_list("hootpay:marketplace:commission_ledger")
-            ledger.append({"order":x.get("oid"),"seller":str(x["seller"]),"gross":gross,"rate":rate,"commission":fee,"seller_net":seller_net,"time":int(time.time())})
-            save_list("hootpay:marketplace:commission_ledger",ledger)
-            finish_marketplace_settlement(settlement_oid)
-            send(str(x["seller"]), f"💰 تم بيع حسابك: {esc(x['name'])}\nسعر البيع: {gross:.2f} ج\nالعمولة ({rate:g}%): {fee:.2f} ج\nصافي أرباحك المتاح للسحب: {seller_net:.2f} ج")
+            x=lst.pop(i); save_list("hootpay:pending_orders", lst)
+            send(str(x["seller"]), f"💰 تم بيع حسابك: {esc(x['name'])}\\nسعر البيع: {gross:.2f} ج\\nالعمولة ({rate:g}%): {fee:.2f} ج\\nصافي أرباحك المتاح للسحب: {seller_net:.2f} ج")
+        else:
+            x=lst.pop(i); save_list("hootpay:pending_orders", lst)
+            u=get_user(str(x["uid"])); u["held"]=max(0, u.get("held",0)-x["price"]); u["orders"].append({"name":x["name"],"price":x["price"],"status":"done"}); save_user(u)
         send(str(x["uid"]), f"✅ <b>تم اكتمال طلبك!</b>\n\n🛒 {esc(x['name'])}\n💰 {esc(x['price'])} ج اتخصمت من رصيدك\n\nللاستلام تواصل مع الدعم: {SUPPORT}")
         edit(chat_id, msg_id, f"✅ تم تأكيد الطلب وخصم {esc(x['price'])} ج من العميل {esc(x['uid'])}.")
     elif data.startswith("ao_no:"):
@@ -411,12 +487,17 @@ def handle_cb(uid, chat_id, msg_id, data):
             try: i=int(order_ref)
             except: i=None
         if i is None or i<0 or i>=len(lst): edit(chat_id, msg_id, "اتعالج خلاص."); return
-        x=lst.pop(i); save_list("hootpay:pending_orders", lst)
-        u=get_user(str(x["uid"])); u["topup"]+=x.get("use_top",0); u["earnings"]+=x.get("use_earn",0); u["held"]=max(0, u.get("held",0)-x["price"]); save_user(u)
-        prods=get_products()
-        for p in prods:
-            if p["id"]==x["pid"]: p["stock"]+=1
-        save_products(prods)
+        if x.get("seller"):
+            if not settle_marketplace_order_atomic(x, "rejected"):
+                edit(chat_id, msg_id, "⚠️ تعذر تنفيذ الاسترجاع بأمان. تأكد من اتصال Upstash Redis، ولم يتم تغيير الأرصدة أو المخزون."); return
+            x=lst.pop(i); save_list("hootpay:pending_orders", lst)
+        else:
+            x=lst.pop(i); save_list("hootpay:pending_orders", lst)
+            u=get_user(str(x["uid"])); u["topup"]+=x.get("use_top",0); u["earnings"]+=x.get("use_earn",0); u["held"]=max(0, u.get("held",0)-x["price"]); save_user(u)
+            prods=get_products()
+            for p in prods:
+                if p["id"]==x["pid"]: p["stock"]+=1
+            save_products(prods)
         send(str(x["uid"]), f"❌ <b>تم رفض طلبك</b>\n\n🛒 {esc(x['name'])}\n💰 {esc(x['price'])} ج رجعت لرصيدك\n\nتواصل مع الدعم لمعرفة السبب: {SUPPORT}")
         edit(chat_id, msg_id, f"❌ تم رفض الطلب ورجعت الفلوس للعميل {esc(x['uid'])}.")
     elif data=="admin_manage":
