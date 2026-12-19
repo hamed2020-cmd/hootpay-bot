@@ -7,6 +7,7 @@
   - `BOOMPAY_AUTH_SCHEME=Bearer` (default)
   - `BOOMPAY_AUTH_SCHEME=X-API-Key`
 - The BoomPay API key can be added, replaced, tested, or deleted from the Telegram admin panel. It is encrypted with Fernet before being stored in Redis; plaintext is never written to Git or process-local fallback memory.
+- The API base URL and authentication scheme (`Bearer` or `X-API-Key`) can also be changed from the admin panel and are stored in Redis. Custom base URLs must use HTTPS and a public hostname; the default is `https://api.boompay.shop`.
 - Credential entry is restricted to the administrator's private Telegram chat. The bot attempts to delete the incoming message immediately after reading it; do not paste the key into a group or shared chat.
 - Encryption derives from `WEBHOOK_SECRET` (must be a strong random value of at least 32 characters). Rotating `WEBHOOK_SECRET` makes the previously encrypted key unreadable; re-enter the provider key after rotation.
 - Requests use explicit connect/read timeouts and sanitized error messages.
@@ -31,7 +32,7 @@ Set these in the deployment platform, not in Git:
 The adapter is intentionally not connected to customer checkout yet. The following gates remain:
 
 1. Confirm the EGP rounding policy (whole EGP, piastres, or another increment).
-2. Add the BoomPay API key through the private Telegram admin panel and verify it with the connection test. The adapter currently defaults to Bearer authentication and the configured base URL.
+2. Add the BoomPay API key through the private Telegram admin panel, select the provider's actual authentication scheme, confirm the API base URL, and verify the connection. The defaults are Bearer and `https://api.boompay.shop`.
 3. Verify the live provider catalog and exact response schema against the reseller account.
 4. Verify the provider wallet is funded before enabling automatic submission.
 5. Implement and test catalog sync, durable FX-rate caching/freshness, order reservation, provider submission, status polling, delivery ownership, and exactly-once refunds.
