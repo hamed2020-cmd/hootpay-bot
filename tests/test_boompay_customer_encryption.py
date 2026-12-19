@@ -43,10 +43,20 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
                 "bp-1", {"code": "provider-1", "status": "QUEUED"}, now=1000
             ))
 
-    def test_accepted_submission_rejects_unknown_provider_status(self):
-        self.assertFalse(bot.mark_boompay_submission_accepted_atomic(
-            "bp-1", {"code": "provider-1", "status": "MAYBE_DONE"}, now=1000
-        ))
+    def test_accepted_submission_preserves_unknown_provider_status_for_safe_polling(self):
+        class FakeRedis:
+            def eval(self, *args, **kwargs):
+                return 1
+        with patch.object(bot, "redis", FakeRedis()), patch.object(bot, "REDIS_DOWN", False):
+            self.assertTrue(bot.mark_boompay_submission_accepted_atomic(
+                "bp-1", {"code": "provider-1", "status": "MAYBE_DONE"}, now=1000
+            ))
+
+    def test_provider_submission_dispatcher_is_locked_in_manual_mode(self):
+        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="manual"), \
+             patch.object(bot, "build_boompay_client") as build_client:
+            self.assertEqual(bot.submit_boompay_provider_order("bp-1"), {"status": "locked_manual"})
+        build_client.assert_not_called()
 
     def test_accepted_submission_requires_provider_code_and_status(self):
         self.assertFalse(bot.mark_boompay_submission_accepted_atomic(
