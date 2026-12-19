@@ -1,5 +1,5 @@
 import os, json, requests, re, html, time, hmac, uuid, hashlib, base64
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, quote
 import ipaddress
 from flask import Flask, request, jsonify
 from cryptography.fernet import Fernet, InvalidToken
@@ -11,6 +11,14 @@ UPSTASH_URL = os.environ.get("UPSTASH_REDIS_REST_URL", "")
 UPSTASH_TOKEN = os.environ.get("UPSTASH_REDIS_REST_TOKEN", "")
 WEBHOOK_SECRET = os.environ.get("WEBHOOK_SECRET", "")
 CRON_SECRET = os.environ.get("CRON_SECRET", "")
+QSTASH_TOKEN = os.environ.get("QSTASH_TOKEN", "")
+QSTASH_CURRENT_SIGNING_KEY = os.environ.get("QSTASH_CURRENT_SIGNING_KEY", "")
+QSTASH_NEXT_SIGNING_KEY = os.environ.get("QSTASH_NEXT_SIGNING_KEY", "")
+QSTASH_WORKER_URL = os.environ.get("QSTASH_WORKER_URL", "").strip()
+try:
+    BOOMPAY_QSTASH_DELAY_SECONDS = max(5, min(300, int(os.getenv("BOOMPAY_QSTASH_DELAY_SECONDS", "10"))))
+except (TypeError, ValueError):
+    BOOMPAY_QSTASH_DELAY_SECONDS = 10
 SUPPORT = "@hamedanany"
 API = f"https://api.telegram.org/bot{BOT_TOKEN}"
 VOD_NUMBER = "01001399284"
@@ -1221,7 +1229,7 @@ def get_boompay_automatic_readiness():
         "provider_key": provider_key_ready,
         # These require external platform/provider verification and cannot be
         # inferred from environment variables or a successful build.
-        "scheduler": False,
+        "scheduler": _qstash_configuration_ready(),
         "provider_wallet": None,
         "live_lifecycle": False,
         "activation_info_schema": False,
@@ -1614,6 +1622,107 @@ def product_card(p, show_admin=False):
     return f"━━━━━━━━━━━━━━\n{esc(p['emoji'])} <b>{esc(p['name'])}</b>\n━━━━━━━━━━━━━━\n\n💰 <b>السعر:</b> {esc(p['price'])} ج\n📦 <b>المخزون:</b> {esc(p['stock'])}  |  {status}\n📂 <b>القسم:</b> {esc(p['cat'])}{admin_info}\n\n📝 <b>الوصف:</b>\n{esc(p['desc'])}\n\n⚠ <b>تنبيه:</b>\nتأكد قبل الشراء، والاستلام عن طريق الدعم {SUPPORT}"
 
 
+def _qstash_configuration_ready():
+    if not all((QSTASH_TOKEN, QSTASH_CURRENT_SIGNING_KEY,
+                QSTASH_NEXT_SIGNING_KEY, QSTASH_WORKER_URL)):
+        return False
+    try:
+        parsed = urlsplit(QSTASH_WORKER_URL)
+        return (parsed.scheme == "https" and bool(parsed.hostname)
+                and not parsed.username and not parsed.password
+                and not parsed.query and not parsed.fragment
+                and parsed.path.rstrip("/") == "/internal/boompay/qstash-worker")
+    except Exception:
+        return False
+
+
+def verify_qstash_request(raw_body, signature, expected_url=None, now=None):
+    """Verify QStash HS256 JWT, destination, time window, and raw body digest."""
+    if not isinstance(raw_body, bytes) or not isinstance(signature, str):
+        return False
+    if not QSTASH_CURRENT_SIGNING_KEY or not QSTASH_NEXT_SIGNING_KEY:
+        return False
+    try:
+        parts = signature.split(".")
+        if len(parts) != 3:
+            return False
+        def decode_part(value):
+            return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+        header = json.loads(decode_part(parts[0]).decode("utf-8"))
+        claims = json.loads(decode_part(parts[1]).decode("utf-8"))
+        if not isinstance(header, dict) or header.get("alg") != "HS256":
+            return False
+        if not isinstance(claims, dict) or claims.get("iss") != "Upstash":
+            return False
+        signing_input = (parts[0] + "." + parts[1]).encode("ascii")
+        supplied_sig = decode_part(parts[2])
+        valid_signature = False
+        for key in (QSTASH_CURRENT_SIGNING_KEY, QSTASH_NEXT_SIGNING_KEY):
+            expected_sig = hmac.new(key.encode("utf-8"), signing_input, hashlib.sha256).digest()
+            if hmac.compare_digest(expected_sig, supplied_sig):
+                valid_signature = True
+        if not valid_signature:
+            return False
+        destination = expected_url or QSTASH_WORKER_URL
+        if not destination or claims.get("sub") != destination:
+            return False
+        timestamp = int(time.time() if now is None else now)
+        if int(claims.get("exp", 0)) < timestamp:
+            return False
+        if int(claims.get("nbf", 0)) > timestamp:
+            return False
+        digest = base64.urlsafe_b64encode(hashlib.sha256(raw_body).digest()).decode("ascii")
+        if not isinstance(claims.get("body"), str) or not hmac.compare_digest(claims["body"], digest):
+            return False
+        return True
+    except (ValueError, TypeError, KeyError, UnicodeError, json.JSONDecodeError):
+        return False
+
+
+def publish_boompay_qstash_tick(deduplication_id, delay="1s"):
+    """Publish a signed, delayed serverless invocation through QStash."""
+    if not _qstash_configuration_ready():
+        return False
+    if not isinstance(deduplication_id, str) or not deduplication_id:
+        return False
+    destination = quote(QSTASH_WORKER_URL, safe=":/")
+    try:
+        response = requests.post(
+            "https://qstash.upstash.io/v2/publish/" + destination,
+            data=b"{}",
+            headers={
+                "Authorization": "Bearer " + QSTASH_TOKEN,
+                "Content-Type": "application/json",
+                "Upstash-Delay": delay,
+                "Upstash-Retries": "3",
+                "Upstash-Deduplication-Id": deduplication_id[:120],
+            },
+            timeout=8,
+            allow_redirects=False,
+        )
+        if 300 <= response.status_code < 400:
+            return False
+        response.raise_for_status()
+        payload = response.json()
+        return isinstance(payload, dict) and bool(payload.get("messageId"))
+    except Exception:
+        print("BOOMPAY QSTASH PUBLISH FAILED")
+        return False
+
+
+def _boompay_has_automatic_work():
+    if get_boompay_fulfillment_mode() != "automatic" or not redis or REDIS_DOWN:
+        return False
+    try:
+        return any(
+            item.get("provider_submission_state") in ("not_submitted", "uncertain", "accepted")
+            and (item.get("provider_submission_state") != "accepted" or item.get("provider_order_code"))
+            for item in get_boompay_pending()
+        )
+    except Exception:
+        return False
+
+
 def run_boompay_worker(limit=20):
     """Process automatic submissions and status checks; no-op while Manual is effective."""
     if get_boompay_fulfillment_mode() != "automatic":
@@ -1650,6 +1759,34 @@ def boompay_worker_endpoint():
         return jsonify({"ok": False}), 403
     result = run_boompay_worker()
     return jsonify(result), (200 if result.get("ok") else 503)
+
+
+@app.route("/internal/boompay/qstash-worker", methods=["POST"])
+def boompay_qstash_worker_endpoint():
+    if not _qstash_configuration_ready():
+        return jsonify({"ok": False, "error": "qstash_not_configured"}), 503
+    raw_body = request.get_data(cache=True, as_text=False)
+    signature = request.headers.get("Upstash-Signature", "")
+    if not verify_qstash_request(raw_body, signature, QSTASH_WORKER_URL):
+        return jsonify({"ok": False}), 403
+    result = run_boompay_worker()
+    if not result.get("ok"):
+        return jsonify(result), 503
+    if _boompay_has_automatic_work():
+        message_id = request.headers.get("Upstash-Message-Id", "")
+        if not message_id:
+            try:
+                token_payload = signature.split(".")[1]
+                token_payload += "=" * (-len(token_payload) % 4)
+                message_id = json.loads(base64.urlsafe_b64decode(token_payload).decode("utf-8")).get("jti", "")
+            except Exception:
+                message_id = ""
+        if not message_id:
+            return jsonify({"ok": False, "error": "qstash_message_id_missing"}), 503
+        dedupe = "hootpay-boomp-" + hashlib.sha256(message_id.encode("utf-8")).hexdigest()[:40]
+        if not publish_boompay_qstash_tick(dedupe, delay=str(BOOMPAY_QSTASH_DELAY_SECONDS) + "s"):
+            return jsonify({"ok": False, "error": "qstash_reschedule_failed"}), 503
+    return jsonify(result), 200
 
 
 @app.route("/internal/boompay/poll", methods=["POST"])
