@@ -143,3 +143,42 @@ Never put any of these secrets in source code, commits, issues, or chat messages
 ## Initial review conclusion
 
 The BoomPay API is sufficient for catalog, balance, order creation, order status, and delivery retrieval. The key implementation risks are not missing provider endpoints; they are the existing non-atomic/in-memory fallback, the split legacy/current Flask apps, the USD-to-EGP rate freshness/rounding policy, and the absence of a provider webhook. The first code changes should establish durable accounting and provider isolation before enabling customer purchases.
+
+
+## Global fulfillment mode — clarified operating model
+
+This section supersedes any earlier wording that implied the initial manual mode should submit orders to BoomPay after an admin approval.
+
+The fulfillment mode is **one global store setting**, controlled only from the Hoot Pay admin panel. It applies to every BoomPay product; there is no per-product mode in the initial implementation.
+
+### Initial mode: Manual (default)
+
+Hoot Pay starts in **Manual** mode because the operator does not initially maintain prepaid liquidity in the BoomPay reseller wallet.
+
+1. A customer places an order in Hoot Pay.
+2. Hoot Pay validates the product and customer balance, then reserves the customer's sale amount in the Hoot Pay ledger.
+3. The order is recorded as awaiting operator fulfillment and appears in the admin panel.
+4. The operator places the corresponding order with BoomPay manually, outside the automated Hoot Pay-to-BoomPay order-creation flow.
+5. The operator records the outcome in Hoot Pay. On successful fulfillment, the operator marks the order completed and enters/attaches the delivery result where applicable. If the operator cannot fulfill it, the order is rejected/failed and the customer's reservation is released/refunded exactly once.
+
+In Manual mode, Hoot Pay **must not call POST /v1/orders automatically**. The order must remain clearly distinguishable from a provider-submitted order; do not fabricate a BoomPay order code or provider status.
+
+### Future mode: Automatic
+
+After the BoomPay reseller wallet is funded and the integration has passed its production safety checks, the operator can switch the same global setting to **Automatic** from the admin panel.
+
+1. New customer orders are validated and their Hoot Pay amount is reserved.
+2. Hoot Pay submits the order to BoomPay using the provider adapter and a persisted, stable idempotency key.
+3. Hoot Pay stores the returned provider order code and tracks the provider lifecycle through status polling.
+4. Delivery is released to the correct customer only after confirmed completion. Confirmed provider failure triggers an exactly-once refund.
+
+Automatic means automatic submission and tracking; it does not guarantee instant fulfillment. Supplier-backed BoomPay orders may remain pending with the provider.
+
+### Mode persistence and safe switching
+
+- Persist the global mode in Redis/durable storage; never rely on process memory.
+- Default to Manual if the setting is absent, unreadable, or storage is unhealthy.
+- Only an authorized admin can change the setting. Record the admin identity and timestamp in an audit log.
+- Store a mode snapshot on each order at creation. Switching the global mode affects **new orders only**; it must not silently change the fulfillment path of existing orders.
+- Do not allow a switch to Automatic until provider credentials, provider wallet funding, FX availability, durable storage, idempotency, polling, delivery, and refund tests have been verified.
+- If durable storage is unavailable, disable new financial orders rather than falling back to process-local memory.
