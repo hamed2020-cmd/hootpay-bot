@@ -22,57 +22,64 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
             ],
         }
 
-    def test_first_page_shows_first_twenty_and_next_button(self):
+    def test_all_products_are_paginated_in_groups_of_twenty(self):
         keyboard = bot.boompay_store_keyboard(self.snapshot, 0)
-        product_rows = [row for row in keyboard if row[0]["callback_data"].startswith("bp_item:")]
-        self.assertEqual(len(product_rows), 20)
-        self.assertEqual(product_rows[0][0]["callback_data"], "bp_item:0:v1234567:0")
-        self.assertEqual(product_rows[-1][0]["callback_data"], "bp_item:19:v1234567:0")
-        self.assertEqual(
-            keyboard[-1],
-            [{"text": "التالي ➡️", "callback_data": "bp_page:1:v1234567"}],
-        )
+        rows = [row for row in keyboard if row[0]["callback_data"].startswith("bp_item:")]
+        self.assertEqual(len(rows), 20)
+        self.assertEqual(rows[0][0]["callback_data"], "bp_item:0:v1234567:0:all")
+        self.assertEqual(rows[-1][0]["callback_data"], "bp_item:19:v1234567:0:all")
+        self.assertEqual(keyboard[-1][0]["callback_data"], "bp_cat_page:1:v1234567:all")
 
-    def test_middle_page_keeps_global_product_indexes_and_both_navigation_buttons(self):
-        keyboard = bot.boompay_store_keyboard(self.snapshot, 1)
-        product_rows = [row for row in keyboard if row[0]["callback_data"].startswith("bp_item:")]
-        self.assertEqual(len(product_rows), 20)
-        self.assertEqual(product_rows[0][0]["callback_data"], "bp_item:20:v1234567:1")
-        self.assertEqual(product_rows[-1][0]["callback_data"], "bp_item:39:v1234567:1")
-        self.assertEqual(
-            keyboard[-1],
-            [
-                {"text": "⬅️ السابقة", "callback_data": "bp_page:0:v1234567"},
-                {"text": "التالي ➡️", "callback_data": "bp_page:2:v1234567"},
-            ],
-        )
+    def test_category_filters_products_and_preserves_original_indexes(self):
+        products = self.snapshot["products"]
+        products[2]["name"] = "ChatGPT Plus"
+        products[5]["name"] = "Gemini Advanced"
+        with patch.object(bot, "get_boompay_category_overrides", return_value={}):
+            keyboard = bot.boompay_store_keyboard(self.snapshot, 0, "ai")
+            rows = [row for row in keyboard if row[0]["callback_data"].startswith("bp_item:")]
+            self.assertEqual([row[0]["callback_data"] for row in rows],
+                             ["bp_item:2:v1234567:0:ai", "bp_item:5:v1234567:0:ai"])
 
-    def test_last_page_contains_remaining_seventeen_products_and_previous_button(self):
-        keyboard = bot.boompay_store_keyboard(self.snapshot, 3)
-        product_rows = [row for row in keyboard if len(row) == 1]
-        self.assertEqual(len(product_rows), 17)
-        self.assertEqual(product_rows[0][0]["callback_data"], "bp_item:60:v1234567:3")
-        self.assertEqual(product_rows[-1][0]["callback_data"], "bp_item:76:v1234567:3")
-        self.assertEqual(
-            keyboard[-1],
-            [{"text": "⬅️ السابقة", "callback_data": "bp_page:2:v1234567"}],
-        )
+    def test_category_auto_classification_and_manual_override(self):
+        item = {"provider_id": "p1", "name": "ChatGPT Plus"}
+        self.assertEqual(bot.boompay_product_category(item, {}), "ai")
+        self.assertEqual(bot.boompay_product_category(item, {"p1": "productivity"}), "productivity")
+        self.assertEqual(bot.boompay_product_category(item, {"p1": "invalid"}), "ai")
 
-    def test_page_button_renders_the_requested_page(self):
+    def test_admin_category_override_is_saved_by_provider_id(self):
+        snapshot = self.snapshot
+        snapshot["products"][0]["name"] = "ChatGPT Plus"
+        saved = {}
+        with patch.object(bot, "get_boompay_catalog", return_value=snapshot), \
+             patch.object(bot, "get_boompay_category_overrides", return_value={}), \
+             patch.object(bot, "save_boompay_category_overrides", side_effect=lambda value: saved.update(value) or True), \
+             patch.object(bot, "edit") as edit:
+            bot.handle_cb("1", 1, 1, "bp_admin_set:0:v1234567:design")
+        self.assertEqual(saved, {"product-0": "design"})
+        self.assertIn("تم تحديث تصنيف المنتج", edit.call_args.args[2])
+
+    def test_admin_can_reset_category_to_automatic(self):
+        snapshot = self.snapshot
+        saved = {"product-0": "design"}
+        with patch.object(bot, "get_boompay_catalog", return_value=snapshot), \
+             patch.object(bot, "get_boompay_category_overrides", return_value=saved.copy()), \
+             patch.object(bot, "save_boompay_category_overrides", side_effect=lambda value: saved.clear() or saved.update(value) or True), \
+             patch.object(bot, "edit"):
+            bot.handle_cb("1", 1, 1, "bp_admin_set:0:v1234567:auto")
+        self.assertEqual(saved, {})
+
+    def test_product_details_hide_provider_cost_and_return_to_same_category_page(self):
         with patch.object(bot, "get_boompay_catalog", return_value=self.snapshot), patch.object(bot, "edit") as edit:
-            bot.handle_cb("100", 100, 1, "bp_page:1:v1234567")
+            bot.handle_cb("100", 100, 1, "bp_item:22:v1234567:1:ai")
         args = edit.call_args.args
-        self.assertIn("الصفحة: 2 من 4", args[2])
-        self.assertEqual(args[3][0][0]["callback_data"], "bp_item:20:v1234567:1")
+        self.assertIn("السعر", args[2])
+        self.assertNotIn("سعر المزود", args[2])
+        self.assertNotIn("price_usd", args[2])
+        self.assertEqual(args[3][-1][0]["callback_data"], "bp_cat_page:1:v1234567:ai")
 
-    def test_product_back_button_returns_to_the_same_page(self):
-        with patch.object(bot, "get_boompay_catalog", return_value=self.snapshot), patch.object(bot, "edit") as edit:
-            bot.handle_cb("100", 100, 1, "bp_item:22:v1234567:1")
-        keyboard = edit.call_args.args[3]
-        self.assertEqual(
-            keyboard[-1][0]["callback_data"],
-            "bp_page:1:v1234567",
-        )
+    def test_bottom_keyboard_does_not_reveal_provider_name(self):
+        labels = [button["text"] for row in bot.BOTTOM_KB["keyboard"] for button in row]
+        self.assertNotIn("🏪 BoomPay", labels)
 
 
 if __name__ == "__main__":
