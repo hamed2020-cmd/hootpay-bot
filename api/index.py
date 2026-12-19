@@ -1193,7 +1193,7 @@ def handle(upd):
         else: handle_text(uid, chat_id, text)
 
 def admin_panel(chat_id):
-    ps=get_list("hootpay:pending_sell"); pt=get_list("hootpay:pending_topup"); pw=get_list("hootpay:pending_withdraw"); po=get_list("hootpay:pending_orders")
+    ps=get_list("hootpay:pending_sell"); pt=get_list("hootpay:pending_topup"); pw=get_list("hootpay:pending_withdraw"); po=get_list("hootpay:pending_orders"); bp=get_boompay_pending()
     send(chat_id, f"🛠 <b>لوحة الأدمن</b>\n\n📦 طلبات شراء معلقة: {len(po)}\n⏳ بيع معلق: {len(ps)}\n⏳ شحن معلق: {len(pt)}\n⏳ سحب معلق: {len(pw)}\n📦 إجمالي المنتجات: {len(get_products())}", [
         [{"text":f"📦 طلبات الشراء ({len(po)})","callback_data":"admin_orders"}],
         [{"text":"📂 إدارة الأقسام","callback_data":"admin_cats"}],
@@ -1671,11 +1671,16 @@ def handle_text(uid, chat_id, text):
     if text in ("💰 الرصيد","الرصيد"):
         u=get_user(uid); send(chat_id, f"💰 <b>رصيدك</b>\n\n🟣 شحن متاح: {esc(u['topup'])} ج\n🟢 أرباح متاحة: {esc(u['earnings'])} ج\n🔒 محجوز لطلبات معلقة: {esc(u.get('held',0))} ج\n\n🛒 المتاح تقدر تشتري بيه = شحن + أرباح\n🏧 المتاح اللي تقدر تسحبه = {esc(u['earnings'])} ج (أرباح فقط)"); return
     if text in ("📋 طلباتي","طلباتي"):
-        u=get_user(uid); po=[x for x in get_list("hootpay:pending_orders") if str(x["uid"])==str(uid)]
+        u=get_user(uid)
+        po=[x for x in get_list("hootpay:pending_orders") if str(x.get("uid"))==str(uid)]
+        bp_pending=[x for x in get_boompay_pending() if str(x.get("uid"))==str(uid)]
+        bp_history=[x for x in get_list(BOOMPAY_HISTORY_KEY) if str(x.get("uid"))==str(uid)]
         txt=""
-        if po: txt+="⏳ <b>طلبات معلقة:</b>\n"+"\n".join([f"- {esc(x['name'])} - {esc(x['price'])} ج (محجوز - في انتظار التأكيد)" for x in po])+"\n\n"
-        if not u["orders"] and not po: txt="📦 مفيش طلبات."
-        elif u["orders"]: txt+="✅ <b>طلبات مكتملة:</b>\n"+"\n".join([f"- {esc(o['name'])} - {esc(o['price'])} ج" for o in u["orders"]])
+        if po: txt+="⏳ <b>طلبات المتجر العادي:</b>\n"+"\n".join([f"- {esc(x['name'])} - {esc(x['price'])} ج (معلق)" for x in po])+"\n\n"
+        if bp_pending: txt+="🛍 <b>طلبات BoomPay المعلقة:</b>\n"+"\n".join([f"- {esc(x.get('name'))} - {esc(x.get('price'))} ج (تنفيذ يدوي — {esc(x.get('oid'))})" for x in bp_pending])+"\n\n"
+        if u["orders"]: txt+="✅ <b>طلبات مكتملة:</b>\n"+"\n".join([f"- {esc(o['name'])} - {esc(o['price'])} ج" for o in u["orders"]])+"\n"
+        if bp_history: txt+="📚 <b>سجل BoomPay:</b>\n"+"\n".join([f"- {esc(x.get('name'))} - {esc(x.get('price'))} ج — {'مكتمل' if x.get('status')=='completed' else 'مرفوض/مسترجع'}" for x in bp_history])+"\n"
+        if not po and not bp_pending and not u["orders"] and not bp_history: txt="📦 مفيش طلبات."
         send(chat_id, txt); return
     if text in ("👤 حسابي","حسابي"):
         u=get_user(uid); send(chat_id, f"👤 <b>حسابك</b>\n🆔 {esc(uid)}\n🟣 {esc(u['topup'])} ج\n🟢 {esc(u['earnings'])} ج\n🔒 محجوز: {esc(u.get('held',0))} ج"); return
