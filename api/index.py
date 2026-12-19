@@ -1,5 +1,6 @@
 import os, json, requests, re, html, time, hmac, uuid, hashlib, base64
 from urllib.parse import urlsplit
+import ipaddress
 from flask import Flask, request, jsonify
 from cryptography.fernet import Fernet, InvalidToken
 from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured
@@ -77,6 +78,8 @@ def delete_boompay_api_key():
 
 def get_boompay_auth_scheme():
     default = os.getenv("BOOMPAY_AUTH_SCHEME", "Bearer")
+    if default not in ("Bearer", "X-API-Key"):
+        default = "Bearer"
     if not redis or REDIS_DOWN:
         return default
     try:
@@ -119,6 +122,13 @@ def save_boompay_base_url(value):
         parsed = urlsplit(normalized)
         if (parsed.scheme != "https" or not parsed.hostname or "." not in parsed.hostname
                 or parsed.username or parsed.password or parsed.query or parsed.fragment):
+            return False
+        try:
+            ipaddress.ip_address(parsed.hostname)
+            return False
+        except ValueError:
+            pass
+        if parsed.hostname.lower().endswith((".localhost", ".local")):
             return False
         redis.set("hootpay:settings:boompay_base_url", normalized.rstrip("/"))
         return True
