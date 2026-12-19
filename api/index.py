@@ -1248,9 +1248,9 @@ def format_boompay_readiness():
     rows = [
         ("اتصال Redis الدائم (Ping ناجح)", checks["storage"]),
         ("مفتاح التشفير WEBHOOK_SECRET", checks["encryption"]),
-        ("CRON_SECRET بطول آمن", checks["cron_secret"]),
+        ("CRON_SECRET للواجهة القديمة فقط (غير مطلوب مع QStash)", checks["cron_secret"]),
         ("مفتاح BoomPay محفوظ ومشفّر", checks["provider_key"]),
-        ("Scheduler خارجي بتكرار مناسب", checks["scheduler"]),
+        ("إعدادات Upstash QStash وتوقيع الطلبات", checks["scheduler"]),
         ("تمويل محفظة المزود", checks["provider_wallet"]),
         ("اختبار دورة الطلب والتسليم والاسترجاع", checks["live_lifecycle"]),
         ("توثيق متابعة AWAITING_ACTIVATION_INFO", checks["activation_info_schema"]),
