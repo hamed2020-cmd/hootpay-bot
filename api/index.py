@@ -1249,7 +1249,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data=="admin_boompay_sync":
         try:
             snapshot=refresh_boompay_catalog()
-            edit(chat_id,msg_id,f"✅ تمت مزامنة كتالوج BoomPay.\\n\\nالمنتجات المتاحة: ${len(snapshot['products'])}\\nسعر الصرف المرجعي: ${esc(snapshot['fx_rate'])} ج لكل دولار\\nتاريخ السعر: ${esc(snapshot['fx_date'])}\\n\\nتم استبعاد المنتجات غير المتاحة أو غير المؤكدة، ولم يتم إنشاء أي طلب لدى المزود.",[[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}]])
+            edit(chat_id,msg_id,f"✅ تمت مزامنة كتالوج BoomPay.\n\nالمنتجات المتاحة: {len(snapshot['products'])}\nسعر الصرف المرجعي: {esc(snapshot['fx_rate'])} ج لكل دولار\nتاريخ السعر: {esc(snapshot['fx_date'])}\n\nتم استبعاد المنتجات غير المتاحة أو غير المؤكدة، ولم يتم إنشاء أي طلب لدى المزود.",[[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}]])
         except BoomPayNotConfigured:
             edit(chat_id,msg_id,"⚠️ أضف مفتاح BoomPay أولاً.")
         except BoomPayError:
@@ -1322,7 +1322,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not products or time.time()-int(snapshot.get("updated_at",0))>21600:
             edit(chat_id,msg_id,"🛍 متجر BoomPay غير متاح حاليًا. اطلب من الأدمن تحديث الكتالوج.")
             return
-        edit(chat_id,msg_id,f"🛍 <b>متجر BoomPay</b>\nعدد المنتجات المتاحة: {len(products)}\nآخر تحديث: ${time.strftime('%Y-%m-%d %H:%M UTC',time.gmtime(snapshot.get('updated_at',0)))}",boompay_store_keyboard())
+        edit(chat_id,msg_id,f"🛍 <b>متجر BoomPay</b>\nعدد المنتجات المتاحة: {len(products)}\nآخر تحديث: {time.strftime('%Y-%m-%d %H:%M UTC',time.gmtime(snapshot.get('updated_at',0)))}",boompay_store_keyboard())
 
     elif data=="admin_boompay_catalog":
         try:
