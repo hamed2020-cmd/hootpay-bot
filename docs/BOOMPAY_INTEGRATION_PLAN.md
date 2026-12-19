@@ -217,3 +217,9 @@ Automatic means automatic submission and tracking; it does not guarantee instant
 - Preflight/decryption/metadata failures are marked blocked before network I/O. Ambiguous network/provider results are marked uncertain and retain the original key.
 - Unknown provider statuses are persisted without being treated as success/failure.
 - The dispatcher remains disconnected from customer checkout and external workers; the global effective mode is hard-locked to Manual, so no live provider POST is currently possible. A worker trigger and full integration tests remain before activation.
+## Protected worker trigger
+
+- Added POST /internal/boompay/worker, protected by CRON_SECRET bearer authentication, to coordinate automatic submissions and provider polling.
+- The worker is an explicit no-op in Manual mode. It only considers not_submitted/uncertain orders when the global Automatic gate is open.
+- In-flight submissions use atomic claims and a 90-second lease; uncertain retries are delayed at least 30 seconds and reuse the exact persisted idempotency key.
+- No scheduler is configured and Automatic remains locked. External scheduling and integration verification remain before activation.
