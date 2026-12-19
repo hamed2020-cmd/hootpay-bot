@@ -90,3 +90,9 @@ Supplier products must declare one valid `input_key`; if `required_fields` is pr
 - Network ambiguity, provider conflicts, malformed accepted responses, and other provider errors retain the same key and move the attempt to uncertain. The dispatcher never generates a replacement key.
 - The dispatcher is not currently reachable from a customer checkout or worker route, and the global effective mode remains hard-locked to Manual. Therefore this code cannot currently issue POST /v1/orders. A future activation still requires a reviewed worker trigger, durable recovery behavior, and integration testing.
 - Unknown provider statuses are preserved with the provider code; polling classifies them as unknown and never treats them as success or failure.
+## Protected automatic worker trigger
+
+- A second protected POST endpoint, /internal/boompay/worker, accepts the same CRON_SECRET bearer authentication and runs the automatic submission dispatcher plus status polling.
+- The worker is an explicit no-op while the effective global mode is Manual: it does not submit orders and does not poll provider orders in that mode.
+- When an automatic mode is eventually approved and implemented, the worker considers only not_submitted and uncertain orders. Submission claims are atomic; an in-flight claim has a 90-second lease, and uncertain retries wait at least 30 seconds and reuse the persisted idempotency key.
+- No scheduler is configured. A worker capable of the required few-second cadence must be configured separately after testing. This code change does not enable Automatic or Production.
