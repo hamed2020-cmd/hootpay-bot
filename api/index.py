@@ -1957,13 +1957,14 @@ def admin_panel(chat_id):
         [{"text":f"بيع معلق ({len(ps)})","callback_data":"admin_sell"},{"text":f"شحن معلق ({len(pt)})","callback_data":"admin_topup"}],
         [{"text":f"سحب معلق ({len(pw)})","callback_data":"admin_withdraw"},{"text":"➕ إضافة خدمة","callback_data":"admin_add"}],
         [{"text":f"💸 عمولة السوق: {get_marketplace_commission_rate():g}%","callback_data":"admin_commission"}],
+        [{"text":"🗂 تصنيف منتجات المتجر","callback_data":"admin_boompay_categories"}],
         [{"text":"🔐 إعدادات مزود BoomPay","callback_data":"admin_boompay"}],
         [{"text":"🔍 بحث ب ID مستخدم","callback_data":"admin_search"}],
         [{"text":"🗑 مسح كل المنتجات","callback_data":"admin_wipe"}],
     ])
 
 def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
-    admin_prefixes = ("admin_","bp_admin_done:","bp_admin_no:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
+    admin_prefixes = ("admin_","bp_admin_","bp_admin_done:","bp_admin_no:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
     if data.startswith(admin_prefixes) and not is_admin(uid):
         edit(chat_id, msg_id, "❌ انت مش أدمن.")
         return
@@ -2063,6 +2064,42 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id,msg_id,"الطلب غير موجود أو اتعالج بالفعل."); return
         save_state(uid,{"step":"boompay_reject_reason","oid":oid})
         edit(chat_id,msg_id,"ابعت سبب رفض الطلب. سيتم إرجاع المبلغ المحجوز للعميل بعد تسجيل السبب.")
+    elif data.startswith("bp_cat_page:"):
+        snapshot = get_boompay_catalog()
+        parts = data.split(":")
+        try:
+            page = int(parts[1])
+        except (IndexError, TypeError, ValueError):
+            page = -1
+        version = parts[2] if len(parts) > 2 else ""
+        category = parts[3] if len(parts) > 3 else "all"
+        if (not snapshot or version != str(snapshot.get("version", "")) or category not in BOOMPAY_CATEGORIES
+                or page < 0 or time.time() - int(snapshot.get("updated_at", 0)) > 21600):
+            edit(chat_id, msg_id, "⚠️ قائمة المنتجات غير متاحة أو انتهت صلاحيتها.")
+            return
+        count = boompay_categories_for_snapshot(snapshot).get(category, 0)
+        page_count = max(1, (count + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
+        if page >= page_count:
+            edit(chat_id, msg_id, "⚠️ الصفحة المطلوبة لم تعد متاحة.")
+            return
+        edit(chat_id, msg_id,
+             f"{BOOMPAY_CATEGORIES[category]}\\nالمنتجات المتاحة: {count}\\nالصفحة: {page + 1} من {page_count}",
+             boompay_store_keyboard(snapshot, page, category))
+    elif data.startswith("bp_cat:"):
+        snapshot = get_boompay_catalog()
+        category = data.split(":", 1)[1]
+        if (not snapshot or category not in BOOMPAY_CATEGORIES
+                or time.time() - int(snapshot.get("updated_at", 0)) > 21600):
+            edit(chat_id, msg_id, "⚠️ القسم غير متاح حاليًا.")
+            return
+        count = boompay_categories_for_snapshot(snapshot).get(category, 0)
+        if not count:
+            edit(chat_id, msg_id, "لا توجد منتجات متاحة في هذا القسم.", [[{"text":"📂 الأقسام","callback_data":"menu_shop"}]])
+            return
+        page_count = max(1, (count + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
+        edit(chat_id, msg_id,
+             f"{BOOMPAY_CATEGORIES[category]}\\nالمنتجات المتاحة: {count}\\nالصفحة: 1 من {page_count}",
+             boompay_store_keyboard(snapshot, 0, category))
     elif data.startswith("bp_page:"):
         snapshot = get_boompay_catalog()
         products = snapshot.get("products", []) if snapshot else []
@@ -2091,10 +2128,11 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             page = int(parts[3]) if len(parts) > 3 else 0
         except (TypeError, ValueError):
             page = 0
+        category = parts[4] if len(parts) > 4 else "all"
         if version!=str(snapshot.get("version","") if snapshot else "") or index<0 or index>=len(products) or time.time()-int(snapshot.get("updated_at",0))>21600:
             edit(chat_id,msg_id,"⚠️ الكتالوج غير متاح أو انتهت صلاحيته. اطلب من الأدمن تحديثه."); return
         item=products[index]
-        edit(chat_id,msg_id,f"🛍 <b>{esc(item.get('name') or item.get('provider_id'))}</b>\n\n💵 سعر المزود: ${esc(item.get('price_usd'))}\n💰 سعر العميل: {esc(item.get('customer_price_egp'))} ج\n📅 سعر الصرف بتاريخ: {esc(item.get('fx_date'))}\n\nالتنفيذ يدوي بعد حجز المبلغ ومراجعة الأدمن.",[[{"text":"🛒 اطلب المنتج","callback_data":f"bp_buy:{index}:{version}"}],[{"text":"⬅ متجر BoomPay","callback_data":f"bp_page:{page}:{version}"}]])
+        edit(chat_id,msg_id,f"🛍 <b>{esc(item.get('name') or item.get('provider_id'))}</b>\n\n💰 <b>السعر:</b> {esc(item.get('customer_price_egp'))} ج\n📅 <b>تاريخ تحديث السعر:</b> {esc(item.get('fx_date'))}\n\nالطلب يخضع لمراجعة الإدارة قبل التنفيذ.",[[{"text":"🛒 اطلب المنتج","callback_data":f"bp_buy:{index}:{version}"}],[{"text":"⬅️ رجوع للقسم","callback_data":f"bp_cat_page:{page}:{version}:{category}" if category in BOOMPAY_CATEGORIES else "menu_shop"}]])
     elif data.startswith("bp_buy:"):
         if chat_type != "private":
             edit(chat_id,msg_id,"⚠️ طلبات BoomPay وإدخال بياناتها متاحان في المحادثة الخاصة مع البوت فقط لحماية بياناتك."); return
@@ -2501,11 +2539,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
 
 def handle_text(uid, chat_id, text, chat_type=""):
     if text in ("🏪 BoomPay","BoomPay","/boompay"):
-        snapshot=get_boompay_catalog()
-        products=snapshot.get("products",[]) if snapshot else []
-        if not products or time.time()-int(snapshot.get("updated_at",0))>21600:
-            send(chat_id,"🛍 متجر BoomPay غير متاح حاليًا. الإدارة تحتاج إلى تحديث الكتالوج أولًا."); return
-        send(chat_id,f"🛍 <b>متجر BoomPay</b>\nعدد المنتجات المتاحة: {len(products)}\nالأسعار بالجنيه وتشمل هامش الخدمة.",boompay_store_keyboard()); return
+        send(chat_id, "افتح 🏠 القائمة لاختيار القسم والمنتج."); return
     if text in ("🏠 القائمة","القائمة"):
         kb=cats_kb()
         if not kb: send(chat_id, "🛒 <b>المتجر فاضي - مفيش منتجات خالص</b>"); return
