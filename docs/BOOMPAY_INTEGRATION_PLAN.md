@@ -109,7 +109,7 @@ Calculation:
 - Use decimal-safe arithmetic (integer piastres / Decimal), never binary float for money.
 - Store the exact FX rate, rate date, provider price, applied margin, and final charged amount on every order for auditability.
 - Cache the rate with a timestamp. If the FX service is unavailable, only use a cached rate within a strict configured maximum age; otherwise pause new purchases rather than inventing or silently using a stale rate.
-- Final rounding policy (two decimal places vs whole EGP) still needs an explicit decision before checkout code is finalized.
+- Final customer prices are rounded to the nearest Egyptian piastre (0.01 EGP) using decimal `ROUND_HALF_UP` (half a piastre rounds upward). This is the default in `calculate_customer_price`; no binary-float arithmetic is used.
 
 ### 4. Hoot Pay API for Hoot Pay customers
 
@@ -156,7 +156,7 @@ Never put any of these secrets in source code, commits, issues, or chat messages
 ## Safety gates before production checkout is enabled
 
 1. Confirm the hosting target (Vercel or the separate Gunicorn/Procfile deployment).
-2. Confirm the final price rounding policy.
+2. The final price rounding policy is confirmed: nearest piastre (0.01 EGP), decimal `ROUND_HALF_UP`.
 3. Confirm how customers fund Hoot Pay wallets and whether Telegram and API customers share the existing wallet or use separate wallet ledgers.
 4. Confirm the provider account is funded and obtain its API key through a secure environment-variable channel.
 5. Implement and test atomic wallet reservations, idempotent provider order creation, duplicate webhook/update handling, and exactly-once refunds.
