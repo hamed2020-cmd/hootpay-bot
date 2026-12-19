@@ -154,5 +154,20 @@ class AdminBoomPaySettingsTests(unittest.TestCase):
         run.assert_called_once_with()
 
 
+    def test_worker_is_strict_noop_in_manual_mode(self):
+        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="manual"), \
+             patch.object(bot, "get_boompay_pending") as pending, \
+             patch.object(bot, "submit_boompay_provider_order") as submit, \
+             patch.object(bot, "poll_boompay_provider_orders") as poll:
+            result = bot.run_boompay_worker()
+        self.assertEqual(result, {
+            "ok": True, "mode": "manual", "submitted": 0,
+            "uncertain": 0, "blocked": 0, "poll": None,
+        })
+        pending.assert_not_called()
+        submit.assert_not_called()
+        poll.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
