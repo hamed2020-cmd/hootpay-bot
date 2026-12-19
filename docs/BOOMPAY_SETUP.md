@@ -62,3 +62,10 @@ The Telegram Manual storefront is implemented on this feature branch: admins syn
 ## Supplier input metadata validation
 
 Supplier products must declare one valid `input_key`; if `required_fields` is present, it must identify exactly that same field. Missing or conflicting metadata is rejected before a customer's balance is reserved. Hoot Pay does not guess supplier input semantics.
+## Global fulfillment mode guard
+
+- The admin settings screen explicitly displays the global effective mode as **Manual** and explains that Automatic is locked.
+- The effective mode fails closed to Manual if Redis is unavailable, the setting is missing/invalid, or a legacy/stale value says Automatic.
+- The admin callback does not change the setting; it explains why Automatic is unavailable. This is deliberate: a UI toggle must never activate a provider POST path before durable submission claims, timeout recovery, polling, delivery ownership, and exactly-once refunds are implemented and tested.
+- The mode helper accepts only a persisted Manual value. A future Automatic activation must be a separate, audited change after all safety gates pass; it must not be enabled by manually editing Redis or setting an environment flag.
+
