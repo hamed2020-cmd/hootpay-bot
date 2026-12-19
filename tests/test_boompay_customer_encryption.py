@@ -64,23 +64,17 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
                 {"ok": False, "error": "storage_unavailable"},
             )
 
+
     def test_polling_completes_and_encrypts_delivery_once(self):
         order = {"oid": "bp-2", "provider_submission_state": "accepted",
                  "provider_order_code": "provider-2"}
         class Client:
             def get_order(self, code):
                 return {"order": {"code": code, "status": "COMPLETED", "delivery": "DELIVERY-123"}}
-        with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), \\
-             patch.object(bot, "get_boompay_pending", return_value=[order]), \\
-             patch.object(bot, "claim_boompay_poll_atomic", return_value=order), \\
-             patch.object(bot, "build_boompay_client", return_value=Client()), \\
-             patch.object(bot, "update_boompay_provider_status_atomic", return_value=True), \\
-             patch.object(bot, "settle_boompay_order_atomic", return_value=1) as settle:
+        with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), patch.object(bot, "get_boompay_pending", return_value=[order]), patch.object(bot, "claim_boompay_poll_atomic", return_value=order), patch.object(bot, "build_boompay_client", return_value=Client()), patch.object(bot, "update_boompay_provider_status_atomic", return_value=True), patch.object(bot, "settle_boompay_order_atomic", return_value=1) as settle:
             result = bot.poll_boompay_provider_orders()
         self.assertEqual(result["completed"], 1)
-        settle.assert_called_once_with(
-            "bp-2", "completed", reference="provider-2", delivery="DELIVERY-123"
-        )
+        settle.assert_called_once_with("bp-2", "completed", reference="provider-2", delivery="DELIVERY-123")
 
     def test_polling_does_not_settle_completed_order_without_delivery(self):
         order = {"oid": "bp-3", "provider_submission_state": "accepted",
@@ -88,12 +82,7 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         class Client:
             def get_order(self, code):
                 return {"order": {"code": code, "status": "COMPLETED"}}
-        with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), \\
-             patch.object(bot, "get_boompay_pending", return_value=[order]), \\
-             patch.object(bot, "claim_boompay_poll_atomic", return_value=order), \\
-             patch.object(bot, "build_boompay_client", return_value=Client()), \\
-             patch.object(bot, "update_boompay_provider_status_atomic", return_value=True), \\
-             patch.object(bot, "settle_boompay_order_atomic") as settle:
+        with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), patch.object(bot, "get_boompay_pending", return_value=[order]), patch.object(bot, "claim_boompay_poll_atomic", return_value=order), patch.object(bot, "build_boompay_client", return_value=Client()), patch.object(bot, "update_boompay_provider_status_atomic", return_value=True), patch.object(bot, "settle_boompay_order_atomic") as settle:
             result = bot.poll_boompay_provider_orders()
         self.assertEqual(result["delivery_missing"], 1)
         settle.assert_not_called()
@@ -104,12 +93,7 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         class Client:
             def get_order(self, code):
                 return {"order": {"code": code, "status": "FAILED"}}
-        with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), \\
-             patch.object(bot, "get_boompay_pending", return_value=[order]), \\
-             patch.object(bot, "claim_boompay_poll_atomic", return_value=order), \\
-             patch.object(bot, "build_boompay_client", return_value=Client()), \\
-             patch.object(bot, "update_boompay_provider_status_atomic", return_value=True), \\
-             patch.object(bot, "settle_boompay_order_atomic", return_value=1) as settle:
+        with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), patch.object(bot, "get_boompay_pending", return_value=[order]), patch.object(bot, "claim_boompay_poll_atomic", return_value=order), patch.object(bot, "build_boompay_client", return_value=Client()), patch.object(bot, "update_boompay_provider_status_atomic", return_value=True), patch.object(bot, "settle_boompay_order_atomic", return_value=1) as settle:
             result = bot.poll_boompay_provider_orders()
         self.assertEqual(result["refunded"], 1)
         settle.assert_called_once_with("bp-4", "rejected", reference="FAILED")
