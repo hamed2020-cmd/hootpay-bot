@@ -461,15 +461,18 @@ def build_order_payload(
 
 
 def fetch_usd_egp_rate(*, session: Optional[requests.Session] = None,
-                       max_age_days: int = 7, today: Optional[date] = None) -> tuple:
+                       max_age_days: int = 7, max_future_days: int = 1,
+                       today: Optional[date] = None) -> tuple:
     """Fetch Frankfurter's USD/EGP reference rate.
 
-    Frankfurter publishes reference rates on business days, not every calendar
-    day. Allow up to seven calendar days for weekends and public-holiday gaps,
-    while still rejecting future-dated, zero, or older observations.
+    Allow seven calendar days of publication gaps and at most one day of
+    clock/time-zone skew between the rate service and the application server.
     """
-    if not isinstance(max_age_days, int) or max_age_days < 0:
+
+    if not isinstance(max_age_days, int) or isinstance(max_age_days, bool) or max_age_days < 0:
         raise ValueError("max_age_days must be a non-negative integer.")
+    if not isinstance(max_future_days, int) or isinstance(max_future_days, bool) or max_future_days < 0:
+        raise ValueError("max_future_days must be a non-negative integer.")
     http = session or requests
     try:
         response = http.get(
@@ -499,9 +502,9 @@ def fetch_usd_egp_rate(*, session: Optional[requests.Session] = None,
     if rate <= 0:
         raise BoomPayError("FX_RATE_NON_POSITIVE: The exchange-rate service returned a zero or negative rate.")
     age = (current - observed).days
-    if age < 0:
+    if age < -max_future_days:
         raise BoomPayError(
-            f"FX_DATE_IN_FUTURE: Observation date {observed.isoformat()} is after server date {current.isoformat()}."
+            f"FX_DATE_IN_FUTURE: Observation date {observed.isoformat()} is more than {max_future_days} day(s) after server date {current.isoformat()}."
         )
     if age > max_age_days:
         raise BoomPayError(
