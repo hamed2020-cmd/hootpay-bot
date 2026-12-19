@@ -240,12 +240,18 @@ class BoomPayClientTests(unittest.TestCase):
                 session=session, today=date(2026, 12, 19)
             )
 
-    def test_future_fx_rate_is_rejected_with_safe_diagnostic(self):
+    def test_one_day_future_fx_date_is_accepted_for_clock_skew(self):
         session = FakeSession(FakeResponse(200, {"date": "2026-12-20", "rate": "50.25"}))
+        rate, observed = fetch_usd_egp_rate(
+            session=session, today=date(2026, 12, 19)
+        )
+        self.assertEqual(rate, Decimal("50.25"))
+        self.assertEqual(observed, "2026-12-20")
+
+    def test_fx_date_more_than_one_day_in_future_is_rejected(self):
+        session = FakeSession(FakeResponse(200, {"date": "2026-12-21", "rate": "50.25"}))
         with self.assertRaisesRegex(BoomPayError, "FX_DATE_IN_FUTURE"):
-            fetch_usd_egp_rate(
-                session=session, today=date(2026, 12, 19)
-            )
+            fetch_usd_egp_rate(session=session, today=date(2026, 12, 19))
 
     def test_zero_fx_rate_is_rejected_with_safe_diagnostic(self):
         session = FakeSession(FakeResponse(200, {"date": "2026-12-19", "rate": "0"}))
