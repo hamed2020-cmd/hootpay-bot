@@ -175,6 +175,17 @@ class BoomPayClientTests(unittest.TestCase):
         self.assertEqual(normalized["provider_id"], "p1")
         self.assertFalse(normalized["available"])
 
+    def test_catalog_preserves_documented_supplier_input_metadata(self):
+        normalized = normalize_product({
+            "product_id": 12, "name": "Email service", "price": "1.25",
+            "delivery_type": "supplier", "input_key": "email",
+            "required_fields": ["email"], "stock": None,
+        })
+        self.assertEqual(normalized["provider_id"], "12")
+        self.assertEqual(normalized["input_key"], "email")
+        self.assertEqual(normalized["required_fields"], ["email"])
+        self.assertIsNone(normalized["stock"])
+
     def test_unknown_catalog_shape_rejected(self):
         with self.assertRaises(BoomPayError):
             extract_product_list({"items": []})
