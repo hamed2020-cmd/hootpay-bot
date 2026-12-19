@@ -57,7 +57,9 @@ def run_once(worker_url, cron_secret, session=requests, timeout=12):
         payload = response.json()
     except (TypeError, ValueError):
         raise RuntimeError("worker_invalid_response")
-    if not isinstance(payload, dict) or payload.get("ok") is not True:
+    if not isinstance(payload, dict):
+        raise RuntimeError("worker_invalid_response")
+    if payload.get("ok") is not True:
         raise RuntimeError("worker_reported_failure")
     return payload
 
