@@ -30,6 +30,29 @@ Existing data model in `api/index.py`:
 - Redis access falls back to process-local `MEM` when Redis is missing or fails. This is unsafe for balances and orders because serverless instances do not share durable memory.
 - Existing local products and the current manual-confirmation purchase flow are not suitable as the source of truth for supplier-backed BoomPay orders.
 
+## Existing user-to-user account marketplace — separate subsystem
+
+Hoot Pay already has a marketplace flow in which a user submits an account listing, an admin reviews and approves/rejects it, and an approved listing is published in the store. When another customer buys that listing and the admin confirms successful delivery, the seller's proceeds are credited to the seller's existing `earnings` balance, which is the balance used by the current withdrawal flow.
+
+The marketplace commission is **configurable by an admin from the admin panel**, with an initial/default value of **10%**.
+
+### Marketplace commission rules
+
+- Store one global marketplace commission percentage, not a separate rate per listing.
+- Default to **10%** when the setting has never been configured. Persist the setting in durable storage; only an authorized admin may change it. Record changes in an audit log with admin identity and timestamp.
+- Validate the configured percentage (0% through 100%, with a clearly defined precision) and reject invalid values.
+- The listing price is the buyer's total price; the commission is deducted from that price, not added on top.
+- On confirmed successful sale only, calculate the commission from the sale price and credit the seller's net proceeds to the seller's **existing `earnings` / available-for-withdrawal balance**. Do not create a new seller balance or change the existing withdrawal workflow.
+- Credit the platform commission to a separate Hoot Pay marketplace revenue ledger/accounting record.
+- Example at the initial 10% rate: for a 100 EGP sale, credit 90 EGP to the seller's existing available-withdrawal balance and record 10 EGP as Hoot Pay marketplace commission.
+- Snapshot the commission percentage, gross sale price, commission amount, and seller net amount on the order when the sale is finalized. Later admin rate changes must affect future sales only and must never recalculate an existing sale.
+- Do not credit either seller proceeds or platform commission while an order is merely pending. If the order is rejected or fails, refund/release the buyer's reserved amount exactly once; the seller receives nothing and no commission is earned.
+- Settlement must be atomic/idempotent (exactly once), with a durable ledger/audit trail preventing duplicate seller credits or duplicate commission entries. Use decimal-safe/minor-unit money arithmetic, not binary floats.
+- This marketplace commission applies **only** to sales of user-listed accounts in the internal Hoot Pay marketplace. It must not affect BoomPay catalog purchases, BoomPay provider costs/margins, or Hoot Pay API customer pricing.
+- The BoomPay global Manual/Automatic fulfillment switch must not alter marketplace listing review, sales, seller credits, or withdrawals.
+
+Important existing-code review finding: the current marketplace sale-confirmation path credits the seller with the **entire gross sale price**; no platform commission calculation was found. The implementation must replace that credit with the net amount while preserving the existing `earnings` balance and withdrawal behavior.
+
 ## BoomPay API contract received from the user
 
 Base URL: `https://api.boompay.shop`
@@ -143,7 +166,6 @@ Never put any of these secrets in source code, commits, issues, or chat messages
 ## Initial review conclusion
 
 The BoomPay API is sufficient for catalog, balance, order creation, order status, and delivery retrieval. The key implementation risks are not missing provider endpoints; they are the existing non-atomic/in-memory fallback, the split legacy/current Flask apps, the USD-to-EGP rate freshness/rounding policy, and the absence of a provider webhook. The first code changes should establish durable accounting and provider isolation before enabling customer purchases.
-
 
 ## Global fulfillment mode — clarified operating model
 
