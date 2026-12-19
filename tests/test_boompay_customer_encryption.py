@@ -169,6 +169,22 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         self.assertEqual(result["refunded"], 1)
         settle.assert_called_once_with("bp-4", "rejected", reference="FAILED")
 
+
+    def test_worker_endpoint_invokes_only_after_valid_cron_auth(self):
+        client = bot.app.test_client()
+        secret = "worker-secret-" + ("x" * 40)
+        with patch.object(bot, "CRON_SECRET", secret), patch.object(
+            bot, "run_boompay_worker",
+            return_value={"ok": True, "mode": "manual", "submitted": 0},
+        ) as worker:
+            response = client.post(
+                "/internal/boompay/worker",
+                headers={"Authorization": "Bearer " + secret},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["mode"], "manual")
+        worker.assert_called_once_with()
+
     def test_poll_endpoint_requires_configured_secret_and_authentication(self):
         client = bot.app.test_client()
         with patch.object(bot, "CRON_SECRET", ""):
