@@ -477,18 +477,36 @@ def fetch_usd_egp_rate(*, session: Optional[requests.Session] = None,
             timeout=DEFAULT_TIMEOUT,
         )
         if not response.ok:
-            raise BoomPayError("The exchange-rate service is temporarily unavailable.")
+            raise BoomPayError("FX_SERVICE_UNAVAILABLE: The exchange-rate service is temporarily unavailable.")
         payload = response.json()
-        rate = as_decimal(payload.get("rate"))
-        observed = date.fromisoformat(str(payload.get("date")))
     except BoomPayError:
         raise
-    except (requests.RequestException, ValueError, TypeError, AttributeError):
-        raise BoomPayError("A valid USD/EGP reference rate could not be retrieved.") from None
+    except (requests.RequestException, ValueError, TypeError):
+        raise BoomPayError("FX_RESPONSE_INVALID: A valid USD/EGP reference response could not be retrieved.") from None
+
+    if not isinstance(payload, dict):
+        raise BoomPayError("FX_RESPONSE_INVALID: The exchange-rate response was not an object.")
+    try:
+        rate = as_decimal(payload.get("rate"))
+    except ValueError:
+        raise BoomPayError("FX_RATE_INVALID: The exchange-rate service returned a missing or invalid numeric rate.") from None
+    try:
+        observed = date.fromisoformat(str(payload.get("date")))
+    except (ValueError, TypeError):
+        raise BoomPayError("FX_DATE_INVALID: The exchange-rate service returned a missing or invalid observation date.") from None
+
     current = today or date.today()
+    if rate <= 0:
+        raise BoomPayError("FX_RATE_NON_POSITIVE: The exchange-rate service returned a zero or negative rate.")
     age = (current - observed).days
-    if rate <= 0 or age < 0 or age > max_age_days:
-        raise BoomPayError("The USD/EGP reference rate is stale or invalid.")
+    if age < 0:
+        raise BoomPayError(
+            f"FX_DATE_IN_FUTURE: Observation date {observed.isoformat()} is after server date {current.isoformat()}."
+        )
+    if age > max_age_days:
+        raise BoomPayError(
+            f"FX_RATE_TOO_OLD: Latest observation is {age} days old (date {observed.isoformat()}; server date {current.isoformat()}; allowed {max_age_days} days)."
+        )
     return rate, observed.isoformat()
 
 
