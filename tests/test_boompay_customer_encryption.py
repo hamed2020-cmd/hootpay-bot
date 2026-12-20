@@ -188,6 +188,32 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         self.assertIsNone(order)
         self.assertEqual(error, "scheduler_rollback_failed")
 
+    def test_telegram_helper_requires_successful_api_acknowledgement(self):
+        class Response:
+            ok = True
+            def json(self):
+                return {"ok": True}
+        with patch.object(bot.requests, "post", return_value=Response()):
+            self.assertTrue(bot.tg("sendMessage", {"chat_id": "1", "text": "test"}))
+
+        class RejectedResponse:
+            ok = True
+            def json(self):
+                return {"ok": False, "description": "chat not found"}
+        with patch.object(bot.requests, "post", return_value=RejectedResponse()):
+            self.assertFalse(bot.tg("sendMessage", {"chat_id": "1", "text": "test"}))
+
+        class HttpErrorResponse:
+            ok = False
+            def json(self):
+                raise AssertionError("JSON must not be parsed for HTTP errors")
+        with patch.object(bot.requests, "post", return_value=HttpErrorResponse()):
+            self.assertFalse(bot.tg("sendMessage", {"chat_id": "1", "text": "test"}))
+
+    def test_telegram_helper_reports_network_errors(self):
+        with patch.object(bot.requests, "post", side_effect=TimeoutError("offline")):
+            self.assertFalse(bot.tg("sendMessage", {"chat_id": "1", "text": "test"}))
+
     def test_qstash_admin_alert_reports_telegram_delivery_failure(self):
         with patch.object(bot, "send", return_value=False):
             self.assertFalse(bot.notify_boompay_qstash_admin_attention(
