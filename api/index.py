@@ -2532,6 +2532,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type="", callback_id=None):
             print("BOOMPAY CATALOG SYNC INTERNAL ERROR: " + type(exc).__name__)
             edit(chat_id,msg_id,"❌ تعذرت المزامنة أو حفظ الكتالوج بأمان. لم يتم تغيير الكتالوج الحالي.\\n\\nكود التشخيص: " + esc(type(exc).__name__))
     elif data=="admin_boompay_orders":
+        if chat_type != "private" or str(chat_id) != str(uid):
+            edit(chat_id,msg_id,"⚠️ عرض طلبات BoomPay متاح للأدمن في المحادثة الخاصة فقط لحماية بيانات العملاء."); return
         if not redis or REDIS_DOWN:
             edit(chat_id,msg_id,"⚠️ قاعدة البيانات غير متاحة."); return
         orders=get_boompay_pending()
