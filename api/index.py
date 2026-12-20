@@ -1556,6 +1556,22 @@ for i,v in ipairs(pending) do
 end
 if not idx then return 0 end
 if tostring(order.uid or '')~=ARGV[6] then return -1 end
+-- Settlement is allowed only for an untouched manual reservation, or for an
+-- accepted provider order whose stored terminal status matches this action.
+-- In particular, activation-info/pending/uncertain/blocked orders stay held.
+local submission_state=tostring(order.provider_submission_state or 'not_submitted')
+local provider_status=tostring(order.provider_order_status or ''):upper()
+if submission_state=='accepted' then
+ if (ARGV[2]=='completed' and provider_status~='COMPLETED')
+    or (ARGV[2]=='rejected' and provider_status~='FAILED'
+        and provider_status~='CANCELLED' and provider_status~='SUPPORT_REQUIRED') then
+  return -5
+ end
+elseif submission_state=='not_submitted' then
+ if tostring(order.status or '')~='awaiting_manual_fulfillment' then return -5 end
+else
+ return -5
+end
 local user_raw=redis.call('GET',KEYS[3])
 if not user_raw then return -1 end
 local user=cjson.decode(user_raw)
