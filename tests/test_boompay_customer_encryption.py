@@ -366,7 +366,10 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), patch.object(bot, "get_boompay_pending", return_value=[order]), patch.object(bot, "claim_boompay_poll_atomic", return_value=order), patch.object(bot, "build_boompay_client", return_value=Client()), patch.object(bot, "update_boompay_provider_status_atomic", return_value=True), patch.object(bot, "settle_boompay_order_atomic", return_value=1) as settle:
             result = bot.poll_boompay_provider_orders()
         self.assertEqual(result["completed"], 1)
-        settle.assert_called_once_with("bp-2", "completed", reference="provider-2", delivery="DELIVERY-123")
+        settle.assert_called_once_with(
+            "bp-2", "completed", reference="provider-2",
+            delivery="DELIVERY-123", provider_code="provider-2"
+        )
 
     def test_polling_does_not_settle_completed_order_without_delivery(self):
         order = {"oid": "bp-3", "provider_submission_state": "accepted",
@@ -405,7 +408,10 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), patch.object(bot, "get_boompay_pending", return_value=[order]), patch.object(bot, "claim_boompay_poll_atomic", return_value=order), patch.object(bot, "build_boompay_client", return_value=Client()), patch.object(bot, "update_boompay_provider_status_atomic", return_value=True), patch.object(bot, "settle_boompay_order_atomic", return_value=1) as settle:
             result = bot.poll_boompay_provider_orders()
         self.assertEqual(result["refunded"], 1)
-        settle.assert_called_once_with("bp-4", "rejected", reference="FAILED")
+        settle.assert_called_once_with(
+            "bp-4", "rejected", reference="FAILED",
+            provider_code="provider-4"
+        )
 
 
     def test_worker_endpoint_invokes_only_after_valid_cron_auth(self):
