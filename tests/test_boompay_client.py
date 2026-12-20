@@ -141,7 +141,7 @@ class BoomPayClientTests(unittest.TestCase):
         self.assertEqual(classify_order_status("COMPLETED"), "completed")
         self.assertEqual(classify_order_status("FAILED"), "failed")
         self.assertEqual(classify_order_status("CANCELLED"), "failed")
-        self.assertEqual(classify_order_status("SUPPORT_REQUIRED"), "failed")
+        self.assertEqual(classify_order_status("SUPPORT_REQUIRED"), "unknown")
         self.assertEqual(classify_order_status("NEW_PROVIDER_STATE"), "unknown")
         with self.assertRaises(BoomPayError):
             extract_order({"ok": True, "order": {"status": "COMPLETED"}})
