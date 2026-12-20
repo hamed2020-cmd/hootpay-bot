@@ -12,7 +12,7 @@
 - Admins can run a read-only catalog preview, or separately sync the catalog into a dedicated Redis snapshot for the Telegram storefront. The sync includes only products explicitly marked available, with positive stock when stock is supplied, and USD pricing; it refreshes the USD/EGP reference rate and applies the 5% Telegram margin. It does not create provider orders.
 - BoomPay customer prices are rounded to the nearest Egyptian piastre (0.01 EGP) using decimal `ROUND_HALF_UP`; exact half-piastre values round upward. The pricing helper applies this by default.
 - Credential entry is restricted to the administrator's private Telegram chat. The bot attempts to delete the incoming message immediately after reading it; do not paste the key into a group or shared chat.
-- Encryption derives from `WEBHOOK_SECRET` (must be a strong random value of at least 32 characters). Rotating `WEBHOOK_SECRET` makes the previously encrypted provider key and stored BoomPay delivery data unreadable; re-enter the provider key after rotation. Existing encrypted delivery records cannot be decrypted with the new secret.
+- BoomPay API keys, customer input, and delivery data are encrypted using the dedicated `BOOMPAY_ENCRYPTION_SECRET` (at least 32 characters). The current code does not use `WEBHOOK_SECRET` for BoomPay encryption. Rotating `BOOMPAY_ENCRYPTION_SECRET` makes previously encrypted BoomPay data unreadable; do not rotate it unless you have a verified migration and recovery plan. `TELEGRAM_WEBHOOK_SECRET`, when configured, is a separate Telegram webhook-authentication secret and is not the BoomPay encryption key.
 - Requests use explicit connect/read timeouts and sanitized error messages.
 - Every newly reserved Telegram BoomPay order now receives a deterministic provider `Idempotency-Key` derived from its immutable Hoot Pay order ID and persists it in the same atomic Redis reservation as `provider_submission_state=not_submitted`. The key is prepared before any future provider POST so retries can reuse it; the current storefront remains Manual and does not submit provider orders.
 - Order creation validates the documented `product_id` + positive integer `quantity` contract, and permits either supplier `input` or local/manual `customer_data` (not both). A caller-supplied stable `Idempotency-Key` is mandatory.
@@ -30,7 +30,7 @@ Set these in the deployment platform, not in Git:
 
 | Variable | Required | Purpose |
 |---|---:|---|
-| `WEBHOOK_SECRET` | Yes | Strong random secret, at least 32 characters; used for webhook validation and deriving the encryption key for the admin-managed BoomPay credential |
+| `BOOMPAY_ENCRYPTION_SECRET` | Yes | Dedicated strong random secret, at least 32 characters; derives the Fernet key used for BoomPay credentials, customer input, and delivery data |
 | `UPSTASH_REDIS_REST_URL` | Yes for financial operations | Durable shared storage |
 | `UPSTASH_REDIS_REST_TOKEN` | Yes for financial operations | Upstash authentication |
 | `CRON_SECRET` | No for QStash | Legacy protection for the older worker and poll endpoints only |
@@ -86,7 +86,7 @@ QStash is pay-per-message. A 10-second active chain can create up to 8,640 sched
 - Manual Telegram storefront is available in this feature branch only; it is not live until a deployment is explicitly approved.
 - Manual fulfillment is the only implemented customer checkout mode and must not call `POST /v1/orders`.
 - BoomPay checkout, customer-input collection, and admin fulfillment are restricted to private Telegram chats. Group messages are not accepted for these flows.
-- If an encrypted customer delivery cannot be decrypted (for example, after an incorrect `WEBHOOK_SECRET` rotation), the customer's order history displays a clear support warning instead of silently hiding the delivery or presenting it as an empty result.
+- If an encrypted customer delivery cannot be decrypted (for example, after an incorrect `BOOMPAY_ENCRYPTION_SECRET` rotation), the customer's order history displays a clear support warning instead of silently hiding the delivery or presenting it as an empty result.
 - Automatic fulfillment must remain disabled until every activation gate above is verified.
 - If Redis is unavailable, new financial orders must fail closed; process-local memory is not an acceptable balance ledger.
 - A successful Vercel build is not evidence that real Telegram, Redis, or BoomPay financial flows have passed integration testing.
