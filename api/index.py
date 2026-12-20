@@ -3218,7 +3218,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             result=settle_boompay_order_atomic(oid,"completed",reference,delivery)
             if result==1:
                 clear_state(uid)
-                customer_notified = send(str(order["uid"]),f"✅ <b>تم تنفيذ طلبك</b>\\nالمنتج: {esc(order['name'])}\\nرقم الطلب: <code>{esc(oid)}</code>\\n\\nبيانات التسليم:\\n<code>{esc(delivery)}</code>")
+                customer_notified = send(str(order["uid"]),f"✅ <b>تم تنفيذ طلبك</b>\nالمنتج: {esc(order['name'])}\nرقم الطلب: <code>{esc(oid)}</code>\n\nبيانات التسليم:\n<code>{esc(delivery)}</code>")
                 if customer_notified:
                     send(chat_id,f"✅ تم تسجيل التسليم وإشعار العميل للطلب {esc(oid)}.")
                 else:
