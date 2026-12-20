@@ -179,7 +179,7 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
              patch.object(bot, "get_user"), \
              patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), \
              patch.object(bot, "provider_idempotency_key", return_value="stable-key-456"), \
-             patch.object(bot, "publish_boompay_qstash_tick", return_value=False), \
+             patch.object(bot, "publish_boompay_qstash_tick", return_value="rejected"), \
              patch.object(bot, "settle_boompay_order_atomic", return_value=0):
             order, error = bot.reserve_boompay_order_atomic(
                 "123", {"provider_id": "product-1", "required_fields": []},
