@@ -1407,6 +1407,13 @@ def find_boompay_reservation_by_oid(uid, oid):
         return None, False
 
 
+def boompay_telegram_order_id(callback_id):
+    """Stable order id for Telegram redelivery of the same purchase callback."""
+    if not callback_id:
+        return uuid.uuid4().hex[:16]
+    return hashlib.sha256(("hootpay-bp-buy:" + str(callback_id)).encode("utf-8")).hexdigest()[:16]
+
+
 def reserve_boompay_order_atomic(uid, product, oid, catalog_version, customer_data_enc=""):
     if not redis or REDIS_DOWN:
         return None, "database"
@@ -1439,7 +1446,7 @@ def reserve_boompay_order_atomic(uid, product, oid, catalog_version, customer_da
                 code = int(result)
             except (TypeError, ValueError):
                 return None, "uncertain"
-        return None, {-1:"balance", -2:"duplicate", -3:"database"}.get(code, "failed")
+        return None, {-1:"balance", -2:"duplicate", -3:"database", -4:"duplicate_update"}.get(code, "failed")
     except Exception:
         print("BOOMPAY RESERVATION RESPONSE UNCERTAIN")
         # Redis may have committed the script before the network error reached us.
@@ -1461,6 +1468,16 @@ if tostring(catalog.version or '')~=ARGV[5] then return -3 end
 local pending_raw=redis.call('GET',KEYS[2])
 local pending=pending_raw and cjson.decode(pending_raw) or {}
 local product=cjson.decode(ARGV[2])
+-- A Telegram callback can be delivered more than once. Its stable oid must
+-- never create a second reservation, even if the first order was settled.
+for _,v in ipairs(pending) do
+  if tostring(v.oid)==ARGV[3] and tostring(v.uid)==ARGV[1] then return -4 end
+end
+local history_raw=redis.call('GET', 'hootpay:boompay:orders')
+local history=history_raw and cjson.decode(history_raw) or {}
+for _,v in ipairs(history) do
+  if tostring(v.oid)==ARGV[3] and tostring(v.uid)==ARGV[1] then return -4 end
+end
 for _,v in ipairs(pending) do
   if tostring(v.uid)==ARGV[1] and tostring(v.provider_id)==tostring(product.provider_id) then
     return -2
@@ -2229,7 +2246,7 @@ def handle(upd):
         if not check_rate(uid): return
         tg("answerCallbackQuery", {"callback_query_id":q["id"]})
         if not is_country_confirmed(uid): send_country_prompt(chat_id); return
-        handle_cb(uid, chat_id, msg_id, data, q.get("message", {}).get("chat", {}).get("type", "")); return
+        handle_cb(uid, chat_id, msg_id, data, q.get("message", {}).get("chat", {}).get("type", ""), q.get("id")); return
     if "message" in upd:
         m=upd["message"]; uid=str(m["from"]["id"]); chat_id=m["chat"]["id"]; text=m.get("text","") or ""
         if not check_rate(uid): return
@@ -2267,7 +2284,7 @@ def admin_panel(chat_id):
         [{"text":"🗑 مسح كل المنتجات","callback_data":"admin_wipe"}],
     ])
 
-def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
+def handle_cb(uid, chat_id, msg_id, data, chat_type="", callback_id=None):
     admin_prefixes = ("admin_","bp_admin_","bp_admin_done:","bp_admin_no:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
     if data.startswith(admin_prefixes) and not is_admin(uid):
         edit(chat_id, msg_id, "❌ انت مش أدمن.")
@@ -2509,9 +2526,9 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             save_state(uid,{"step":"boompay_customer_data","product_index":index,"catalog_version":version,"fields":required_fields,"values":{},"field_index":0})
             edit(chat_id,msg_id,f"📝 المنتج يحتاج بيانات قبل تأكيد الحجز.\\nاكتب قيمة: <b>{esc(required_fields[0])}</b>\\nلن يتم حجز أي مبلغ إلا بعد استكمال البيانات.")
             return
-        order,error=reserve_boompay_order_atomic(uid,item,uuid.uuid4().hex[:16],version)
+        order,error=reserve_boompay_order_atomic(uid,item,boompay_telegram_order_id(callback_id),version)
         if error:
-            messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر تأكيد الحجز بسبب مشكلة في قاعدة البيانات. راجع طلباتك قبل إعادة المحاولة.","uncertain":"⚠️ لم نتمكن من تأكيد نتيجة العملية بسبب انقطاع الاتصال. لا تعاود الشراء الآن؛ راجع (طلباتي) أو تواصل مع الدعم للتأكد من حالة الرصيد."}
+            messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر تأكيد الحجز بسبب مشكلة في قاعدة البيانات. راجع طلباتك قبل إعادة المحاولة.","uncertain":"⚠️ لم نتمكن من تأكيد نتيجة العملية بسبب انقطاع الاتصال. لا تعاود الشراء الآن؛ راجع (طلباتي) أو تواصل مع الدعم للتأكد من حالة الرصيد.","duplicate_update":"ℹ️ تم استلام ضغطة الشراء دي قبل كده، ومفيش حجز جديد اتعمل."}
             edit(chat_id,msg_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
         edit(chat_id,msg_id,f"✅ تم استلام طلبك وحجز {esc(order['price'])} ج.\n\n🛍 {esc(order['name'])}\n🆔 رقم الطلب: <code>{esc(order['oid'])}</code>\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.\nالطلب في انتظار مراجعة الإدارة وتنفيذه.")
         send(ADMIN_ID,f"📦 <b>طلب BoomPay يدوي جديد</b>\nالمنتج: {esc(order['name'])}\nالسعر: {esc(order['price'])} ج\nالعميل: {esc(uid)}\nرقم الطلب: <code>{esc(order['oid'])}</code>\nتكلفة المزود: ${esc(order['provider_usd'])}\nمرجع سعر الصرف: {esc(order['fx_rate'])} بتاريخ {esc(order['fx_date'])}")
@@ -3033,7 +3050,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         order,error=reserve_boompay_order_atomic(uid,item,uuid.uuid4().hex[:16],version,encrypted)
         if error:
             clear_state(uid)
-            messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر تأكيد الحجز بسبب مشكلة في قاعدة البيانات. راجع طلباتك قبل إعادة المحاولة.","uncertain":"⚠️ لم نتمكن من تأكيد نتيجة العملية بسبب انقطاع الاتصال. لا تعاود الشراء الآن؛ راجع (طلباتي) أو تواصل مع الدعم للتأكد من حالة الرصيد."}
+            messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر تأكيد الحجز بسبب مشكلة في قاعدة البيانات. راجع طلباتك قبل إعادة المحاولة.","uncertain":"⚠️ لم نتمكن من تأكيد نتيجة العملية بسبب انقطاع الاتصال. لا تعاود الشراء الآن؛ راجع (طلباتي) أو تواصل مع الدعم للتأكد من حالة الرصيد.","duplicate_update":"ℹ️ تم استلام ضغطة الشراء دي قبل كده، ومفيش حجز جديد اتعمل."}
             send(chat_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
         clear_state(uid)
         send(chat_id,"✅ تم استلام طلبك وحجز "+esc(order["price"])+" ج.\\nالمنتج: "+esc(order["name"])+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.")
