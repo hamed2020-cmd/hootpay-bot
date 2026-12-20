@@ -678,7 +678,7 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
                 self.calls.append((script, keys, args))
                 return json.dumps(order)
         fake = FakeRedis()
-        with patch.object(bot, "redis", fake), patch.object(bot, "REDIS_DOWN", False), \\
+        with patch.object(bot, "redis", fake), patch.object(bot, "REDIS_DOWN", False), \
              patch.object(bot, "get_user", return_value={"id": "42"}):
             recovered, error = bot.reserve_boompay_order_atomic(
                 "42", {"provider_id": "p1"}, "bp-recovered", "catalog-v1"
@@ -699,14 +699,14 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
 
     def test_checkout_does_not_publish_qstash_while_manual_mode_is_locked(self):
         order = {"oid": "bp-manual"}
-        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="manual"), \\
+        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="manual"), \
              patch.object(bot, "publish_boompay_qstash_tick") as publish:
             self.assertTrue(bot.start_boompay_qstash_for_order(order))
         publish.assert_not_called()
 
     def test_checkout_publishes_initial_qstash_tick_only_for_automatic_mode(self):
         order = {"oid": "bp-auto-123"}
-        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), \\
+        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), \
              patch.object(bot, "publish_boompay_qstash_tick", return_value=True) as publish:
             self.assertTrue(bot.start_boompay_qstash_for_order(order))
         publish.assert_called_once_with("boompay-order-bp-auto-123-initial", delay="1s")
