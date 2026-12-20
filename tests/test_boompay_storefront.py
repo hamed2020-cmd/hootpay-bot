@@ -206,5 +206,26 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
         )
 
 
+    def test_reservation_journal_is_written_before_either_financial_mutation(self):
+        lua = bot.BOOMPAY_RESERVE_LUA
+        journal_write = lua.index("redis.call('SET',KEYS[5]")
+        user_write = lua.index("redis.call('SET',KEYS[1],user_after)")
+        pending_write = lua.index("redis.call('SET',KEYS[2],pending_after)")
+        self.assertLess(lua.index("redis.call('EXISTS',KEYS[5])"), journal_write)
+        self.assertLess(journal_write, user_write)
+        self.assertLess(user_write, pending_write)
+        self.assertIn("if redis.call('EXISTS',KEYS[5])==1 then return -6 end", lua)
+
+    def test_reservation_recovery_only_restores_exact_before_or_after_snapshots(self):
+        lua = bot.BOOMPAY_RESERVE_RECOVER_LUA
+        self.assertIn("if user_now==user_after and pending_now==pending_after then", lua)
+        self.assertIn("local user_safe=(user_now==user_before or user_now==user_after)", lua)
+        self.assertIn("local pending_safe=(pending_now==pending_before or pending_now==pending_after)", lua)
+        conflict_check = lua.index("if not user_safe or not pending_safe then return -1 end")
+        first_restore = min(lua.index("redis.call('DEL',KEYS[1])"), lua.index("redis.call('SET',KEYS[1],user_before)"))
+        self.assertLess(conflict_check, first_restore)
+        self.assertIn("redis.call('DEL',KEYS[3])", lua)
+
+
 if __name__ == "__main__":
     unittest.main()
