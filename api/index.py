@@ -2205,7 +2205,7 @@ def handle(upd):
         elif text.startswith("/admin"):
             if is_admin(uid): admin_panel(chat_id)
             else: send(chat_id, "❌ انت مش أدمن.")
-        else: handle_text(uid, chat_id, text, m.get("chat", {}).get("type", ""))
+        else: handle_text(uid, chat_id, text, m.get("chat", {}).get("type", ""), m.get("message_id"))
 
 def admin_panel(chat_id):
     ps=get_list("hootpay:pending_sell"); pt=get_list("hootpay:pending_topup"); pw=get_list("hootpay:pending_withdraw"); po=get_list("hootpay:pending_orders"); bp=get_boompay_pending()
@@ -2898,7 +2898,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if removed < 0: edit(chat_id, msg_id, "⚠️ لا يمكن حذف المنتج لوجود طلب شراء معلق عليه. عالج الطلب أولاً."); return
         edit(chat_id, msg_id, "✅ اتحذفت." if removed else "المنتج مش موجود أو اتحذف بالفعل.")
 
-def handle_text(uid, chat_id, text, chat_type=""):
+def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     if not is_country_confirmed(uid): send_country_prompt(chat_id); return
     if text in ("🏪 BoomPay","BoomPay","/boompay"):
         send(chat_id, "افتح 🏠 القائمة لاختيار القسم والمنتج."); return
@@ -2942,6 +2942,7 @@ def handle_text(uid, chat_id, text, chat_type=""):
     if step=="boompay_customer_data":
         if chat_type != "private":
             clear_state(uid); send(chat_id,"⚠️ تم إلغاء إدخال البيانات لأن البيانات الشخصية لا تُرسل إلا في المحادثة الخاصة مع البوت."); return
+        telegram_delete_message(chat_id, message_id)
         snapshot=get_boompay_catalog()
         fields=st.get("fields") or []
         values=decrypt_boompay_customer_value(st.get("values_enc"))
@@ -3029,6 +3030,7 @@ def handle_text(uid, chat_id, text, chat_type=""):
             clear_state(uid)
             send(chat_id,"❌ معالجة طلبات BoomPay متاحة للأدمن في المحادثة الخاصة فقط.")
             return
+        telegram_delete_message(chat_id, message_id)
         oid=str(st.get("oid",""))
         order=next((x for x in get_boompay_pending() if str(x.get("oid"))==oid),None)
         if not order:
