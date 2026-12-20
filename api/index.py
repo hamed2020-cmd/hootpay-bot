@@ -2462,7 +2462,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id,msg_id,"⚠️ بيانات المنتج غير مكتملة أو غير متوافقة. لم يتم حجز أي مبلغ."); return
         if required_fields:
             save_state(uid,{"step":"boompay_customer_data","product_index":index,"catalog_version":version,"fields":required_fields,"values":{},"field_index":0})
-            edit(chat_id,msg_id,f"📝 المنتج يحتاج بيانات قبل تأكيد الحجز.\\nاكتب قيمة: <b>{esc(required_fields[0])}</b>\\nلن يتم خصم أي مبلغ إلا بعد استكمال البيانات.")
+            edit(chat_id,msg_id,f"📝 المنتج يحتاج بيانات قبل تأكيد الحجز.\\nاكتب قيمة: <b>{esc(required_fields[0])}</b>\\nلن يتم حجز أي مبلغ إلا بعد استكمال البيانات.")
             return
         order,error=reserve_boompay_order_atomic(uid,item,uuid.uuid4().hex[:16],version)
         if error:
