@@ -288,6 +288,29 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
                 }))
                 self.client.delete(self.marker_key, self.history_key)
 
+    def test_manual_completion_requires_exact_provider_reference(self):
+        self.reserve()
+        pending = json.loads(self.client.get(self.pending_key))
+        pending[0]["provider_submission_state"] = "accepted"
+        pending[0]["provider_order_code"] = "BP-123"
+        pending[0]["provider_order_status"] = "COMPLETED"
+        self.client.set(self.pending_key, json.dumps(pending))
+
+        result = self.client.eval(
+            bot.BOOMPAY_SETTLE_LUA, 4,
+            self.marker_key, self.pending_key, self.user_key, self.history_key,
+            "order-1", "completed", "BP-WRONG", "encrypted-delivery", "2000", "manual",
+        )
+        self.assertEqual(result, -5)
+        user = json.loads(self.client.get(self.user_key))
+        pending_after = json.loads(self.client.get(self.pending_key))
+        self.assertEqual(user["held"], 120)
+        self.assertEqual(user["topup"], 0)
+        self.assertEqual(user["earnings"], 30)
+        self.assertEqual(pending_after[0]["provider_order_status"], "COMPLETED")
+        self.assertIsNone(self.client.get(self.marker_key))
+        self.assertIsNone(self.client.get(self.history_key))
+
     def test_manual_completion_can_record_delivery_after_provider_confirms_completed(self):
         self.reserve()
         pending = json.loads(self.client.get(self.pending_key))
