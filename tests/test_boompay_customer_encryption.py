@@ -294,6 +294,23 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
             self.assertEqual(bot.settle_boompay_order_atomic("bp-invalid", "unknown"), 0)
             pending.assert_not_called()
 
+    def test_completed_settlement_rejects_oversized_delivery_without_mutation(self):
+        class FakeRedis:
+            def eval(self, *args, **kwargs):
+                raise AssertionError("Oversized delivery must not reach Redis settlement")
+        order = {"oid": "bp-large", "uid": "123", "price": 50}
+        cipher = Fernet(Fernet.generate_key())
+        with patch.object(bot, "redis", FakeRedis()), patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_boompay_pending", return_value=[order]), \
+             patch.object(bot, "boompay_fernet", return_value=cipher):
+            self.assertEqual(
+                bot.settle_boompay_order_atomic(
+                    "bp-large", "completed", reference="provider-large",
+                    delivery="D" * 2001
+                ),
+                0,
+            )
+
     def test_delivery_decryption_distinguishes_missing_from_failure(self):
         self.assertEqual(bot.decrypt_boompay_delivery({}), "")
         with patch.object(bot, "boompay_fernet", return_value=None):
