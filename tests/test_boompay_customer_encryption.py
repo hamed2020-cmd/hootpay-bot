@@ -214,6 +214,20 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         send.assert_called_once()
         self.assertIn("غير متاح", send.call_args.args[1])
 
+    def test_long_order_history_reports_partial_telegram_delivery_failure(self):
+        user = {"orders": [], "topup": 0, "earnings": 0, "held": 0}
+        with patch.object(bot, "is_country_confirmed", return_value=True), \
+             patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_user", return_value=user), \
+             patch.object(bot, "get_list", return_value=[]), \
+             patch.object(bot, "get_boompay_pending", return_value=[]), \
+             patch.object(bot, "send_long_plain", return_value=False) as send_history, \
+             patch.object(bot, "send") as send_warning:
+            bot.handle_text("42", "42", "طلباتي", "private", 10)
+        send_history.assert_called_once()
+        send_warning.assert_called_once()
+        self.assertIn("تعذر إرسال سجل الطلبات كاملًا", send_warning.call_args.args[1])
+
     def test_customer_data_round_trip(self):
         cipher = Fernet(Fernet.generate_key())
         with patch.object(bot, "boompay_fernet", return_value=cipher):
