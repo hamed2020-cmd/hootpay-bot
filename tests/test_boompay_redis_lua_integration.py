@@ -260,6 +260,27 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
                     "topup": 100, "earnings": 50, "held": 0, "orders": []
                 }))
 
+    def test_manual_completion_can_record_delivery_after_provider_confirms_completed(self):
+        self.reserve()
+        pending = json.loads(self.client.get(self.pending_key))
+        pending[0]["provider_submission_state"] = "accepted"
+        pending[0]["provider_order_code"] = "BP-123"
+        pending[0]["provider_order_status"] = "COMPLETED"
+        self.client.set(self.pending_key, json.dumps(pending))
+
+        result = self.client.eval(
+            bot.BOOMPAY_SETTLE_LUA, 4,
+            self.marker_key, self.pending_key, self.user_key, self.history_key,
+            "order-1", "completed", "BP-123", "encrypted-delivery", "2000", "manual",
+        )
+        self.assertEqual(result, 1)
+        user = json.loads(self.client.get(self.user_key))
+        history = json.loads(self.client.get(self.history_key))
+        self.assertEqual(user["held"], 0)
+        self.assertEqual(user["orders"][0]["status"], "done")
+        self.assertEqual(history[0]["status"], "completed")
+        self.assertEqual(history[0]["provider_order_status"], "COMPLETED")
+
     def test_settlement_refuses_insufficient_held_balance_without_mutation(self):
         self.reserve()
         user = json.loads(self.client.get(self.user_key))
