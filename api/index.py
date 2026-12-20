@@ -1,4 +1,4 @@
-import os, json, requests, re, html, time, hmac, uuid, hashlib, base64
+import os, json, requests, re, html, time, hmac, uuid, hashlib, base64, unicodedata
 from urllib.parse import urlsplit, quote
 import ipaddress
 from flask import Flask, request, jsonify
@@ -1597,11 +1597,16 @@ def provider_category_name(item):
     if isinstance(value, dict):
         value = value.get("name") or value.get("title") or value.get("label")
     if isinstance(value, str) and value.strip() and len(value.strip()) <= 80:
-        return value.strip()
+        value = value.strip()
+        # Numeric provider category IDs (for example "1") are not display names.
+        if value.isdigit():
+            return None
+        return value
     return None
 
 def provider_category_key(name):
-    slug = re.sub(r"[^a-z0-9]+", "_", str(name).lower()).strip("_")[:36]
+    normalized = unicodedata.normalize("NFKC", str(name)).strip()
+    slug = re.sub(r"[^a-z0-9]+", "_", normalized.lower()).strip("_")[:36]
     if not slug:
         slug = hashlib.sha1(str(name).encode("utf-8")).hexdigest()[:12]
     return "provider_" + slug
@@ -1654,6 +1659,8 @@ def save_boompay_category_overrides(value):
 def classify_boompay_product(item):
     """Group each catalog item under its storefront service/brand, not a broad industry."""
     raw = str(item.get("name") or "").strip()
+    # Normalize decorative Unicode small-cap letters such as ᴄʀᴜɴᴄʜʏʀᴏʟʟ.
+    raw = unicodedata.normalize("NFKC", raw)
     name = re.sub(r"\s+", " ", raw)
     low = name.casefold()
 
@@ -1706,6 +1713,7 @@ def classify_boompay_product(item):
         ("InVideo", ("invideo",)),
         ("Spotify", ("spotify",)),
         ("Prime Video", ("prime video",)),
+        ("Crunchyroll", ("crunchyroll",)),
         ("VPN", ("vpn", "surfshark", "nordvpn", "expressvpn", "cyberghost")),
         ("N8N", ("n8n",)),
     ]
