@@ -31,8 +31,8 @@ def signed_request(key, body, url, now):
 class QStashPublishOutcomeTests(unittest.TestCase):
     def test_publish_distinguishes_definite_rejection_from_uncertain_outcomes(self):
         from unittest.mock import patch
-        with patch.object(app, "_qstash_configuration_ready", return_value=True), \\
-             patch.object(app, "QSTASH_WORKER_URL", "https://example.com/internal/boompay/qstash-worker"), \\
+        with patch.object(app, "_qstash_configuration_ready", return_value=True), \
+             patch.object(app, "QSTASH_WORKER_URL", "https://example.com/internal/boompay/qstash-worker"), \
              patch.object(app, "QSTASH_TOKEN", "test-token"):
             with patch.object(app.requests, "post", side_effect=app.requests.Timeout()):
                 self.assertEqual(app.publish_boompay_qstash_tick("initial-order"), "uncertain")
