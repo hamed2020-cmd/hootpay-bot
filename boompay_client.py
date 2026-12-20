@@ -90,10 +90,28 @@ class BoomPayClient:
                 method, f"{self.base_url}{path}", headers=headers,
                 json=json_body, timeout=self.timeout, allow_redirects=False,
             )
-        except requests.RequestException:
+        except requests.RequestException as exc:
             if method.upper() == "POST" and path == "/v1/orders":
                 raise BoomPayUncertainResult("BoomPay order submission outcome is unknown; reuse the same Idempotency-Key.") from None
-            raise BoomPayError("BoomPay is temporarily unreachable.") from None
+            # Expose only a safe transport category, never the exception text,
+            # hostname details, proxy configuration, or request headers.
+            if isinstance(exc, requests.exceptions.SSLError):
+                diagnostic = "TLS_HANDSHAKE_FAILED"
+            elif isinstance(exc, requests.exceptions.ProxyError):
+                diagnostic = "PROXY_CONNECTION_FAILED"
+            elif isinstance(exc, requests.exceptions.ConnectTimeout):
+                diagnostic = "CONNECTION_TIMEOUT"
+            elif isinstance(exc, requests.exceptions.ReadTimeout):
+                diagnostic = "RESPONSE_TIMEOUT"
+            elif isinstance(exc, requests.exceptions.Timeout):
+                diagnostic = "NETWORK_TIMEOUT"
+            elif isinstance(exc, requests.exceptions.InvalidURL):
+                diagnostic = "INVALID_API_BASE_URL"
+            elif isinstance(exc, requests.exceptions.ConnectionError):
+                diagnostic = "DNS_OR_CONNECTION_FAILED"
+            else:
+                diagnostic = "NETWORK_REQUEST_FAILED"
+            raise BoomPayError("BoomPay connection failed (" + diagnostic + ").") from None
         if 300 <= response.status_code < 400:
             raise BoomPayError("BoomPay returned an unexpected redirect.")
         if response.status_code == 401:
@@ -200,7 +218,7 @@ class BoomPayClient:
         if response.status_code >= 500:
             if method.upper() == "POST" and path == "/v1/orders":
                 raise BoomPayUncertainResult("BoomPay order submission outcome is unknown; reuse the same Idempotency-Key.")
-            raise BoomPayError("BoomPay is temporarily unavailable.")
+            raise BoomPayError(f"BoomPay is temporarily unavailable (HTTP {response.status_code}).")
         if not response.ok:
             raise BoomPayError(f"BoomPay request failed (HTTP {response.status_code}).")
         if not response.content:
