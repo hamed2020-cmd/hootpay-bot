@@ -1,3 +1,6 @@
+import base64
+import hashlib
+import hmac
 import inspect
 import json
 import unittest
@@ -9,6 +12,55 @@ import api.index as bot
 
 
 class BoomPayCustomerEncryptionTests(unittest.TestCase):
+
+    def _make_qstash_signature(self, body, key, claims_overrides=None):
+        now = 1700000000
+        digest = base64.urlsafe_b64encode(hashlib.sha256(body).digest()).decode("ascii")
+        claims = {
+            "iss": "Upstash",
+            "sub": "https://example.vercel.app/internal/boompay/qstash-worker",
+            "exp": now + 60,
+            "nbf": now - 1,
+            "iat": now,
+            "jti": "msg-test-1",
+            "body": digest,
+        }
+        claims.update(claims_overrides or {})
+        encode = lambda value: base64.urlsafe_b64encode(
+            json.dumps(value, separators=(",", ":")).encode("utf-8")
+        ).decode("ascii").rstrip("=")
+        header_part = encode({"alg": "HS256", "typ": "JWT"})
+        claims_part = encode(claims)
+        signing_input = (header_part + "." + claims_part).encode("ascii")
+        signature = base64.urlsafe_b64encode(
+            hmac.new(key.encode("utf-8"), signing_input, hashlib.sha256).digest()
+        ).decode("ascii").rstrip("=")
+        return header_part + "." + claims_part + "." + signature, now
+
+    def test_qstash_signature_accepts_current_and_next_signing_keys(self):
+        body = b"{}"
+        url = "https://example.vercel.app/internal/boompay/qstash-worker"
+        for key in ("current-test-key", "next-test-key"):
+            token, now = self._make_qstash_signature(body, key)
+            with self.subTest(key=key), patch.object(bot, "QSTASH_CURRENT_SIGNING_KEY", "current-test-key"), patch.object(bot, "QSTASH_NEXT_SIGNING_KEY", "next-test-key"):
+                self.assertTrue(bot.verify_qstash_request(body, token, url, now=now))
+
+    def test_qstash_signature_rejects_body_or_destination_mismatch(self):
+        body = b"{}"
+        url = "https://example.vercel.app/internal/boompay/qstash-worker"
+        token, now = self._make_qstash_signature(body, "current-test-key")
+        with patch.object(bot, "QSTASH_CURRENT_SIGNING_KEY", "current-test-key"), patch.object(bot, "QSTASH_NEXT_SIGNING_KEY", "next-test-key"):
+            self.assertFalse(bot.verify_qstash_request(b'{"changed":true}', token, url, now=now))
+            self.assertFalse(bot.verify_qstash_request(body, token, url + "?unexpected=1", now=now))
+
+    def test_qstash_signature_rejects_expired_or_not_yet_valid_tokens(self):
+        body = b"{}"
+        url = "https://example.vercel.app/internal/boompay/qstash-worker"
+        expired, now = self._make_qstash_signature(body, "current-test-key", {"exp": 1700000000})
+        future, _ = self._make_qstash_signature(body, "current-test-key", {"nbf": 1700000100})
+        with patch.object(bot, "QSTASH_CURRENT_SIGNING_KEY", "current-test-key"), patch.object(bot, "QSTASH_NEXT_SIGNING_KEY", "next-test-key"):
+            self.assertFalse(bot.verify_qstash_request(body, expired, url, now=now))
+            self.assertFalse(bot.verify_qstash_request(body, future, url, now=now))
     def test_telegram_purchase_callback_id_maps_to_stable_order_id(self):
         first = bot.boompay_telegram_order_id("callback-123")
         second = bot.boompay_telegram_order_id("callback-123")
