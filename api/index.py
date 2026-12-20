@@ -1387,6 +1387,25 @@ def save_boompay_fulfillment_mode(mode):
 
 
 
+def notify_boompay_qstash_uncertain_admin(uid, order_id, product):
+    """Alert the admin when a reserved order may already have a queued worker."""
+    try:
+        product_name = product.get("name", "BoomPay") if isinstance(product, dict) else "BoomPay"
+        send(
+            ADMIN_ID,
+            "⚠️ <b>مراجعة عاجلة لطلب BoomPay</b>\n"
+            "نتيجة جدولة QStash غير مؤكدة؛ قد تكون المهمة قُبلت بالفعل. "
+            "لا تنفذ الطلب يدويًا ولا ترد المبلغ قبل التحقق من سجل QStash.\n"
+            f"العميل: <code>{esc(uid)}</code>\n"
+            f"رقم الطلب: <code>{esc(order_id)}</code>\n"
+            f"المنتج: {esc(product_name)}"
+        )
+        return True
+    except Exception:
+        print("BOOMPAY UNCERTAIN SCHEDULING ADMIN ALERT FAILED")
+        return False
+
+
 def reserve_boompay_order_atomic(uid, product, oid, catalog_version, customer_data_enc=""):
     if not redis or REDIS_DOWN:
         return None, "database"
@@ -2507,7 +2526,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         order,error=reserve_boompay_order_atomic(uid,item,order_id,version)
         if error:
             if error=="scheduler_uncertain":
-                send(ADMIN_ID,f"⚠️ <b>مراجعة عاجلة لطلب BoomPay</b>\nنتيجة جدولة QStash غير مؤكدة؛ قد تكون المهمة قُبلت بالفعل. لا تنفذ الطلب يدويًا ولا ترد المبلغ قبل التحقق من سجل QStash.\nالعميل: <code>{esc(uid)}</code>\nرقم الطلب: <code>{esc(order_id)}</code>\nالمنتج: {esc(item.get('name','BoomPay'))}")
+                notify_boompay_qstash_uncertain_admin(uid, order_id, item)
             messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ.","scheduler":"⚠️ تعذر تشغيل التنفيذ التلقائي، وتم إلغاء الحجز وإرجاع المبلغ.","scheduler_rollback_failed":"⚠️ تعذر تشغيل التنفيذ التلقائي أو تأكيد الاسترداد. طلبك يحتاج مراجعة الدعم؛ لا تعاود الشراء.", "scheduler_uncertain":"⏳ تعذر تأكيد استجابة نظام التنفيذ. تم الاحتفاظ بالحجز لحين التحقق؛ لا تعاود الشراء."}
             edit(chat_id,msg_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
         edit(chat_id,msg_id,f"✅ تم استلام طلبك وحجز {esc(order['price'])} ج.\n\n🛍 {esc(order['name'])}\n🆔 رقم الطلب: <code>{esc(order['oid'])}</code>\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.\nالطلب في انتظار مراجعة الإدارة وتنفيذه.")
@@ -3026,10 +3045,13 @@ def handle_text(uid, chat_id, text, chat_type=""):
         encrypted=encrypt_boompay_customer_data(customer_value)
         if encrypted is None:
             clear_state(uid); send(chat_id,"⚠️ تعذر تشفير بيانات الطلب بأمان. لم يتم حجز أي مبلغ."); return
-        order,error=reserve_boompay_order_atomic(uid,item,uuid.uuid4().hex[:16],version,encrypted)
+        order_id=uuid.uuid4().hex[:16]
+        order,error=reserve_boompay_order_atomic(uid,item,order_id,version,encrypted)
         if error:
             clear_state(uid)
-            messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ.","scheduler":"⚠️ تعذر تشغيل التنفيذ التلقائي، وتم إلغاء الحجز وإرجاع المبلغ.","scheduler_rollback_failed":"⚠️ تعذر تشغيل التنفيذ التلقائي أو تأكيد الاسترداد. طلبك يحتاج مراجعة الدعم؛ لا تعاود الشراء."}
+            if error=="scheduler_uncertain":
+                notify_boompay_qstash_uncertain_admin(uid, order_id, item)
+            messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ.","scheduler":"⚠️ تعذر تشغيل التنفيذ التلقائي، وتم إلغاء الحجز وإرجاع المبلغ.","scheduler_rollback_failed":"⚠️ تعذر تشغيل التنفيذ التلقائي أو تأكيد الاسترداد. طلبك يحتاج مراجعة الدعم؛ لا تعاود الشراء.","scheduler_uncertain":"⏳ تعذر تأكيد استجابة نظام التنفيذ. تم الاحتفاظ بالحجز لحين التحقق؛ لا تعاود الشراء."}
             send(chat_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
         clear_state(uid)
         send(chat_id,"✅ تم استلام طلبك وحجز "+esc(order["price"])+" ج.\\nالمنتج: "+esc(order["name"])+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.")

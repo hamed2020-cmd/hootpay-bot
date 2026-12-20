@@ -188,6 +188,19 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         self.assertIsNone(order)
         self.assertEqual(error, "scheduler_rollback_failed")
 
+    def test_uncertain_qstash_admin_alert_includes_order_and_customer(self):
+        from unittest.mock import patch
+        with patch.object(bot, "send") as send_admin:
+            self.assertTrue(bot.notify_boompay_qstash_uncertain_admin(
+                "customer-123", "order-456", {"name": "Test Product"}
+            ))
+        send_admin.assert_called_once()
+        args = send_admin.call_args.args
+        self.assertEqual(str(args[0]), str(bot.ADMIN_ID))
+        self.assertIn("customer-123", args[1])
+        self.assertIn("order-456", args[1])
+        self.assertIn("Test Product", args[1])
+
     def test_automatic_reservation_keeps_hold_when_qstash_publish_is_uncertain(self):
         class FakeRedis:
             def eval(self, *args, **kwargs):
