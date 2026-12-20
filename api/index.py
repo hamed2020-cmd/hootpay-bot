@@ -1769,26 +1769,24 @@ def settle_boompay_order_atomic(oid, action, reference="", delivery=""):
     try:
         oid = str(oid)
         journal_key = f"hootpay:boompay:settlement_journal:{oid}"
-        order = next((x for x in get_boompay_pending()
-                      if isinstance(x, dict) and str(x.get("oid")) == oid), None)
-        # get_boompay_pending may switch to process-local fallback if its Redis
-        # read fails. Never continue a financial write after that transition.
-        if REDIS_DOWN:
-            return 0
-
-        if isinstance(order, dict) and str(order.get("uid", "")):
-            owner_uid = str(order["uid"])
-        else:
-            # A prior attempt may have written the journal and then failed
-            # before removing the pending order. Recover even if the pending
-            # snapshot was partially updated and no longer contains this order.
-            raw_journal = redis.get(journal_key)
-            if isinstance(raw_journal, bytes):
-                raw_journal = raw_journal.decode("utf-8")
-            journal = json.loads(raw_journal) if raw_journal else None
-            if not isinstance(journal, dict) or not str(journal.get("uid", "")):
-                return 0
+        # Check the write-ahead journal first. It is authoritative for a
+        # recovery attempt and does not require the pending record or encryption
+        # key to remain available.
+        raw_journal = redis.get(journal_key)
+        if isinstance(raw_journal, bytes):
+            raw_journal = raw_journal.decode("utf-8")
+        journal = json.loads(raw_journal) if raw_journal else None
+        if isinstance(journal, dict) and str(journal.get("uid", "")):
             owner_uid = str(journal["uid"])
+            order = None
+        else:
+            order = next((x for x in get_boompay_pending()
+                          if isinstance(x, dict) and str(x.get("oid")) == oid), None)
+            # get_boompay_pending may switch to process-local fallback if its
+            # Redis read fails. Never continue a financial write after fallback.
+            if REDIS_DOWN or not isinstance(order, dict) or not str(order.get("uid", "")):
+                return 0
+            owner_uid = str(order["uid"])
 
         stored_delivery = ""
         if action == "completed" and isinstance(order, dict):
