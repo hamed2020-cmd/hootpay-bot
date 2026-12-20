@@ -1513,6 +1513,22 @@ return cjson.encode(order)
 BOOMPAY_SETTLE_LUA = """
 local marker=redis.call('GET',KEYS[1])
 if marker then return 2 end
+
+-- A journal contains the complete post-settlement snapshots. If a Redis
+-- write failed after the journal was saved, a retry replays these snapshots
+-- instead of applying the refund/held-balance adjustment a second time.
+local journal_raw=redis.call('GET',KEYS[5])
+if journal_raw then
+ local journal=cjson.decode(journal_raw)
+ if tostring(journal.uid or '')~=ARGV[6] then return -1 end
+ redis.call('SET',KEYS[2],journal.pending)
+ redis.call('SET',KEYS[3],journal.user)
+ redis.call('SET',KEYS[4],journal.history)
+ redis.call('SET',KEYS[1],journal.action)
+ redis.call('DEL',KEYS[5])
+ return 1
+end
+
 local pending_raw=redis.call('GET',KEYS[2])
 local pending=pending_raw and cjson.decode(pending_raw) or {}
 local idx,order=nil,nil
@@ -1521,8 +1537,6 @@ for i,v in ipairs(pending) do
 end
 if not idx then return 0 end
 -- Bind the user balance key to the uid stored in the live pending order.
--- The Python pre-read is only used to select the Redis key; it is not trusted
--- as authority if the pending record changed before this Lua script ran.
 if tostring(order.uid or '')~=ARGV[6] then return -1 end
 local user_raw=redis.call('GET',KEYS[3])
 if not user_raw then return -1 end
@@ -1549,15 +1563,29 @@ elseif action=='rejected' then
  order.status='rejected'
  order.reason=ARGV[3]
  order.completed_at=tonumber(ARGV[5])
-else return -2 end
+else
+ return -2
+end
 local history_raw=redis.call('GET',KEYS[4])
 local history=history_raw and cjson.decode(history_raw) or {}
 table.insert(history,order)
 table.remove(pending,idx)
+
+-- Encode every snapshot before the first write, so serialization errors
+-- cannot leave a partially updated financial state.
+local pending_json=cjson.encode(pending)
+local user_json=cjson.encode(user)
+local history_json=cjson.encode(history)
+local journal_json=cjson.encode({
+ uid=ARGV[6], action=action, pending=pending_json,
+ user=user_json, history=history_json
+})
+redis.call('SET',KEYS[5],journal_json)
+redis.call('SET',KEYS[2],pending_json)
+redis.call('SET',KEYS[3],user_json)
+redis.call('SET',KEYS[4],history_json)
 redis.call('SET',KEYS[1],action)
-redis.call('SET',KEYS[2],cjson.encode(pending))
-redis.call('SET',KEYS[3],cjson.encode(user))
-redis.call('SET',KEYS[4],cjson.encode(history))
+redis.call('DEL',KEYS[5])
 return 1
 """
 
@@ -1739,14 +1767,31 @@ def settle_boompay_order_atomic(oid, action, reference="", delivery=""):
     if (action == "completed" and (len(reference) > 160 or not delivery or len(delivery) > 2000)) or (action == "rejected" and len(reference) > 300):
         return 0
     try:
+        oid = str(oid)
+        journal_key = f"hootpay:boompay:settlement_journal:{oid}"
         order = next((x for x in get_boompay_pending()
-                      if isinstance(x, dict) and str(x.get("oid")) == str(oid)), None)
+                      if isinstance(x, dict) and str(x.get("oid")) == oid), None)
         # get_boompay_pending may switch to process-local fallback if its Redis
         # read fails. Never continue a financial write after that transition.
-        if REDIS_DOWN or not isinstance(order, dict) or not str(order.get("uid", "")):
+        if REDIS_DOWN:
             return 0
+
+        if isinstance(order, dict) and str(order.get("uid", "")):
+            owner_uid = str(order["uid"])
+        else:
+            # A prior attempt may have written the journal and then failed
+            # before removing the pending order. Recover even if the pending
+            # snapshot was partially updated and no longer contains this order.
+            raw_journal = redis.get(journal_key)
+            if isinstance(raw_journal, bytes):
+                raw_journal = raw_journal.decode("utf-8")
+            journal = json.loads(raw_journal) if raw_journal else None
+            if not isinstance(journal, dict) or not str(journal.get("uid", "")):
+                return 0
+            owner_uid = str(journal["uid"])
+
         stored_delivery = ""
-        if action == "completed":
+        if action == "completed" and isinstance(order, dict):
             cipher = boompay_fernet()
             if cipher is None:
                 return 0
@@ -1754,9 +1799,9 @@ def settle_boompay_order_atomic(oid, action, reference="", delivery=""):
         return int(redis.eval(
             BOOMPAY_SETTLE_LUA,
             keys=[f"hootpay:boompay:settlement:{oid}", BOOMPAY_PENDING_KEY,
-                  f"hootpay:user:{order['uid']}", BOOMPAY_HISTORY_KEY],
-            args=[str(oid), action, reference, stored_delivery, str(int(time.time())),
-                  str(order["uid"])]
+                  f"hootpay:user:{owner_uid}", BOOMPAY_HISTORY_KEY, journal_key],
+            args=[oid, action, reference, stored_delivery, str(int(time.time())),
+                  owner_uid]
         ))
     except Exception:
         print("BOOMPAY SETTLEMENT FAILED")
