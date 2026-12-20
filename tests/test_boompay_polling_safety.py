@@ -64,6 +64,7 @@ class BoomPayPollingSafetyTests(unittest.TestCase):
             "hoot-order-1", "completed",
             reference="BP-123",
             delivery='{"email":"customer@example.test","password":"opaque"}',
+            provider_code="BP-123",
         )
 
     def test_mismatched_provider_order_code_never_updates_or_settles(self):
@@ -129,7 +130,8 @@ class BoomPayPollingSafetyTests(unittest.TestCase):
 
         self.assertEqual(result["refunded"], 1)
         settle.assert_called_once_with(
-            "hoot-order-1", "rejected", reference="FAILED"
+            "hoot-order-1", "rejected", reference="FAILED",
+            provider_code="BP-123",
         )
 
 
