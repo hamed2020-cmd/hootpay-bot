@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/boompay-integration
+      - perf/storefront-category-redis
   pull_request:
     branches:
       - main
