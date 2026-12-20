@@ -2279,10 +2279,20 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         description = item.get("description")
         if isinstance(description, str) and description.strip():
             detail_lines.extend(["📝 <b>الوصف</b>", esc(description)])
-        for field in ("instructions", "delivery_instructions", "usage_instructions", "how_to_use", "notes", "terms"):
+        detail_sections = [
+            ("instructions", "📌 تعليمات الحصول على 2FA OTP"),
+            ("delivery_instructions", "📦 تعليمات التسليم"),
+            ("usage_instructions", "ℹ️ طريقة الاستخدام"),
+            ("how_to_use", "ℹ️ طريقة الاستخدام"),
+            ("notes", "⚠️ ملاحظات المنتج"),
+            ("terms", "⚠️ الشروط والأحكام"),
+        ]
+        shown_text = {description} if isinstance(description, str) else set()
+        for field, heading in detail_sections:
             value = item.get(field)
-            if isinstance(value, str) and value.strip() and value != description:
-                detail_lines.extend(["━━━━━━━━━━━━━━━━", esc(value)])
+            if isinstance(value, str) and value.strip() and value not in shown_text:
+                detail_lines.extend(["", f"<b>{heading}</b>", esc(value)])
+                shown_text.add(value)
 
         detail_lines.extend([
             "",
