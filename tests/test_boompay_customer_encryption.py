@@ -188,6 +188,12 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         self.assertIsNone(order)
         self.assertEqual(error, "scheduler_rollback_failed")
 
+    def test_qstash_admin_alert_reports_telegram_delivery_failure(self):
+        with patch.object(bot, "send", return_value=False):
+            self.assertFalse(bot.notify_boompay_qstash_admin_attention(
+                "customer-123", "order-999", {"name": "Test Product"}, "rollback_failed"
+            ))
+
     def test_qstash_admin_alert_covers_uncertain_and_failed_rollback(self):
         from unittest.mock import patch
         with patch.object(bot, "send") as send_admin:
