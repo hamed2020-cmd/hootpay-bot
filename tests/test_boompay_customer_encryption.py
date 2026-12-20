@@ -650,5 +650,51 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         save_state.assert_not_called()
         self.assertIn("تعذر فك تشفير بيانات العميل", edit.call_args.args[2])
 
+
+    def test_reservation_journal_is_written_before_either_financial_key(self):
+        lua = bot.BOOMPAY_RESERVE_LUA
+        journal_write = lua.index("redis.call('SET',KEYS[5]")
+        user_write = lua.index("redis.call('SET',KEYS[1],user_after)")
+        pending_write = lua.index("redis.call('SET',KEYS[2],pending_after)")
+        self.assertLess(journal_write, user_write)
+        self.assertLess(journal_write, pending_write)
+        self.assertIn("redis.call('EXISTS',KEYS[5])==1", lua)
+        self.assertIn("user_before=user_raw", lua)
+        self.assertIn("pending_before=pending_raw or missing", lua)
+
+    def test_reservation_recovery_refuses_to_overwrite_unrelated_later_changes(self):
+        lua = bot.BOOMPAY_RESERVE_RECOVER_LUA
+        self.assertIn("user_now==user_before or user_now==user_after", lua)
+        self.assertIn("pending_now==pending_before or pending_now==pending_after", lua)
+        self.assertIn("if not user_safe or not pending_safe then return -1 end", lua)
+        self.assertIn("redis.call('DEL',KEYS[3])", lua)
+
+    def test_reservation_recovers_committed_journal_before_starting_another_lua(self):
+        order = {"oid": "bp-recovered", "uid": "42", "price": 75}
+        class FakeRedis:
+            def __init__(self):
+                self.calls = []
+            def eval(self, script, keys, args):
+                self.calls.append((script, keys, args))
+                return json.dumps(order)
+        fake = FakeRedis()
+        with patch.object(bot, "redis", fake), patch.object(bot, "REDIS_DOWN", False), \\
+             patch.object(bot, "get_user", return_value={"id": "42"}):
+            recovered, error = bot.reserve_boompay_order_atomic(
+                "42", {"provider_id": "p1"}, "bp-recovered", "catalog-v1"
+            )
+        self.assertEqual(recovered, order)
+        self.assertIsNone(error)
+        self.assertEqual(len(fake.calls), 1)
+        self.assertIs(fake.calls[0][0], bot.BOOMPAY_RESERVE_RECOVER_LUA)
+
+    def test_reservation_recovery_rolls_back_only_when_both_keys_match_journal_snapshots(self):
+        lua = bot.BOOMPAY_RESERVE_RECOVER_LUA
+        self.assertIn("if user_now==user_after and pending_now==pending_after then", lua)
+        self.assertIn("if user_before==missing then redis.call('DEL',KEYS[1])", lua)
+        self.assertIn("else redis.call('SET',KEYS[1],user_before) end", lua)
+        self.assertIn("if pending_before==missing then redis.call('DEL',KEYS[2])", lua)
+        self.assertIn("else redis.call('SET',KEYS[2],pending_before) end", lua)
+
 if __name__ == "__main__":
     unittest.main()
