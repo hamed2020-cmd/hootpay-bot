@@ -7,6 +7,18 @@ import api.index as bot
 
 
 class BoomPayCustomerEncryptionTests(unittest.TestCase):
+    def test_telegram_purchase_callback_id_maps_to_stable_order_id(self):
+        first = bot.boompay_telegram_order_id("callback-123")
+        second = bot.boompay_telegram_order_id("callback-123")
+        self.assertEqual(first, second)
+        self.assertEqual(len(first), 16)
+
+    def test_distinct_telegram_purchase_callbacks_get_distinct_order_ids(self):
+        self.assertNotEqual(
+            bot.boompay_telegram_order_id("callback-123"),
+            bot.boompay_telegram_order_id("callback-456"),
+        )
+
     def test_reservation_reconciliation_finds_committed_order_by_oid(self):
         order = {"oid": "bp-known", "uid": "42", "price": 75}
         class FakeRedis:
