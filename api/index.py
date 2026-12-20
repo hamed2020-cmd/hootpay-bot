@@ -2431,9 +2431,9 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 kb.append([{"text":"❌ رفض واسترجاع: "+oid,"callback_data":"bp_admin_no:"+oid}])
         kb.append([{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}])
         body = (
-            "📦 <b>طلبات BoomPay المعلقة</b>\\n\\n"
-            + "\\n".join(status_lines)
-            + "\\n\\nالتسليم اليدوي متاح للطلبات غير المرسلة فقط، أو لتسجيل بيانات التسليم بعد تأكيد اكتمال الطلب لدى المزود. "
+            "📦 <b>طلبات BoomPay المعلقة</b>\n\n"
+            + "\n".join(status_lines)
+            + "\n\nالتسليم اليدوي متاح للطلبات غير المرسلة فقط، أو لتسجيل بيانات التسليم بعد تأكيد اكتمال الطلب لدى المزود. "
               "لا ترفض أو تسترد طلبًا أرسله المزود أو كانت نتيجة إرساله غير مؤكدة."
         )
         edit(chat_id,msg_id,body,kb)
