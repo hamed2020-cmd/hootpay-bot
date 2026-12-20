@@ -260,6 +260,34 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
                     "topup": 100, "earnings": 50, "held": 0, "orders": []
                 }))
 
+    def test_manual_refund_is_allowed_only_after_provider_confirms_failed_or_cancelled(self):
+        for status in ("FAILED", "CANCELLED"):
+            with self.subTest(status=status):
+                self.reserve()
+                pending = json.loads(self.client.get(self.pending_key))
+                pending[0]["provider_submission_state"] = "accepted"
+                pending[0]["provider_order_code"] = "BP-123"
+                pending[0]["provider_order_status"] = status
+                self.client.set(self.pending_key, json.dumps(pending))
+                result = self.client.eval(
+                    bot.BOOMPAY_SETTLE_LUA, 4,
+                    self.marker_key, self.pending_key, self.user_key, self.history_key,
+                    "order-1", "rejected", "manual-confirmed-" + status, "", "2000", "manual",
+                )
+                self.assertEqual(result, 1)
+                user = json.loads(self.client.get(self.user_key))
+                history = json.loads(self.client.get(self.history_key))
+                self.assertEqual(user["held"], 0)
+                self.assertEqual(user["topup"], 100)
+                self.assertEqual(user["earnings"], 50)
+                self.assertEqual(history[0]["status"], "rejected")
+                self.assertEqual(history[0]["reason"], "manual-confirmed-" + status)
+                self.client.set(self.pending_key, "[]")
+                self.client.set(self.user_key, json.dumps({
+                    "topup": 100, "earnings": 50, "held": 0, "orders": []
+                }))
+                self.client.delete(self.marker_key, self.history_key)
+
     def test_manual_completion_can_record_delivery_after_provider_confirms_completed(self):
         self.reserve()
         pending = json.loads(self.client.get(self.pending_key))
