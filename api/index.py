@@ -2230,15 +2230,47 @@ def publish_boompay_qstash_tick(deduplication_id, delay="1s"):
         return False
 
 
+def _boompay_submission_is_due(item, now=None):
+    """Mirror the atomic claim's retry windows before applying a worker batch limit."""
+    if not isinstance(item, dict):
+        return False
+    timestamp = int(time.time() if now is None else now)
+    state = item.get("provider_submission_state", "not_submitted")
+    if state == "not_submitted":
+        return True
+    if state == "uncertain":
+        try:
+            started = int(item.get("submission_uncertain_at"))
+        except (TypeError, ValueError):
+            return False
+        return timestamp - started >= 30
+    if state == "submitting":
+        try:
+            started = int(item.get("submission_started_at"))
+        except (TypeError, ValueError):
+            return False
+        return timestamp - started >= 90
+    return False
+
+
 def _boompay_has_automatic_work():
     if get_boompay_fulfillment_mode() != "automatic" or not redis or REDIS_DOWN:
         return False
     try:
-        return any(
-            item.get("provider_submission_state") in ("not_submitted", "uncertain", "submitting", "accepted")
-            and (item.get("provider_submission_state") != "accepted" or item.get("provider_order_code"))
-            for item in get_boompay_pending()
-        )
+        now = int(time.time())
+        for item in get_boompay_pending():
+            if _boompay_submission_is_due(item, now):
+                return True
+            if (isinstance(item, dict)
+                    and item.get("provider_submission_state") == "accepted"
+                    and item.get("provider_order_code")):
+                try:
+                    last_polled = float(item.get("last_polled_at") or 0)
+                except (TypeError, ValueError):
+                    last_polled = 0
+                if now - last_polled >= 5:
+                    return True
+        return False
     except Exception:
         return False
 
@@ -2248,9 +2280,10 @@ def run_boompay_worker(limit=20):
     if get_boompay_fulfillment_mode() != "automatic":
         return {"ok": True, "mode": "manual", "submitted": 0,
                 "uncertain": 0, "blocked": 0, "poll": None}
+    now = int(time.time())
     candidates = [
         item for item in get_boompay_pending()
-        if item.get("provider_submission_state") in ("not_submitted", "uncertain", "submitting")
+        if _boompay_submission_is_due(item, now)
     ][:max(1, min(int(limit), 50))]
     counts = {"ok": True, "mode": "automatic", "submitted": 0,
               "uncertain": 0, "blocked": 0, "not_claimed": 0}
