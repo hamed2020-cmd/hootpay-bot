@@ -102,6 +102,7 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
             def get(self, key):
                 self.read_key = key
                 return json.dumps({"uid": "42", "action": "rejected",
+                                   "reference": "provider failed", "input_hash": "unused",
                                    "pending": "[]", "user": "{}", "history": "[]"})
             def eval(self, script, keys, args):
                 self.call = (script, keys, args)
@@ -116,6 +117,10 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         self.assertEqual(fake.call[1][4], fake.read_key)
         self.assertEqual(fake.call[2][5], "42")
         self.assertIn("local journal_raw=redis.call('GET',KEYS[5])", fake.call[0])
+        self.assertIn("tostring(journal.action or '')~=ARGV[2]", fake.call[0])
+        self.assertIn("tostring(journal.input_hash or '')~=ARGV[7]", fake.call[0])
+        self.assertLess(fake.call[0].index("local journal_raw=redis.call('GET',KEYS[5])"),
+                        fake.call[0].index("local marker=redis.call('GET',KEYS[1])"))
         self.assertIn("redis.call('SET',KEYS[1],journal.action)", fake.call[0])
 
     def test_settlement_serializes_all_snapshots_before_journal_write(self):
