@@ -210,5 +210,56 @@ class QStashVerificationTests(unittest.TestCase):
         publish.assert_called_once_with("boompay-order-order-123-initial", delay="1s")
 
 
+class BoomPayDiagnosticsEndpointTests(unittest.TestCase):
+    def setUp(self):
+        self.client = app.app.test_client()
+        self.old_secret = app.CRON_SECRET
+        app.CRON_SECRET = "diagnostics-test-secret-value-123456789"
+
+    def tearDown(self):
+        app.CRON_SECRET = self.old_secret
+
+    def test_requires_bearer_secret(self):
+        response = self.client.post("/internal/boompay/diagnostics")
+        self.assertEqual(response.status_code, 403)
+
+    def test_returns_only_sanitized_read_only_provider_results(self):
+        class FakeClient:
+            def get_balance(self):
+                raise app.BoomPayError("DNS_OR_CONNECTION_FAILED")
+            def get_products(self):
+                return {"products": [{"id": 1}]}
+
+        with patch.object(app, "build_boompay_client", return_value=FakeClient()) as build:
+            response = self.client.post(
+                "/internal/boompay/diagnostics",
+                headers={"Authorization": "Bearer " + app.CRON_SECRET},
+            )
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertFalse(payload["ok"])
+        self.assertTrue(payload["read_only"])
+        self.assertEqual(payload["checks"]["balance"]["error"], "DNS_OR_CONNECTION_FAILED")
+        self.assertTrue(payload["checks"]["products"]["ok"])
+        self.assertNotIn("products", payload["checks"]["products"])
+        build.assert_called_once_with()
+
+    def test_does_not_expose_unexpected_exception_details(self):
+        class FakeClient:
+            def get_balance(self):
+                raise RuntimeError("private credential and host")
+            def get_products(self):
+                return None
+
+        with patch.object(app, "build_boompay_client", return_value=FakeClient()):
+            response = self.client.post(
+                "/internal/boompay/diagnostics",
+                headers={"Authorization": "Bearer " + app.CRON_SECRET},
+            )
+        payload = response.get_json()
+        self.assertEqual(payload["checks"]["balance"]["error"], "INTERNAL_ERROR")
+        self.assertNotIn("private", response.get_data(as_text=True))
+
+
 if __name__ == "__main__":
     unittest.main()
