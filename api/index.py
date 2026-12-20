@@ -2436,10 +2436,19 @@ def boompay_diagnostics_endpoint():
     supplied = request.headers.get("Authorization", "")
     if not hmac.compare_digest(supplied, expected):
         return jsonify({"ok": False}), 403
+    # Preview diagnostics use a dedicated environment credential and never
+    # read or write Redis. Configure BOOMPAY_DIAGNOSTICS_API_KEY on Preview only.
+    diagnostics_key = os.getenv("BOOMPAY_DIAGNOSTICS_API_KEY", "").strip()
+    if not diagnostics_key:
+        return jsonify({"ok": False, "error": "diagnostics_provider_key_not_configured"}), 503
     try:
-        client = build_boompay_client()
-    except BoomPayNotConfigured:
-        return jsonify({"ok": False, "error": "boompay_not_configured"}), 503
+        client = BoomPayClient(
+            api_key=diagnostics_key,
+            base_url=os.getenv("BOOMPAY_API_BASE_URL") or None,
+            auth_scheme=os.getenv("BOOMPAY_AUTH_SCHEME", "Bearer"),
+        )
+    except (BoomPayNotConfigured, ValueError):
+        return jsonify({"ok": False, "error": "diagnostics_provider_config_invalid"}), 503
     checks = {}
     for name, operation in (("balance", client.get_balance), ("products", client.get_products)):
         try:
