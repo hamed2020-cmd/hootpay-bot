@@ -370,6 +370,40 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         submit.assert_not_called()
         poll.assert_not_called()
 
+    def test_submission_worker_due_windows_match_atomic_claim_leases(self):
+        self.assertFalse(bot._boompay_submission_is_due(
+            {"provider_submission_state": "submitting", "submission_started_at": 950}, 1000
+        ))
+        self.assertTrue(bot._boompay_submission_is_due(
+            {"provider_submission_state": "submitting", "submission_started_at": 910}, 1000
+        ))
+        self.assertFalse(bot._boompay_submission_is_due(
+            {"provider_submission_state": "uncertain", "submission_uncertain_at": 980}, 1000
+        ))
+        self.assertTrue(bot._boompay_submission_is_due(
+            {"provider_submission_state": "uncertain", "submission_uncertain_at": 970}, 1000
+        ))
+        self.assertFalse(bot._boompay_submission_is_due(
+            {"provider_submission_state": "submitting"}, 1000
+        ))
+
+    def test_worker_skips_active_submission_leases_before_batch_limit(self):
+        active = [
+            {"oid": f"active-{i}", "provider_submission_state": "submitting",
+             "submission_started_at": 995}
+            for i in range(20)
+        ]
+        due = {"oid": "due-submission", "provider_submission_state": "not_submitted"}
+        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), \
+             patch.object(bot, "time") as clock, \
+             patch.object(bot, "get_boompay_pending", return_value=active + [due]), \
+             patch.object(bot, "submit_boompay_provider_order", return_value={"status": "accepted"}) as submit, \
+             patch.object(bot, "poll_boompay_provider_orders", return_value={"ok": True}):
+            clock.time.return_value = 1000
+            result = bot.run_boompay_worker(limit=20)
+        self.assertEqual(result["submitted"], 1)
+        submit.assert_called_once_with("due-submission")
+
     def test_worker_revisits_inflight_submission_after_possible_crash(self):
         order = {"oid": "bp-inflight", "provider_submission_state": "submitting"}
         with patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), \
