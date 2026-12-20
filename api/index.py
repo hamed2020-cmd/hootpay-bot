@@ -1592,16 +1592,28 @@ BOOMPAY_CATEGORIES = {
     "other": "📦 خدمات أخرى",
 }
 
+def normalize_provider_service_text(value):
+    # BoomPay product names may use Unicode small-cap glyphs. NFKC does not
+    # convert several of these (for example ᴄʀᴜɴᴄʜʏʀᴏʟʟ), so map them explicitly.
+    small_caps = str.maketrans({
+        "ᴄ": "c", "ʀ": "r", "ᴜ": "u", "ɴ": "n", "ʜ": "h",
+        "ʏ": "y", "ᴏ": "o", "ʟ": "l", "ᴛ": "t", "ᴍ": "m",
+        "ᴅ": "d", "ᴇ": "e", "ɢ": "g", "ᴘ": "p", "ʙ": "b",
+        "ᴋ": "k", "ᴠ": "v", "ꜱ": "s", "ɪ": "i", "ᴡ": "w",
+    })
+    return unicodedata.normalize("NFKC", str(value)).translate(small_caps)
+
+
 def provider_category_name(item):
-    value = item.get("category_name") or item.get("category")
-    if isinstance(value, dict):
-        value = value.get("name") or value.get("title") or value.get("label")
-    if isinstance(value, str) and value.strip() and len(value.strip()) <= 80:
-        value = value.strip()
-        # Numeric provider category IDs (for example "1") are not display names.
-        if value.isdigit():
-            return None
-        return value
+    # A numeric ID in one field must not prevent checking another field
+    # that may contain the real provider category name.
+    for value in (item.get("category_name"), item.get("category")):
+        if isinstance(value, dict):
+            value = value.get("name") or value.get("title") or value.get("label")
+        if isinstance(value, str) and value.strip() and len(value.strip()) <= 80:
+            value = value.strip()
+            if not value.isdigit():
+                return value
     return None
 
 def provider_category_key(name):
@@ -1660,7 +1672,7 @@ def classify_boompay_product(item):
     """Group each catalog item under its storefront service/brand, not a broad industry."""
     raw = str(item.get("name") or "").strip()
     # Normalize decorative Unicode small-cap letters such as ᴄʀᴜɴᴄʜʏʀᴏʟʟ.
-    raw = unicodedata.normalize("NFKC", raw)
+    raw = normalize_provider_service_text(raw)
     name = re.sub(r"\s+", " ", raw)
     low = name.casefold()
 
