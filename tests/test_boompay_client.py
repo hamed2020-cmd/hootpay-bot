@@ -146,6 +146,35 @@ class BoomPayClientTests(unittest.TestCase):
         with self.assertRaises(BoomPayError):
             extract_order({"ok": True, "order": {"status": "COMPLETED"}})
 
+    def test_read_only_transport_failures_have_safe_diagnostics(self):
+        import requests
+        cases = [
+            (requests.exceptions.ConnectTimeout("private host"), "CONNECTION_TIMEOUT"),
+            (requests.exceptions.ReadTimeout("private host"), "RESPONSE_TIMEOUT"),
+            (requests.exceptions.SSLError("private cert"), "TLS_HANDSHAKE_FAILED"),
+            (requests.exceptions.ProxyError("private proxy"), "PROXY_CONNECTION_FAILED"),
+            (requests.exceptions.ConnectionError("private dns"), "DNS_OR_CONNECTION_FAILED"),
+            (requests.exceptions.InvalidURL("private url"), "INVALID_API_BASE_URL"),
+        ]
+        class RaisingSession:
+            def __init__(self, error):
+                self.error = error
+            def request(self, *args, **kwargs):
+                raise self.error
+        for error, diagnostic in cases:
+            with self.subTest(diagnostic=diagnostic):
+                client = BoomPayClient(api_key="secret", session=RaisingSession(error))
+                with self.assertRaises(BoomPayError) as ctx:
+                    client.get_products()
+                self.assertIn(diagnostic, str(ctx.exception))
+                self.assertNotIn("private", str(ctx.exception))
+                self.assertNotIn("secret", str(ctx.exception))
+
+    def test_read_only_server_error_reports_http_status(self):
+        client = BoomPayClient(api_key="secret", session=FakeSession(FakeResponse(503)))
+        with self.assertRaisesRegex(BoomPayError, "HTTP 503"):
+            client.get_products()
+
     def test_create_order_transport_failure_is_marked_uncertain(self):
         class TimeoutSession:
             def request(self, *args, **kwargs):
