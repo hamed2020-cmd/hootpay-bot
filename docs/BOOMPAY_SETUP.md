@@ -46,7 +46,7 @@ The Telegram Manual storefront is implemented on this feature branch: admins syn
 5. Verify the provider wallet is funded before any future Automatic activation.
 6. Complete end-to-end integration verification of automatic submission, idempotency recovery, status polling, delivery ownership, and exactly-once refunds. Automatic remains hard-locked to Manual; this is not an activation instruction.
 7. Obtain BoomPay's documented `AWAITING_ACTIVATION_INFO` follow-up operation/schema before implementing it; the supplied docs do not identify an endpoint or request body for submitting activation details.
-8. Verify the Vercel deployment target and live QStash delivery. The current code can continue a delayed chain, but the initial publish trigger from a newly reserved order is not wired.
+8. Verify the Vercel deployment target and live QStash delivery. Checkout now invokes the initial QStash trigger after a successful reservation; the trigger uses a stable per-order deduplication ID and is skipped while the effective fulfillment mode remains Manual. A live signed delivery still requires external verification.
 9. Complete integration tests with a provider test product/account before production activation.
 
 ## Admin readiness diagnostics
