@@ -242,6 +242,14 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
             }),
             (True, False),
         )
+        for status in ("FAILED", "CANCELLED"):
+            self.assertEqual(
+                bot.boompay_admin_order_actions({
+                    "provider_submission_state": "accepted",
+                    "provider_order_status": status,
+                }),
+                (False, True),
+            )
 
     def test_admin_order_status_labels_show_human_action_states(self):
         self.assertEqual(
@@ -331,6 +339,23 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
                 {"ok": False, "error": "storage_unavailable"},
             )
 
+
+    def test_polling_skips_provider_terminal_failure_orders_for_manual_refund_recovery(self):
+        for status in ("FAILED", "CANCELLED"):
+            order = {
+                "oid": "bp-terminal-" + status.lower(),
+                "provider_submission_state": "accepted",
+                "provider_order_code": "BP-" + status,
+                "provider_order_status": status,
+            }
+            with self.subTest(status=status), \
+                 patch.object(bot, "redis", object()), \
+                 patch.object(bot, "REDIS_DOWN", False), \
+                 patch.object(bot, "get_boompay_pending", return_value=[order]), \
+                 patch.object(bot, "build_boompay_client") as build_client:
+                result = bot.poll_boompay_provider_orders()
+                self.assertEqual(result["checked"], 0)
+                build_client.assert_not_called()
 
     def test_polling_completes_and_encrypts_delivery_once(self):
         order = {"oid": "bp-2", "provider_submission_state": "accepted",
