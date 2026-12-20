@@ -154,6 +154,17 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
         self.assertNotIn("🏪 BoomPay", labels)
 
 
+    def test_atomic_reservation_uses_authoritative_catalog_product_metadata(self):
+        lua = bot.BOOMPAY_RESERVE_LUA
+        self.assertIn("local requested_product=cjson.decode(ARGV[2])", lua)
+        self.assertIn("for _,candidate in ipairs(catalog.products or {}) do", lua)
+        self.assertIn("tostring(candidate.provider_id or '')==tostring(requested_product.provider_id or '')", lua)
+        self.assertIn("if not product then return -5 end", lua)
+        self.assertIn("if product.available ~= true then return -5 end", lua)
+        self.assertIn("local price=tonumber(product.customer_price_egp)", lua)
+        self.assertIn("required_fields_json=cjson.encode(product.required_fields or {})", lua)
+        self.assertNotIn("required_fields_json=ARGV[8]", lua)
+
     def test_unavailable_product_cannot_start_checkout_or_reserve_balance(self):
         snapshot = {
             "version": "v-unavailable",
