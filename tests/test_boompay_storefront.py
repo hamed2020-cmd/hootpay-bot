@@ -35,16 +35,16 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
         products[2]["name"] = "ChatGPT Plus"
         products[5]["name"] = "Gemini Advanced"
         with patch.object(bot, "get_boompay_category_overrides", return_value={}):
-            keyboard = bot.boompay_store_keyboard(self.snapshot, 0, "ai")
+            keyboard = bot.boompay_store_keyboard(self.snapshot, 0, "provider_chatgpt")
             rows = [row for row in keyboard if row[0]["callback_data"].startswith("bp_item:")]
             self.assertEqual([row[0]["callback_data"] for row in rows],
-                             ["bp_item:2:v1234567:0:ai", "bp_item:5:v1234567:0:ai"])
+                             ["bp_item:2:v1234567:0:provider_chatgpt"])
 
     def test_category_auto_classification_and_manual_override(self):
         item = {"provider_id": "p1", "name": "ChatGPT Plus"}
-        self.assertEqual(bot.boompay_product_category(item, {}), "ai")
+        self.assertEqual(bot.boompay_product_category(item, {}), "provider_chatgpt")
         self.assertEqual(bot.boompay_product_category(item, {"p1": "productivity"}), "productivity")
-        self.assertEqual(bot.boompay_product_category(item, {"p1": "invalid"}), "ai")
+        self.assertEqual(bot.boompay_product_category(item, {"p1": "invalid"}), "provider_chatgpt")
 
     def test_admin_category_override_is_saved_by_provider_id(self):
         snapshot = self.snapshot
@@ -72,12 +72,20 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
 
     def test_product_details_hide_provider_cost_and_return_to_same_category_page(self):
         with patch.object(bot, "get_boompay_catalog", return_value=self.snapshot), patch.object(bot, "edit") as edit:
-            bot.handle_cb("100", 100, 1, "bp_item:22:v1234567:1:ai")
+            bot.handle_cb("100", 100, 1, "bp_item:22:v1234567:1:provider_chatgpt")
         args = edit.call_args.args
         self.assertIn("السعر", args[2])
         self.assertNotIn("سعر المزود", args[2])
         self.assertNotIn("price_usd", args[2])
-        self.assertEqual(args[3][-1][0]["callback_data"], "bp_cat_page:1:v1234567:ai")
+        self.assertEqual(args[3][-1][0]["callback_data"], "bp_cat_page:1:v1234567:provider_chatgpt")
+
+
+    def test_numeric_category_id_and_decorative_service_name_use_product_name(self):
+        item = {"provider_id": "p2", "name": "ᴄʀᴜɴᴄʜʏʀᴏʟʟ Premium", "category": "1"}
+        self.assertEqual(bot.provider_category_name(item), None)
+        self.assertEqual(bot.boompay_product_category(item, {}), "provider_crunchyroll")
+        snapshot = {"products": [item]}
+        self.assertEqual(bot.boompay_category_labels(snapshot)["provider_crunchyroll"], "Crunchyroll")
 
     def test_bottom_keyboard_does_not_reveal_provider_name(self):
         labels = [button["text"] for row in bot.BOTTOM_KB["keyboard"] for button in row]
