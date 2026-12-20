@@ -1511,9 +1511,20 @@ return cjson.encode(order)
 """
 
 BOOMPAY_SETTLE_LUA = """
--- A journal takes precedence over the marker: the previous attempt may have
--- committed all snapshots but failed while deleting the journal. Replaying is
--- idempotent and lets the caller safely finish its customer notification.
+-- Recovery only overwrites keys that still match either the exact pre-write
+-- value or this journal's target. This prevents a stale snapshot from erasing
+-- a later balance/history/pending update made after an interrupted settlement.
+local missing='__HOOTPAY_REDIS_KEY_MISSING__'
+local function current_value(key)
+ local value=redis.call('GET',key)
+ if not value then return missing end
+ return value
+end
+local function can_replay(key,before_value,target_value)
+ local current=current_value(key)
+ return current==before_value or current==target_value
+end
+
 local journal_raw=redis.call('GET',KEYS[5])
 if journal_raw then
  local journal=cjson.decode(journal_raw)
@@ -1521,6 +1532,11 @@ if journal_raw then
  if tostring(journal.action or '')~=ARGV[2]
     or tostring(journal.reference or '')~=ARGV[3]
     or tostring(journal.input_hash or '')~=ARGV[7] then return -3 end
+ if not can_replay(KEYS[2],journal.pending_before,journal.pending)
+    or not can_replay(KEYS[3],journal.user_before,journal.user)
+    or not can_replay(KEYS[4],journal.history_before,journal.history) then
+  return -4
+ end
  redis.call('SET',KEYS[2],journal.pending)
  redis.call('SET',KEYS[3],journal.user)
  redis.call('SET',KEYS[4],journal.history)
@@ -1539,11 +1555,12 @@ for i,v in ipairs(pending) do
  if tostring(v.oid)==ARGV[1] then idx,order=i,v break end
 end
 if not idx then return 0 end
--- Bind the user balance key to the uid stored in the live pending order.
 if tostring(order.uid or '')~=ARGV[6] then return -1 end
 local user_raw=redis.call('GET',KEYS[3])
 if not user_raw then return -1 end
 local user=cjson.decode(user_raw)
+local history_raw=redis.call('GET',KEYS[4])
+local history=history_raw and cjson.decode(history_raw) or {}
 local action=ARGV[2]
 local price=tonumber(order.price) or 0
 local held=tonumber(user.held) or 0
@@ -1569,20 +1586,19 @@ elseif action=='rejected' then
 else
  return -2
 end
-local history_raw=redis.call('GET',KEYS[4])
-local history=history_raw and cjson.decode(history_raw) or {}
 table.insert(history,order)
 table.remove(pending,idx)
 
--- Encode every snapshot before the first write, so serialization errors
--- cannot leave a partially updated financial state.
 local pending_json=cjson.encode(pending)
 local user_json=cjson.encode(user)
 local history_json=cjson.encode(history)
 local journal_json=cjson.encode({
  uid=ARGV[6], action=action, reference=ARGV[3],
  input_hash=ARGV[7], pending=pending_json,
- user=user_json, history=history_json
+ user=user_json, history=history_json,
+ pending_before=pending_raw or missing,
+ user_before=user_raw,
+ history_before=history_raw or missing
 })
 redis.call('SET',KEYS[5],journal_json)
 redis.call('SET',KEYS[2],pending_json)
