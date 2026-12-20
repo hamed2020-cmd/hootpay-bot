@@ -7,6 +7,49 @@ import api.index as bot
 
 
 class BoomPayCustomerEncryptionTests(unittest.TestCase):
+    def test_reservation_reconciliation_finds_committed_order_by_oid(self):
+        order = {"oid": "bp-known", "uid": "42", "price": 75}
+        class FakeRedis:
+            def get(self, key):
+                self.assert_key = key
+                return __import__("json").dumps([order])
+        with patch.object(bot, "redis", FakeRedis()):
+            recovered, confirmed = bot.find_boompay_reservation_by_oid("42", "bp-known")
+        self.assertTrue(confirmed)
+        self.assertEqual(recovered, order)
+
+    def test_reservation_reconciliation_distinguishes_confirmed_absence(self):
+        class FakeRedis:
+            def get(self, key):
+                return "[]"
+        with patch.object(bot, "redis", FakeRedis()):
+            recovered, confirmed = bot.find_boompay_reservation_by_oid("42", "bp-missing")
+        self.assertTrue(confirmed)
+        self.assertIsNone(recovered)
+
+    def test_reservation_reconciliation_does_not_claim_absence_when_redis_read_fails(self):
+        class FakeRedis:
+            def get(self, key):
+                raise OSError("connection lost")
+        with patch.object(bot, "redis", FakeRedis()):
+            recovered, confirmed = bot.find_boompay_reservation_by_oid("42", "bp-unknown")
+        self.assertFalse(confirmed)
+        self.assertIsNone(recovered)
+
+    def test_reservation_stops_if_user_initialization_fell_back_to_memory(self):
+        class FakeRedis:
+            def eval(self, *args, **kwargs):
+                raise AssertionError("financial Lua must not run after Redis fallback")
+        def failed_user_read(uid):
+            bot.REDIS_DOWN = True
+            return {"id": str(uid)}
+        with patch.object(bot, "redis", FakeRedis()), patch.object(bot, "REDIS_DOWN", False), patch.object(bot, "get_user", side_effect=failed_user_read):
+            order, error = bot.reserve_boompay_order_atomic(
+                "42", {"provider_id": "p1"}, "bp-no-write", "catalog-v1"
+            )
+        self.assertIsNone(order)
+        self.assertEqual(error, "database")
+
     def test_customer_data_round_trip(self):
         cipher = Fernet(Fernet.generate_key())
         with patch.object(bot, "boompay_fernet", return_value=cipher):
