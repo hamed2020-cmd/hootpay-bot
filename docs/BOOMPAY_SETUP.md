@@ -65,7 +65,7 @@ The persistent worker container is no longer required. The supported serverless 
 - Each delivery is authenticated by verifying the QStash HS256 signature against both current and next signing keys, the exact configured destination URL, expiry/not-before claims, and SHA-256 of the raw request body.
 - Successor messages use QStash deduplication IDs derived from the incoming message ID, so QStash retries do not create multiple follow-up chains.
 - The chain stops automatically when no eligible `not_submitted`, `uncertain`, or accepted provider orders remain, or whenever the effective fulfillment mode is Manual.
-- Accepted orders last reported as `AWAITING_ACTIVATION_INFO` or `SUPPORT_REQUIRED` are excluded from automatic polling and stop keeping the QStash chain alive. The supplied API contract does not define the activation follow-up operation, and support-required orders need human review; these orders remain reserved/unsettled and must not be auto-refunded. There is not yet an automated resume/recheck workflow for them, so Automatic activation remains blocked until that operational path is implemented.
+- Accepted orders last reported as `AWAITING_ACTIVATION_INFO`, `SUPPORT_REQUIRED`, `FAILED`, or `CANCELLED` are excluded from further automatic polling and stop keeping the QStash chain alive. The supplied API contract does not define the activation follow-up operation, and support-required orders need human review; `AWAITING_ACTIVATION_INFO` and `SUPPORT_REQUIRED` remain reserved/unsettled and must not be auto-refunded. `FAILED` and `CANCELLED` are terminal provider outcomes; if the automatic refund cannot be completed safely, the admin list exposes a manual refund action only while the last stored provider status remains one of those two values. There is no automated resume/recheck workflow for `AWAITING_ACTIVATION_INFO` or `SUPPORT_REQUIRED`, so Automatic activation remains blocked until that operational path is implemented.
 - The existing global Automatic mode remains hard-locked to Manual. The QStash integration does not unlock it or enable provider purchases.
 
 Add these environment variables to the Vercel project (never commit their values):
@@ -91,6 +91,14 @@ QStash is pay-per-message. A 10-second active chain can create up to 8,640 sched
 - Automatic fulfillment must remain disabled until every activation gate above is verified.
 - If Redis is unavailable, new financial orders must fail closed; process-local memory is not an acceptable balance ledger.
 - A successful Vercel build is not evidence that real Telegram, Redis, or BoomPay financial flows have passed integration testing.
+
+## Admin recovery rules for provider-accepted orders
+
+- An order with submission state `submitting` or `uncertain` must never be manually fulfilled or refunded. A timeout does not prove that BoomPay rejected the POST.
+- An accepted order can be manually marked delivered only after its stored provider status is `COMPLETED`. The admin must enter the exact provider order code already stored on that Hoot Pay order; Redis checks the code and status atomically before settlement.
+- An accepted order can be manually refunded only after its stored provider status is `FAILED` or `CANCELLED`. The same status restriction is enforced inside the atomic Redis settlement script, not only in the admin UI.
+- `AWAITING_ACTIVATION_INFO` and `SUPPORT_REQUIRED` remain reserved and unresolved. Do not refund, fulfill, or submit a second order while the provider outcome needs human action.
+- If the held-balance consistency check fails, settlement remains blocked without changing the customer balance, pending order, or settlement marker. Resolve the accounting discrepancy before retrying.
 
 ## Supplier input metadata validation
 
