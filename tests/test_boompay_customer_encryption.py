@@ -214,6 +214,51 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         with patch.object(bot.requests, "post", side_effect=TimeoutError("offline")):
             self.assertFalse(bot.tg("sendMessage", {"chat_id": "1", "text": "test"}))
 
+    def test_admin_order_actions_follow_provider_submission_safety(self):
+        self.assertEqual(
+            bot.boompay_admin_order_actions({"provider_submission_state": "not_submitted"}),
+            (True, True),
+        )
+        self.assertEqual(
+            bot.boompay_admin_order_actions({"provider_submission_state": "blocked"}),
+            (True, True),
+        )
+        for state in ("submitting", "uncertain"):
+            self.assertEqual(
+                bot.boompay_admin_order_actions({"provider_submission_state": state}),
+                (False, False),
+            )
+        self.assertEqual(
+            bot.boompay_admin_order_actions({
+                "provider_submission_state": "accepted",
+                "provider_order_status": "QUEUED",
+            }),
+            (False, False),
+        )
+        self.assertEqual(
+            bot.boompay_admin_order_actions({
+                "provider_submission_state": "accepted",
+                "provider_order_status": "COMPLETED",
+            }),
+            (True, False),
+        )
+
+    def test_admin_order_status_labels_show_human_action_states(self):
+        self.assertEqual(
+            bot.boompay_admin_order_status_label({
+                "provider_submission_state": "accepted",
+                "provider_order_status": "AWAITING_ACTIVATION_INFO",
+            }),
+            "يحتاج بيانات تفعيل",
+        )
+        self.assertEqual(
+            bot.boompay_admin_order_status_label({
+                "provider_submission_state": "accepted",
+                "provider_order_status": "SUPPORT_REQUIRED",
+            }),
+            "يتطلب مراجعة دعم المزود",
+        )
+
     def test_qstash_admin_alert_reports_telegram_delivery_failure(self):
         with patch.object(bot, "send", return_value=False):
             self.assertFalse(bot.notify_boompay_qstash_admin_attention(
