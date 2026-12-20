@@ -195,6 +195,10 @@ class QStashWorkerLifecycleTests(unittest.TestCase):
                   "provider_order_status": "AWAITING_ACTIVATION_INFO"},
                  {"provider_submission_state": "accepted", "provider_order_code": "BP-2",
                   "provider_order_status": "SUPPORT_REQUIRED"},
+                 {"provider_submission_state": "accepted", "provider_order_code": "BP-3",
+                  "provider_order_status": "FAILED"},
+                 {"provider_submission_state": "accepted", "provider_order_code": "BP-4",
+                  "provider_order_status": "CANCELLED"},
              ]):
             self.assertFalse(app._boompay_has_automatic_work())
 
