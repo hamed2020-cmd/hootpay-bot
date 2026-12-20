@@ -167,7 +167,7 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         self.assertEqual(error, "scheduler")
         settle.assert_called_once_with(
             "bp-schedule-fail", "rejected",
-            reference="QSTASH_INITIAL_SCHEDULE_FAILED"
+            reference="QSTASH_INITIAL_SCHEDULE_REJECTED"
         )
 
     def test_automatic_reservation_surfaces_failed_schedule_rollback(self):
