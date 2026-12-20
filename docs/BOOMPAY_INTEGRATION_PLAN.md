@@ -221,13 +221,13 @@ Automatic means automatic submission and tracking; it does not guarantee instant
 
 - Replaced the always-on runner/container approach with QStash delayed HTTP messages delivered directly to Vercel.
 - QStash request verification checks the HS256 signature against current and next signing keys, issuer, exact destination URL, expiration/not-before, and the raw request-body digest.
-- The worker schedules a deduplicated follow-up only while eligible automatic orders remain. The default delay is 10 seconds (configurable from 5 to 300 seconds); the chain stops when no eligible work remains or effective mode is Manual.
+- The worker schedules a deduplicated follow-up only while eligible automatic orders remain. The default delay is 10 seconds (configurable from 5 to 300 seconds); the chain stops when no eligible work remains or effective mode is Manual. Stale `submitting` reservations are revisited after the 90-second claim lease expires, reusing the same persisted provider idempotency key.
 - Removed the persistent worker script, Docker deployment files, and their CI tests/build step. CI now compiles the app and runs unit tests only.
 - Admin readiness checks the presence and shape of QStash configuration but cannot prove live QStash delivery. Automatic remains hard-locked to Manual.
 
 ## Protected worker trigger
 
 - Added POST /internal/boompay/qstash-worker, protected by QStash request signatures, to coordinate automatic submissions and provider polling.
-- The worker is an explicit no-op in Manual mode. It only considers not_submitted/uncertain orders when the global Automatic gate is open.
+- The worker is an explicit no-op in Manual mode. When the global Automatic gate is open, it considers not_submitted, uncertain, stale submitting, and accepted orders; stale submitting reservations are eligible again after the 90-second claim lease expires.
 - In-flight submissions use atomic claims and a 90-second lease; uncertain retries are delayed at least 30 seconds and reuse the exact persisted idempotency key.
 - QStash credentials must be added to Vercel and a signed delivery verified. Automatic remains locked until the separate provider lifecycle and financial-safety gates are reviewed.
