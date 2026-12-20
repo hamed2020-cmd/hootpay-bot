@@ -1405,7 +1405,17 @@ def reserve_boompay_order_atomic(uid, product, oid, catalog_version, customer_da
                     if get_boompay_fulfillment_mode() == "automatic":
                         start_id = "hootpay-start-" + hashlib.sha256(str(oid).encode("utf-8")).hexdigest()[:40]
                         if not publish_boompay_qstash_tick(start_id, delay="1s"):
-                            print("BOOMPAY QSTASH INITIAL SCHEDULE FAILED")
+                            # A reserved Automatic order must not remain held
+                            # indefinitely without its first worker delivery.
+                            # Attempt the existing atomic refund path; if that
+                            # also fails, surface an explicit support-required error.
+                            rollback = settle_boompay_order_atomic(
+                                str(oid), "rejected", reference="QSTASH_INITIAL_SCHEDULE_FAILED"
+                            )
+                            if rollback == 1:
+                                return None, "scheduler"
+                            print("BOOMPAY QSTASH SCHEDULE AND ROLLBACK FAILED")
+                            return None, "scheduler_rollback_failed"
                     return parsed, None
                 result = int(parsed)
             except Exception:
@@ -2483,7 +2493,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         order,error=reserve_boompay_order_atomic(uid,item,uuid.uuid4().hex[:16],version)
         if error:
-            messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ."}
+            messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ.","scheduler":"⚠️ تعذر تشغيل التنفيذ التلقائي، وتم إلغاء الحجز وإرجاع المبلغ.","scheduler_rollback_failed":"⚠️ تعذر تشغيل التنفيذ التلقائي أو تأكيد الاسترداد. طلبك يحتاج مراجعة الدعم؛ لا تعاود الشراء."}
             edit(chat_id,msg_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
         edit(chat_id,msg_id,f"✅ تم استلام طلبك وحجز {esc(order['price'])} ج.\n\n🛍 {esc(order['name'])}\n🆔 رقم الطلب: <code>{esc(order['oid'])}</code>\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.\nالطلب في انتظار مراجعة الإدارة وتنفيذه.")
         send(ADMIN_ID,f"📦 <b>طلب BoomPay يدوي جديد</b>\nالمنتج: {esc(order['name'])}\nالسعر: {esc(order['price'])} ج\nالعميل: {esc(uid)}\nرقم الطلب: <code>{esc(order['oid'])}</code>\nتكلفة المزود: ${esc(order['provider_usd'])}\nمرجع سعر الصرف: {esc(order['fx_rate'])} بتاريخ {esc(order['fx_date'])}")
@@ -3004,7 +3014,7 @@ def handle_text(uid, chat_id, text, chat_type=""):
         order,error=reserve_boompay_order_atomic(uid,item,uuid.uuid4().hex[:16],version,encrypted)
         if error:
             clear_state(uid)
-            messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ."}
+            messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ.","scheduler":"⚠️ تعذر تشغيل التنفيذ التلقائي، وتم إلغاء الحجز وإرجاع المبلغ.","scheduler_rollback_failed":"⚠️ تعذر تشغيل التنفيذ التلقائي أو تأكيد الاسترداد. طلبك يحتاج مراجعة الدعم؛ لا تعاود الشراء."}
             send(chat_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
         clear_state(uid)
         send(chat_id,"✅ تم استلام طلبك وحجز "+esc(order["price"])+" ج.\\nالمنتج: "+esc(order["name"])+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.")
