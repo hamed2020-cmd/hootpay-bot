@@ -184,7 +184,7 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         self.assertTrue(all(method == "sendMessage" for method, _ in sent))
         self.assertTrue(all(len(payload["text"]) <= 900 for _, payload in sent))
         self.assertTrue(all("parse_mode" not in payload for _, payload in sent))
-        self.assertEqual("".join(payload["text"] for _, payload in sent).replace("\\n", ""), content.replace("\\n", ""))
+        self.assertEqual("".join(payload["text"] for _, payload in sent), content)
 
     def test_order_history_is_not_served_from_memory_when_redis_is_unavailable(self):
         with patch.object(bot, "is_country_confirmed", return_value=True), \
