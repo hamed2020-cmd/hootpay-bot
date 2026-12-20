@@ -188,18 +188,23 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         self.assertIsNone(order)
         self.assertEqual(error, "scheduler_rollback_failed")
 
-    def test_uncertain_qstash_admin_alert_includes_order_and_customer(self):
+    def test_qstash_admin_alert_covers_uncertain_and_failed_rollback(self):
         from unittest.mock import patch
         with patch.object(bot, "send") as send_admin:
-            self.assertTrue(bot.notify_boompay_qstash_uncertain_admin(
-                "customer-123", "order-456", {"name": "Test Product"}
+            self.assertTrue(bot.notify_boompay_qstash_admin_attention(
+                "customer-123", "order-456", {"name": "Test Product"}, "uncertain"
             ))
-        send_admin.assert_called_once()
-        args = send_admin.call_args.args
-        self.assertEqual(str(args[0]), str(bot.ADMIN_ID))
-        self.assertIn("customer-123", args[1])
-        self.assertIn("order-456", args[1])
-        self.assertIn("Test Product", args[1])
+            self.assertTrue(bot.notify_boompay_qstash_admin_attention(
+                "customer-123", "order-789", {"name": "Test Product"}, "rollback_failed"
+            ))
+        self.assertEqual(send_admin.call_count, 2)
+        uncertain_message = send_admin.call_args_list[0].args[1]
+        rollback_message = send_admin.call_args_list[1].args[1]
+        self.assertIn("customer-123", uncertain_message)
+        self.assertIn("order-456", uncertain_message)
+        self.assertIn("Test Product", uncertain_message)
+        self.assertIn("استرداد الحجز لم يتأكد", rollback_message)
+        self.assertIn("order-789", rollback_message)
 
     def test_automatic_reservation_keeps_hold_when_qstash_publish_is_uncertain(self):
         class FakeRedis:
