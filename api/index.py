@@ -1515,6 +1515,12 @@ local user_raw=redis.call('GET',KEYS[3])
 if not user_raw then return -1 end
 local user=cjson.decode(user_raw)
 local action=ARGV[2]
+if ARGV[6]=='manual' then
+ local submission_state=tostring(order.provider_submission_state or '')
+ if submission_state=='submitting' or submission_state=='uncertain' or submission_state=='accepted' then
+  return -4
+ end
+end
 local price=tonumber(order.price) or 0
 local held=tonumber(user.held) or 0
 -- Fail closed if the held balance cannot cover this order's reservation.
@@ -1719,7 +1725,7 @@ def poll_boompay_provider_orders(limit=50):
         return {"ok": False, "error": "poll_failed"}
 
 
-def settle_boompay_order_atomic(oid, action, reference="", delivery=""):
+def settle_boompay_order_atomic(oid, action, reference="", delivery="", manual=False):
     if not redis or REDIS_DOWN or action not in ("completed", "rejected"):
         return 0
     try:
@@ -1741,7 +1747,7 @@ def settle_boompay_order_atomic(oid, action, reference="", delivery=""):
             BOOMPAY_SETTLE_LUA,
             keys=[f"hootpay:boompay:settlement:{oid}", BOOMPAY_PENDING_KEY,
                   f"hootpay:user:{order['uid']}", BOOMPAY_HISTORY_KEY],
-            args=[str(oid), action, str(reference)[:160], stored_delivery, str(int(time.time()))]
+            args=[str(oid), action, str(reference)[:160], stored_delivery, str(int(time.time())), "manual" if manual else "system"]
         ))
     except Exception:
         print("BOOMPAY SETTLEMENT FAILED")
@@ -2387,6 +2393,9 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         order=next((x for x in get_boompay_pending() if str(x.get("oid"))==oid),None)
         if not order:
             edit(chat_id,msg_id,"الطلب غير موجود أو اتعالج بالفعل."); return
+        if order.get("provider_submission_state") in ("submitting", "uncertain", "accepted"):
+            edit(chat_id,msg_id,"⚠️ نتيجة طلب المزود غير محسومة أو تم قبوله بالفعل. لا تسجل تسليمًا يدويًا ولا ترفض/تسترد المبلغ قبل مراجعة حالة الطلب لدى BoomPay.")
+            return
         save_state(uid,{"step":"boompay_fulfill","oid":oid})
         customer_data=decrypt_boompay_customer_data(order)
         if order.get("customer_data_enc") and customer_data is None:
@@ -2406,6 +2415,9 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         order=next((x for x in get_boompay_pending() if str(x.get("oid"))==oid),None)
         if not order:
             edit(chat_id,msg_id,"الطلب غير موجود أو اتعالج بالفعل."); return
+        if order.get("provider_submission_state") in ("submitting", "uncertain", "accepted"):
+            edit(chat_id,msg_id,"⚠️ نتيجة طلب المزود غير محسومة أو تم قبوله بالفعل. لا ترفض الطلب ولا تسترد المبلغ قبل مراجعة حالة الطلب لدى BoomPay.")
+            return
         save_state(uid,{"step":"boompay_reject_reason","oid":oid})
         edit(chat_id,msg_id,"ابعت سبب رفض الطلب. سيتم إرجاع المبلغ المحجوز للعميل بعد تسجيل السبب.")
     elif data.startswith("bp_cat_page:"):
@@ -3130,26 +3142,30 @@ def handle_text(uid, chat_id, text, chat_type=""):
             reference,delivery=[part.strip() for part in text.split("|",1)]
             if not reference or not delivery:
                 send(chat_id,"لازم تدخل مرجع المزود وبيانات التسليم معًا."); return
-            result=settle_boompay_order_atomic(oid,"completed",reference,delivery)
+            result=settle_boompay_order_atomic(oid,"completed",reference,delivery,manual=True)
             if result==1:
                 clear_state(uid)
                 send(str(order["uid"]),f"✅ <b>تم تنفيذ طلبك</b>\\nالمنتج: {esc(order['name'])}\\nرقم الطلب: <code>{esc(oid)}</code>\\n\\nبيانات التسليم:\\n<code>{esc(delivery)}</code>")
                 send(chat_id,f"✅ تم تسجيل التسليم للطلب {esc(oid)}.")
             elif result==2:
                 clear_state(uid); send(chat_id,"الطلب اتعالج بالفعل.")
+            elif result==-4:
+                clear_state(uid); send(chat_id,"⚠️ تم إيقاف الإجراء اليدوي لأن المزود قد يكون استلم الطلب. راجع حالة الطلب لدى BoomPay أولًا.")
             else:
                 send(chat_id,"⚠️ لم تتم التسوية. لم يتم اعتماد التسليم أو تحرير المبلغ؛ راجع اتصال Redis وحالة الطلب.")
             return
         reason=text.strip()[:300]
         if not reason:
             send(chat_id,"اكتب سبب الرفض."); return
-        result=settle_boompay_order_atomic(oid,"rejected",reason,"")
+        result=settle_boompay_order_atomic(oid,"rejected",reason,"",manual=True)
         if result==1:
             clear_state(uid)
             send(str(order["uid"]),f"❌ تعذر تنفيذ طلبك. تم إرجاع {esc(order['price'])} ج إلى رصيدك.\\nالسبب: {esc(reason)}")
             send(chat_id,f"✅ تم رفض الطلب وإرجاع المبلغ للعميل. رقم الطلب: {esc(oid)}")
         elif result==2:
             clear_state(uid); send(chat_id,"الطلب اتعالج بالفعل.")
+        elif result==-4:
+            clear_state(uid); send(chat_id,"⚠️ تم إيقاف الاسترداد اليدوي لأن المزود قد يكون استلم الطلب. راجع حالة الطلب لدى BoomPay أولًا.")
         else:
             send(chat_id,"⚠️ تعذر الرفض والاسترجاع بأمان. لم يتم اعتماد أي تغيير.")
         return

@@ -397,6 +397,21 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
                 0,
             )
 
+    def test_manual_settlement_passes_manual_guard_to_atomic_ledger(self):
+        class FakeRedis:
+            def eval(self, script, keys, args):
+                self.args = args
+                return -4
+        fake = FakeRedis()
+        order = {"oid": "bp-manual-guard", "uid": "123", "price": 50}
+        with patch.object(bot, "redis", fake), patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_boompay_pending", return_value=[order]):
+            result = bot.settle_boompay_order_atomic(
+                "bp-manual-guard", "rejected", reference="manual", manual=True
+            )
+        self.assertEqual(result, -4)
+        self.assertEqual(fake.args[5], "manual")
+
     def test_settlement_rejects_unsupported_action_before_redis_access(self):
         with patch.object(bot, "redis", None), patch.object(bot, "REDIS_DOWN", False), \
              patch.object(bot, "get_boompay_pending") as pending:

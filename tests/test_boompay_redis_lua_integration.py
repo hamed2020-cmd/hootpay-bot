@@ -230,6 +230,36 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
         self.assertEqual(order["provider_status_checked_at"], 300)
 
 
+    def test_manual_settlement_is_blocked_for_submitted_or_uncertain_provider_orders(self):
+        for state in ("submitting", "uncertain", "accepted"):
+            with self.subTest(state=state):
+                self.reserve()
+                pending = json.loads(self.client.get(self.pending_key))
+                pending[0]["provider_submission_state"] = state
+                pending[0]["provider_order_code"] = "BP-123"
+                self.client.set(self.pending_key, json.dumps(pending))
+
+                self.assertEqual(
+                    self.client.eval(
+                        bot.BOOMPAY_SETTLE_LUA, 4,
+                        self.marker_key, self.pending_key, self.user_key, self.history_key,
+                        "order-1", "rejected", "manual-refund", "", "2000", "manual",
+                    ),
+                    -4,
+                )
+                user = json.loads(self.client.get(self.user_key))
+                pending_after = json.loads(self.client.get(self.pending_key))
+                self.assertEqual(user["held"], 120)
+                self.assertEqual(user["topup"], 0)
+                self.assertEqual(user["earnings"], 30)
+                self.assertEqual(pending_after[0]["provider_submission_state"], state)
+                self.assertIsNone(self.client.get(self.marker_key))
+                self.assertIsNone(self.client.get(self.history_key))
+                self.client.set(self.pending_key, "[]")
+                self.client.set(self.user_key, json.dumps({
+                    "topup": 100, "earnings": 50, "held": 0, "orders": []
+                }))
+
     def test_settlement_refuses_insufficient_held_balance_without_mutation(self):
         self.reserve()
         user = json.loads(self.client.get(self.user_key))
