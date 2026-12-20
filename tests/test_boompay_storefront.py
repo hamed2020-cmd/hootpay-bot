@@ -154,5 +154,37 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
         self.assertNotIn("🏪 BoomPay", labels)
 
 
+    def test_unavailable_product_cannot_start_checkout_or_reserve_balance(self):
+        snapshot = {
+            "version": "v-unavailable",
+            "updated_at": int(time.time()),
+            "products": [{
+                "provider_id": "unavailable-1",
+                "name": "Unavailable product",
+                "price_usd": "1.00",
+                "customer_price_egp": "60",
+                "available": False,
+                "required_fields": ["email"],
+            }],
+        }
+        with patch.object(bot, "get_boompay_catalog", return_value=snapshot), \
+             patch.object(bot, "edit") as edit, \
+             patch.object(bot, "save_state") as save_state, \
+             patch.object(bot, "reserve_boompay_order_atomic") as reserve:
+            bot.handle_cb(
+                "42", 42, 100,
+                "bp_buy:0:v-unavailable",
+                chat_type="private",
+                callback_id="callback-unavailable",
+            )
+        self.assertIn("غير متاح", edit.call_args.args[2])
+        save_state.assert_not_called()
+        reserve.assert_not_called()
+        self.assertIn(
+            "if product.available ~= true then return -5 end",
+            bot.BOOMPAY_RESERVE_LUA,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
