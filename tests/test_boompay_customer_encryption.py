@@ -80,6 +80,8 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         class FakeRedis:
             def __init__(self):
                 self.call = None
+            def get(self, key):
+                return None
             def eval(self, script, keys, args):
                 self.call = (script, keys, args)
                 return 1
@@ -130,7 +132,7 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         self.assertLess(lua.index("local user_json=cjson.encode(user)"), journal_write)
         self.assertLess(lua.index("local history_json=cjson.encode(history)"), journal_write)
         self.assertLess(journal_write, lua.index("redis.call('SET',KEYS[2],pending_json)"))
-        self.assertLess(lua.index("redis.call('SET',KEYS[1],action)"), lua.index("redis.call('DEL',KEYS[5])"))
+        self.assertLess(lua.index("redis.call('SET',KEYS[1],action)"), lua.rindex("redis.call('DEL',KEYS[5])"))
 
     def test_customer_data_round_trip(self):
         cipher = Fernet(Fernet.generate_key())
