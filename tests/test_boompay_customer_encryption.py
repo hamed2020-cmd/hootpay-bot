@@ -633,5 +633,22 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
             self.assertEqual(bot.decrypt_boompay_delivery({"delivery": encrypted}), "DELIVERY-CODE")
             self.assertIsNone(bot.decrypt_boompay_delivery({"delivery": "invalid"}))
 
+    def test_admin_fulfillment_does_not_leave_state_when_customer_decryption_fails(self):
+        order = {
+            "oid": "bp-encrypted",
+            "uid": "42",
+            "customer_data_enc": "invalid-ciphertext",
+        }
+        with patch.object(bot, "is_admin", return_value=True), \
+             patch.object(bot, "get_boompay_pending", return_value=[order]), \
+             patch.object(bot, "decrypt_boompay_customer_data", return_value=None), \
+             patch.object(bot, "clear_state") as clear_state, \
+             patch.object(bot, "save_state") as save_state, \
+             patch.object(bot, "edit") as edit:
+            bot.handle_cb("7", "7", 123, "bp_admin_done:bp-encrypted", "private")
+        clear_state.assert_called_once_with("7")
+        save_state.assert_not_called()
+        self.assertIn("تعذر فك تشفير بيانات العميل", edit.call_args.args[2])
+
 if __name__ == "__main__":
     unittest.main()
