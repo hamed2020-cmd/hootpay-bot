@@ -15,6 +15,7 @@ class FakeResponse:
         self.status_code = status_code
         self.ok = status_code < 400
         self.content = b"{}"
+        self.headers = {"Content-Type": "application/json"}
         self._payload = payload or {}
     def json(self):
         return self._payload
