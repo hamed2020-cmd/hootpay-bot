@@ -1521,8 +1521,9 @@ if ARGV[6]=='manual' then
  if submission_state=='submitting' or submission_state=='uncertain' then
   return -4
  end
- if submission_state=='accepted' and (action~='completed' or provider_status~='COMPLETED') then
-  return -4
+ if submission_state=='accepted' then
+  if action=='completed' and provider_status~='COMPLETED' then return -4 end
+  if action=='rejected' and provider_status~='FAILED' and provider_status~='CANCELLED' then return -4 end
  end
 end
 local price=tonumber(order.price) or 0
@@ -1675,7 +1676,7 @@ def poll_boompay_provider_orders(limit=50):
     if not redis or REDIS_DOWN:
         return {"ok": False, "error": "storage_unavailable"}
     try:
-        human_action_statuses = {"AWAITING_ACTIVATION_INFO", "SUPPORT_REQUIRED"}
+        human_action_statuses = {"AWAITING_ACTIVATION_INFO", "SUPPORT_REQUIRED", "FAILED", "CANCELLED"}
         candidates = [
             item for item in get_boompay_pending()
             if item.get("provider_submission_state") == "accepted"
@@ -2134,7 +2135,7 @@ def _boompay_has_automatic_work():
     if get_boompay_fulfillment_mode() != "automatic" or not redis or REDIS_DOWN:
         return False
     try:
-        human_action_statuses = {"AWAITING_ACTIVATION_INFO", "SUPPORT_REQUIRED"}
+        human_action_statuses = {"AWAITING_ACTIVATION_INFO", "SUPPORT_REQUIRED", "FAILED", "CANCELLED"}
         return any(
             item.get("provider_submission_state") in ("not_submitted", "uncertain", "accepted")
             and (item.get("provider_submission_state") != "accepted" or (
@@ -2309,7 +2310,11 @@ def boompay_admin_order_actions(order):
     if state in ("submitting", "uncertain"):
         return False, False
     if state == "accepted":
-        return status == "COMPLETED", False
+        if status == "COMPLETED":
+            return True, False
+        if status in ("FAILED", "CANCELLED"):
+            return False, True
+        return False, False
     return True, True
 
 
@@ -2329,6 +2334,8 @@ def boompay_admin_order_status_label(order):
             return "يتطلب مراجعة دعم المزود"
         if status == "COMPLETED":
             return "اكتمل لدى المزود"
+        if status in ("FAILED", "CANCELLED"):
+            return "فشل لدى المزود — استرداد آمن متاح"
         return "حالة المزود: " + (status or "مقبول")
     return "بانتظار التنفيذ اليدوي"
 
@@ -2470,8 +2477,12 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         order=next((x for x in get_boompay_pending() if str(x.get("oid"))==oid),None)
         if not order:
             edit(chat_id,msg_id,"الطلب غير موجود أو اتعالج بالفعل."); return
-        if order.get("provider_submission_state") in ("submitting", "uncertain", "accepted"):
-            edit(chat_id,msg_id,"⚠️ لا يمكن رفض/استرداد طلب أُرسل إلى المزود أو كانت نتيجة إرساله غير محسومة. راجع حالة الطلب لدى BoomPay أولًا.")
+        submission_state = order.get("provider_submission_state")
+        provider_status = str(order.get("provider_order_status") or "").strip().upper()
+        if submission_state in ("submitting", "uncertain") or (
+            submission_state == "accepted" and provider_status not in ("FAILED", "CANCELLED")
+        ):
+            edit(chat_id,msg_id,"⚠️ لا يمكن رفض/استرداد الطلب إلا بعد تأكيد BoomPay لحالة FAILED أو CANCELLED. راجع حالة الطلب لدى المزود أولًا.")
             return
         save_state(uid,{"step":"boompay_reject_reason","oid":oid})
         edit(chat_id,msg_id,"ابعت سبب رفض الطلب. سيتم إرجاع المبلغ المحجوز للعميل بعد تسجيل السبب.")
