@@ -1393,11 +1393,11 @@ def notify_boompay_qstash_uncertain_admin(uid, order_id, product):
         product_name = product.get("name", "BoomPay") if isinstance(product, dict) else "BoomPay"
         send(
             ADMIN_ID,
-            "⚠️ <b>مراجعة عاجلة لطلب BoomPay</b>\\n"
+            "⚠️ <b>مراجعة عاجلة لطلب BoomPay</b>\n"
             "نتيجة جدولة QStash غير مؤكدة؛ قد تكون المهمة قُبلت بالفعل. "
-            "لا تنفذ الطلب يدويًا ولا ترد المبلغ قبل التحقق من سجل QStash.\\n"
-            f"العميل: <code>{esc(uid)}</code>\\n"
-            f"رقم الطلب: <code>{esc(order_id)}</code>\\n"
+            "لا تنفذ الطلب يدويًا ولا ترد المبلغ قبل التحقق من سجل QStash.\n"
+            f"العميل: <code>{esc(uid)}</code>\n"
+            f"رقم الطلب: <code>{esc(order_id)}</code>\n"
             f"المنتج: {esc(product_name)}"
         )
         return True
