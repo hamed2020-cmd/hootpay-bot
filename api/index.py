@@ -2030,18 +2030,45 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None):
     return kb
 
 def tg(m,d):
-    try: requests.post(f"{API}/{m}", json=d, timeout=10)
-    except: pass
+    try:
+        response = requests.post(f"{API}/{m}", json=d, timeout=10)
+        if not getattr(response, "ok", False):
+            return False
+        payload = response.json()
+        return isinstance(payload, dict) and payload.get("ok") is True
+    except Exception:
+        return False
+
 BOTTOM_KB = {"keyboard":[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"},{"text":"💸 بيع"}],[{"text":"➕ شحن"},{"text":"🏧 سحب"},{"text":"🆘 الدعم"}]],"resize_keyboard":True,"is_persistent":True}
 def send(chat_id, text, kb=None, bottom=False):
     d={"chat_id":chat_id,"text":text,"parse_mode":"HTML"}
     if kb: d["reply_markup"]={"inline_keyboard":kb}
     if bottom: d["reply_markup"]=BOTTOM_KB
-    tg("sendMessage", d)
+    return tg("sendMessage", d)
+
+def send_long_plain(chat_id, text, max_length=3500):
+    """Send long order history as plain-text chunks below Telegram's message limit."""
+    remaining = str(text or "")
+    if max_length < 1 or max_length > 4000:
+        max_length = 3500
+    while remaining:
+        if len(remaining) <= max_length:
+            chunk, remaining = remaining, ""
+        else:
+            split_at = remaining.rfind("\\n", 0, max_length + 1)
+            if split_at <= 0:
+                split_at = max_length
+            chunk, remaining = remaining[:split_at], remaining[split_at:]
+            remaining = remaining.lstrip("\\n")
+        if not tg("sendMessage", {"chat_id": chat_id, "text": chunk}):
+            return False
+    return True
+
 def edit(chat_id, msg_id, text, kb=None):
     d={"chat_id":chat_id,"message_id":msg_id,"text":text,"parse_mode":"HTML"}
     if kb: d["reply_markup"]={"inline_keyboard":kb}
-    tg("editMessageText", d)
+    return tg("editMessageText", d)
+
 def seller_label(p):
     if not p.get("seller"): return "👑 أدمن"
     return f"👤 مستخدم: {esc(p.get('seller'))}"
@@ -3037,27 +3064,44 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     if text in ("💰 الرصيد","الرصيد"):
         u=get_user(uid); send(chat_id, f"💰 <b>رصيدك</b>\n\n🟣 شحن متاح: {esc(u['topup'])} ج\n🟢 أرباح متاحة: {esc(u['earnings'])} ج\n🔒 محجوز لطلبات معلقة: {esc(u.get('held',0))} ج\n\n🛒 المتاح تقدر تشتري بيه = شحن + أرباح\n🏧 المتاح اللي تقدر تسحبه = {esc(u['earnings'])} ج (أرباح فقط)"); return
     if text in ("📋 طلباتي","طلباتي"):
+        # Never serve financial history or delivery credentials from local fallback.
+        if not redis or REDIS_DOWN:
+            send(chat_id, "⚠️ سجل الطلبات غير متاح مؤقتًا بسبب اتصال قاعدة البيانات. لم نعرض بيانات قديمة أو ناقصة؛ حاول مرة أخرى بعد عودة الاتصال.")
+            return
         u=get_user(uid)
+        if REDIS_DOWN:
+            send(chat_id, "⚠️ سجل الطلبات غير متاح مؤقتًا بسبب اتصال قاعدة البيانات. حاول مرة أخرى بعد عودة الاتصال.")
+            return
         po=[x for x in get_list("hootpay:pending_orders") if str(x.get("uid"))==str(uid)]
         bp_pending=[x for x in get_boompay_pending() if str(x.get("uid"))==str(uid)]
         bp_history=[x for x in get_list(BOOMPAY_HISTORY_KEY) if str(x.get("uid"))==str(uid)]
-        txt=""
-        if po: txt+="⏳ <b>طلبات المتجر العادي:</b>\n"+"\n".join([f"- {esc(x['name'])} - {esc(x['price'])} ج (معلق)" for x in po])+"\n\n"
-        if bp_pending: txt+="🛍 <b>طلباتك المعلقة:</b>\n"+"\n".join([f"- {esc(x.get('name'))} - {esc(x.get('price'))} ج (تنفيذ يدوي — {esc(x.get('oid'))})" for x in bp_pending])+"\n\n"
-        if u["orders"]: txt+="✅ <b>طلبات مكتملة:</b>\n"+"\n".join([f"- {esc(o['name'])} - {esc(o['price'])} ج" for o in u["orders"]])+"\n"
+        if REDIS_DOWN:
+            send(chat_id, "⚠️ تعذر قراءة سجل الطلبات كاملًا. لم نعرض نتيجة قد تكون ناقصة؛ حاول مرة أخرى.")
+            return
+        sections=[]
+        if po:
+            sections.append("⏳ طلبات المتجر العادي:\\n"+"\\n".join(
+                f"- {x.get('name','منتج')} - {x.get('price','?')} ج (معلق)" for x in po))
+        if bp_pending:
+            sections.append("🛍 طلبات BoomPay المعلقة:\\n"+"\\n".join(
+                f"- {x.get('name','منتج')} - {x.get('price','?')} ج (تنفيذ يدوي — {x.get('oid','')})" for x in bp_pending))
+        if u["orders"]:
+            sections.append("✅ طلبات مكتملة:\\n"+"\\n".join(
+                f"- {o.get('name','منتج')} - {o.get('price','?')} ج" for o in u["orders"]))
         if bp_history:
-            txt+="📚 <b>سجل طلباتك:</b>\n"+"\n".join([f"- {esc(x.get('name'))} - {esc(x.get('price'))} ج — {'مكتمل' if x.get('status')=='completed' else 'مرفوض/مسترجع'}" for x in bp_history])+"\n"
+            sections.append("📚 سجل طلبات BoomPay:\\n"+"\\n".join(
+                f"- {x.get('name','منتج')} - {x.get('price','?')} ج — {'مكتمل' if x.get('status')=='completed' else 'مرفوض/مسترجع'}" for x in bp_history))
             for completed in bp_history:
                 if completed.get("status")=="completed":
                     delivery=decrypt_boompay_delivery(completed)
                     if delivery is None:
-                        txt+=f"\n⚠️ <b>تعذر فك تشفير بيانات تسليم {esc(completed.get('name'))}.</b> البيانات لم تُعرض لحماية حسابك. تواصل مع الدعم لمراجعة إعدادات التشفير.\n"
+                        sections.append(f"⚠️ تعذر فك تشفير بيانات تسليم {completed.get('name','المنتج')}. البيانات لم تُعرض لحماية حسابك. تواصل مع الدعم.")
                     elif delivery:
-                        txt+=f"\n🔐 <b>بيانات تسليم {esc(completed.get('name'))}:</b>\n<code>{esc(delivery)}</code>\n"
+                        sections.append(f"🔐 بيانات تسليم {completed.get('name','المنتج')} — الطلب {completed.get('oid','')}:\\n{delivery}")
                     else:
-                        txt+=f"\n⚠️ لا توجد بيانات تسليم محفوظة للطلب {esc(completed.get('oid'))}. تواصل مع الدعم.\n"
-        if not po and not bp_pending and not u["orders"] and not bp_history: txt="📦 مفيش طلبات."
-        send(chat_id, txt); return
+                        sections.append(f"⚠️ لا توجد بيانات تسليم محفوظة للطلب {completed.get('oid','')}. تواصل مع الدعم.")
+        send_long_plain(chat_id, "\\n\\n".join(sections) if sections else "📦 مفيش طلبات.")
+        return
     if text in ("👤 حسابي","حسابي"):
         u=get_user(uid); send(chat_id, f"👤 <b>حسابك</b>\n🆔 {esc(uid)}\n🟣 {esc(u['topup'])} ج\n🟢 {esc(u['earnings'])} ج\n🔒 محجوز: {esc(u.get('held',0))} ج"); return
     if text in ("💸 بيع","بيع"):
@@ -3174,8 +3218,11 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             result=settle_boompay_order_atomic(oid,"completed",reference,delivery)
             if result==1:
                 clear_state(uid)
-                send(str(order["uid"]),f"✅ <b>تم تنفيذ طلبك</b>\\nالمنتج: {esc(order['name'])}\\nرقم الطلب: <code>{esc(oid)}</code>\\n\\nبيانات التسليم:\\n<code>{esc(delivery)}</code>")
-                send(chat_id,f"✅ تم تسجيل التسليم للطلب {esc(oid)}.")
+                customer_notified = send(str(order["uid"]),f"✅ <b>تم تنفيذ طلبك</b>\\nالمنتج: {esc(order['name'])}\\nرقم الطلب: <code>{esc(oid)}</code>\\n\\nبيانات التسليم:\\n<code>{esc(delivery)}</code>")
+                if customer_notified:
+                    send(chat_id,f"✅ تم تسجيل التسليم وإشعار العميل للطلب {esc(oid)}.")
+                else:
+                    send(chat_id,f"⚠️ تم تسجيل التسليم وحفظ البيانات، لكن تيليجرام لم يؤكد وصول الإشعار للعميل. يمكنه استرجاع البيانات من «طلباتي». رقم الطلب: {esc(oid)}.")
             elif result==2:
                 clear_state(uid); send(chat_id,"الطلب اتعالج بالفعل.")
             else:
@@ -3189,8 +3236,11 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         result=settle_boompay_order_atomic(oid,"rejected",reason,"")
         if result==1:
             clear_state(uid)
-            send(str(order["uid"]),f"❌ تعذر تنفيذ طلبك. تم إرجاع {esc(order['price'])} ج إلى رصيدك.\\nالسبب: {esc(reason)}")
-            send(chat_id,f"✅ تم رفض الطلب وإرجاع المبلغ للعميل. رقم الطلب: {esc(oid)}")
+            customer_notified = send(str(order["uid"]),f"❌ تعذر تنفيذ طلبك. تم إرجاع {esc(order['price'])} ج إلى رصيدك.\\nالسبب: {esc(reason)}")
+            if customer_notified:
+                send(chat_id,f"✅ تم رفض الطلب وإرجاع المبلغ وإشعار العميل. رقم الطلب: {esc(oid)}")
+            else:
+                send(chat_id,f"⚠️ تم رفض الطلب وإرجاع المبلغ، لكن تيليجرام لم يؤكد وصول الإشعار للعميل. يمكنه مراجعة «طلباتي». رقم الطلب: {esc(oid)}")
         elif result==2:
             clear_state(uid); send(chat_id,"الطلب اتعالج بالفعل.")
         else:
