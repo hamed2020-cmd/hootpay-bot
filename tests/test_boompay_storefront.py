@@ -82,8 +82,9 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
 
 
     def test_numeric_category_id_and_decorative_service_name_use_product_name(self):
-        item = {"provider_id": "p2", "name": "ᴄʀᴜɴᴄʜʏʀᴏʟʟ Premium", "category": "1"}
+        item = {"provider_id": "p2", "name": "ᴄʀᴜɴᴄʜʏʀᴏʟʟ Premium", "category_name": "1", "category": "1"}
         self.assertEqual(bot.provider_category_name(item), None)
+        self.assertEqual(bot.normalize_provider_service_text(item["name"]), "crunchyroll Premium")
         self.assertEqual(bot.boompay_product_category(item, {}), "provider_crunchyroll")
         snapshot = {"products": [item]}
         self.assertEqual(bot.boompay_category_labels(snapshot)["provider_crunchyroll"], "Crunchyroll")
