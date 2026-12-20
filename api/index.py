@@ -1426,7 +1426,7 @@ def reserve_boompay_order_atomic(uid, product, oid, catalog_version, customer_da
         result = redis.eval(
             BOOMPAY_RESERVE_LUA,
             keys=[f"hootpay:user:{uid}", BOOMPAY_PENDING_KEY, BOOMPAY_CATALOG_KEY, BOOMPAY_HISTORY_KEY],
-            args=[str(uid), json.dumps(product, ensure_ascii=False), str(oid), str(int(time.time())), str(catalog_version), provider_idempotency_key(oid), str(customer_data_enc), json.dumps(product.get("required_fields") or [], ensure_ascii=False)]
+            args=[str(uid), json.dumps(product, ensure_ascii=False), str(oid), str(int(time.time())), str(catalog_version), provider_idempotency_key(oid), str(customer_data_enc)]
         )
         if isinstance(result, bytes):
             result = result.decode("utf-8")
@@ -1467,8 +1467,18 @@ local catalog=cjson.decode(catalog_raw)
 if tostring(catalog.version or '')~=ARGV[5] then return -3 end
 local pending_raw=redis.call('GET',KEYS[2])
 local pending=pending_raw and cjson.decode(pending_raw) or {}
-local product=cjson.decode(ARGV[2])
--- Availability is checked inside the same atomic reservation as the balance hold.
+local requested_product=cjson.decode(ARGV[2])
+-- Resolve the product from the version-checked Redis catalog. Never trust
+-- caller-supplied price, availability, stock, or fulfillment metadata.
+local product=nil
+for _,candidate in ipairs(catalog.products or {}) do
+  if tostring(candidate.provider_id or '')==tostring(requested_product.provider_id or '') then
+    product=candidate
+    break
+  end
+end
+if not product then return -5 end
+-- Availability is checked against the authoritative catalog in this atomic reservation.
 if product.available ~= true then return -5 end
 -- A Telegram callback can be delivered more than once. Its stable oid must
 -- never create a second reservation, even if the first order was settled.
@@ -1502,7 +1512,7 @@ local order={oid=ARGV[3],uid=ARGV[1],provider='boompay',
  provider_usd=tostring(product.price_usd),fx_rate=tostring(product.fx_rate),
  fx_date=tostring(product.fx_date),margin_percent=5,price=price,
  delivery_type=tostring(product.delivery_type or ''),input_key=tostring(product.input_key or ''),
- required_fields_json=ARGV[8],
+ required_fields_json=cjson.encode(product.required_fields or {}),
  use_top=use_top,use_earn=use_earn,status='awaiting_manual_fulfillment',
  fulfillment_mode='manual',provider_idempotency_key=ARGV[6],provider_submission_state='not_submitted',
  customer_data_enc=ARGV[7],created_at=tonumber(ARGV[4])}
