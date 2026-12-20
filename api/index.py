@@ -1433,16 +1433,18 @@ for _,v in ipairs(pending) do
     return -2
   end
 end
-local price=tonumber(product.customer_price_egp) or 0
-if price<=0 then return -3 end
+local price=tonumber(product.customer_price_egp)
 local topup=tonumber(user.topup) or 0
 local earnings=tonumber(user.earnings) or 0
+local held=tonumber(user.held) or 0
+if not price or price<=0 or topup<0 or earnings<0 or held<0 then return -3 end
 if topup+earnings<price then return -1 end
 local use_top=math.min(topup,price)
 local use_earn=price-use_top
+if use_top<0 or use_earn<0 or math.abs((use_top+use_earn)-price)>0.001 then return -3 end
 user.topup=math.floor((topup-use_top)*100+0.5)/100
 user.earnings=math.floor((earnings-use_earn)*100+0.5)/100
-user.held=math.floor(((tonumber(user.held) or 0)+price)*100+0.5)/100
+user.held=math.floor((held+price)*100+0.5)/100
 local order={oid=ARGV[3],uid=ARGV[1],provider='boompay',
  provider_id=tostring(product.provider_id),name=tostring(product.name or product.provider_id),
  provider_usd=tostring(product.price_usd),fx_rate=tostring(product.fx_rate),
@@ -1473,7 +1475,12 @@ if not user_raw then return -1 end
 local user=cjson.decode(user_raw)
 local action=ARGV[2]
 local price=tonumber(order.price) or 0
-user.held=math.floor(math.max(0,(tonumber(user.held) or 0)-price)*100+0.5)/100
+local held=tonumber(user.held) or 0
+local use_top=tonumber(order.use_top) or 0
+local use_earn=tonumber(order.use_earn) or 0
+if price<=0 or held<price or use_top<0 or use_earn<0
+   or math.abs((use_top+use_earn)-price)>0.001 then return -1 end
+user.held=math.floor((held-price)*100+0.5)/100
 if action=='completed' then
  local orders=user.orders or {}
  table.insert(orders,{name=order.name,price=price,status='done',provider='boompay',oid=order.oid})
