@@ -60,7 +60,7 @@ The Telegram Manual storefront is implemented on this feature branch: admins syn
 The persistent worker container is no longer required. The supported serverless path uses QStash to deliver signed HTTP requests to the existing Vercel Flask app:
 
 - Endpoint: `POST /internal/boompay/qstash-worker`.
-- QStash delivers the first task when an automatic order is reserved, then the endpoint schedules the next delayed task only while eligible automatic work remains.
+- The endpoint can schedule delayed follow-up tasks while eligible automatic work remains. The initial publish trigger from a newly reserved order is not wired in this branch: the dispatcher is not reachable from checkout and the global mode remains hard-locked to Manual. A future activation must add and test that trigger as a separate reviewed change before claiming automatic polling is operational.
 - Default follow-up delay is 10 seconds; configure `BOOMPAY_QSTASH_DELAY_SECONDS` from 5 to 300 seconds. The Redis per-order poll claim still enforces its five-second minimum and prevents overlapping polls.
 - Each delivery is authenticated by verifying the QStash HS256 signature against both current and next signing keys, the exact configured destination URL, expiry/not-before claims, and SHA-256 of the raw request body.
 - Successor messages use QStash deduplication IDs derived from the incoming message ID, so QStash retries do not create multiple follow-up chains.
