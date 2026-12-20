@@ -2164,9 +2164,20 @@ def verify_qstash_request(raw_body, signature, expected_url=None, now=None):
         if not destination or claims.get("sub") != destination:
             return False
         timestamp = int(time.time() if now is None else now)
-        if int(claims.get("exp", 0)) < timestamp:
+        # QStash signatures include issued-at and a unique message id. Requiring
+        # both prevents accepting incomplete JWTs and gives retries a stable id.
+        exp = claims.get("exp")
+        nbf = claims.get("nbf")
+        issued_at = claims.get("iat")
+        message_id = claims.get("jti")
+        if any(isinstance(value, bool) or not isinstance(value, int)
+               for value in (exp, nbf, issued_at)):
             return False
-        if int(claims.get("nbf", 0)) > timestamp:
+        if not isinstance(message_id, str) or not message_id.strip() or len(message_id) > 256:
+            return False
+        if exp <= timestamp or nbf > timestamp or issued_at > timestamp + 60:
+            return False
+        if issued_at > exp or nbf > exp:
             return False
         digest = base64.urlsafe_b64encode(hashlib.sha256(raw_body).digest()).decode("ascii")
         if not isinstance(claims.get("body"), str) or not hmac.compare_digest(claims["body"], digest):
