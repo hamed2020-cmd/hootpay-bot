@@ -108,6 +108,39 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
         self.assertNotIn("price_usd", message)
         self.assertNotIn("BoomPay", message)
 
+
+    def test_admin_metadata_diagnostic_reports_raw_elevenlabs_fields_without_guessing(self):
+        payload = {"ok": True, "products": [{
+            "id": 77,
+            "name": "ElevenLabs Creator 12m FW",
+            "price": "71.50",
+            "currency": "USD",
+            "available": True,
+            "duration": "12 شهر",
+            "warranty": "300 يوم",
+            "stock": 1,
+            "description": "كود خصم رسمي\\nخطوات التفعيل كاملة",
+            "bonus_points": 100,
+        }]}
+        report = bot.boompay_catalog_metadata_diagnostic(payload)
+        self.assertIn("duration: 12 شهر", report)
+        self.assertIn("warranty: 300 يوم", report)
+        self.assertIn("stock: 1", report)
+        self.assertIn("description: موجود", report)
+        self.assertIn("bonus_points=100", report)
+        self.assertIn("مفاتيح المنتج الخام", report)
+
+    def test_admin_metadata_diagnostic_identifies_fields_missing_from_api_response(self):
+        report = bot.boompay_catalog_metadata_diagnostic({
+            "products": [{"id": 1, "name": "ElevenLabs Starter"}]
+        })
+        self.assertIn("duration: غير موجود في رد API", report)
+        self.assertIn("warranty: غير موجود في رد API", report)
+        self.assertIn("stock: غير موجود في رد API", report)
+        self.assertIn("description: غير موجود أو ليس نصًا", report)
+        self.assertIn("حقول واضحة للبونص/النقاط/الكوبون: غير موجودة", report)
+
+
     def test_numeric_category_id_and_decorative_service_name_use_product_name(self):
         item = {"provider_id": "p2", "name": "ᴄʀᴜɴᴄʜʏʀᴏʟʟ Premium", "category_name": "1", "category": "1"}
         self.assertEqual(bot.provider_category_name(item), None)
