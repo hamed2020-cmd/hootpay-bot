@@ -141,6 +141,10 @@ class BoomPayClient:
             safe_parts = []
             for item in diagnostic_parts:
                 value = str(item)[:300]
+                # A provider or gateway may echo the credential without a label.
+                # Redact the exact configured key before any diagnostic is surfaced.
+                if self.api_key:
+                    value = value.replace(self.api_key, "[redacted]")
                 value = re.sub(r"(?i)(bearer\s+)[^\s,;]+", r"\1[redacted]", value)
                 value = re.sub(r"(?i)(api[-_ ]?key\s*[:=]?\s*)[^\s,;]+", r"\1[redacted]", value)
                 value = re.sub(r"(?i)bp_[A-Za-z0-9_-]+", "[redacted]", value)
