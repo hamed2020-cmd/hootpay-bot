@@ -1732,7 +1732,7 @@ def provider_category_key(name):
         slug = hashlib.sha1(str(name).encode("utf-8")).hexdigest()[:12]
     return "provider_" + slug
 
-def boompay_category_labels(snapshot):
+def boompay_category_labels(snapshot, overrides=None):
     labels = {}
     products = snapshot.get("products", []) if snapshot else []
     display_names = {
@@ -1750,7 +1750,8 @@ def boompay_category_labels(snapshot):
         "provider_hotmail": "Hotmail", "provider_udemy": "Udemy",
         "provider_coursera": "Coursera", "provider_picsart": "Picsart",
     }
-    overrides = get_boompay_category_overrides()
+    if overrides is None:
+        overrides = get_boompay_category_overrides()
     for item in products:
         key = boompay_product_category(item, overrides)
         provider_name = provider_category_name(item)
@@ -1861,9 +1862,10 @@ def boompay_product_category(item, overrides=None):
         return provider_category_key(provider_name)
     return classify_boompay_product(item)
 
-def boompay_categories_for_snapshot(snapshot):
+def boompay_categories_for_snapshot(snapshot, overrides=None):
     products = snapshot.get("products", []) if snapshot else []
-    overrides = get_boompay_category_overrides()
+    if overrides is None:
+        overrides = get_boompay_category_overrides()
     counts = {}
     for item in products:
         key = boompay_product_category(item, overrides)
@@ -1929,14 +1931,18 @@ def seller_label(p):
 def cats_kb():
     prods=get_products(); cats=[]
     hidden=get_hidden_cats()
+    custom_cats=get_custom_cats()
+    product_counts={}
     for p in prods:
+        product_counts[p["cat"]]=product_counts.get(p["cat"], 0)+1
         if p["cat"] not in cats and p["cat"] not in hidden: cats.append(p["cat"])
-    for c in get_custom_cats():
-        if c not in cats and c not in hidden and len([x for x in prods if x["cat"]==c])>0: cats.append(c)
+    for c in custom_cats:
+        if c not in cats and c not in hidden and product_counts.get(c, 0): cats.append(c)
     boompay_snapshot = get_boompay_catalog()
     if boompay_snapshot and time.time() - int(boompay_snapshot.get("updated_at", 0)) <= 21600:
-        labels = boompay_category_labels(boompay_snapshot)
-        for category, count in boompay_categories_for_snapshot(boompay_snapshot).items():
+        overrides = get_boompay_category_overrides()
+        labels = boompay_category_labels(boompay_snapshot, overrides)
+        for category, count in boompay_categories_for_snapshot(boompay_snapshot, overrides).items():
             if count:
                 cats.append(("boompay", category, count, labels.get(category, category)))
     kb=[]; row=[]
@@ -1945,8 +1951,9 @@ def cats_kb():
             _, category, cnt, label = c
             row.append({"text":f"{label} ({cnt})","callback_data":f"bp_cat:{category}"})
         else:
-            cnt=len([x for x in prods if x["cat"]==c])
-            row.append({"text":f"{cat_emoji(c)} {c} ({cnt})","callback_data":f"cat:{c}"})
+            cnt=product_counts.get(c, 0)
+            emoji=custom_cats.get(c, CAT_EMOJI.get(c, "📦"))
+            row.append({"text":f"{emoji} {c} ({cnt})","callback_data":f"cat:{c}"})
         if len(row)==3: kb.append(row); row=[]
     if row: kb.append(row)
     return kb
