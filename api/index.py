@@ -1414,19 +1414,95 @@ def boompay_telegram_order_id(callback_id):
     return hashlib.sha256(("hootpay-bp-buy:" + str(callback_id)).encode("utf-8")).hexdigest()[:16]
 
 
+BOOMPAY_RESERVE_RECOVER_LUA = """
+local journal_raw=redis.call('GET',KEYS[3])
+if not journal_raw then return -2 end
+local journal=cjson.decode(journal_raw)
+local missing='__HOOTPAY_REDIS_KEY_MISSING__'
+local function current(key)
+ local value=redis.call('GET',key)
+ if not value then return missing end
+ return value
+end
+local user_now=current(KEYS[1])
+local pending_now=current(KEYS[2])
+local user_before=journal.user_before or missing
+local pending_before=journal.pending_before or missing
+local user_after=journal.user_after
+local pending_after=journal.pending_after
+if user_now==user_after and pending_now==pending_after then
+ redis.call('DEL',KEYS[3])
+ return cjson.encode(journal.order)
+end
+local user_safe=(user_now==user_before or user_now==user_after)
+local pending_safe=(pending_now==pending_before or pending_now==pending_after)
+if not user_safe or not pending_safe then return -1 end
+if user_before==missing then redis.call('DEL',KEYS[1])
+else redis.call('SET',KEYS[1],user_before) end
+if pending_before==missing then redis.call('DEL',KEYS[2])
+else redis.call('SET',KEYS[2],pending_before) end
+redis.call('DEL',KEYS[3])
+return 0
+"""
+
+def recover_boompay_reservation_journal(uid, oid):
+    if not redis or REDIS_DOWN:
+        return None, "uncertain"
+    try:
+        result = redis.eval(
+            BOOMPAY_RESERVE_RECOVER_LUA,
+            keys=[f"hootpay:user:{uid}", BOOMPAY_PENDING_KEY,
+                  f"hootpay:boompay:reserve:journal:{oid}"],
+            args=[],
+        )
+        if isinstance(result, bytes):
+            result = result.decode("utf-8")
+        if isinstance(result, str):
+            try:
+                parsed = json.loads(result)
+                if isinstance(parsed, dict):
+                    return parsed, None
+            except (TypeError, ValueError):
+                pass
+            try:
+                result = int(result)
+            except (TypeError, ValueError):
+                return None, "uncertain"
+        if int(result) == 0:
+            return None, "rolled_back"
+        return None, "uncertain"
+    except Exception:
+        return None, "uncertain"
+
+
 def reserve_boompay_order_atomic(uid, product, oid, catalog_version, customer_data_enc=""):
     if not redis or REDIS_DOWN:
         return None, "database"
     try:
         get_user(str(uid))
-        # get_user may have fallen back to process memory after a Redis error.
-        # Never proceed to a financial write after that fallback.
         if REDIS_DOWN:
             return None, "database"
+        # Resolve any interrupted attempt for this exact Telegram callback before
+        # starting another reservation. Recovery never overwrites unrelated data.
+        recovered, recovery_state = recover_boompay_reservation_journal(uid, oid)
+        if recovered:
+            return recovered, None
+        if recovery_state == "uncertain":
+            # A missing journal is normal for a new attempt; distinguish it from
+            # a real conflict by checking the journal key directly.
+            try:
+                journal_exists = redis.get(f"hootpay:boompay:reserve:journal:{oid}")
+                if journal_exists:
+                    return None, "uncertain"
+            except Exception:
+                return None, "uncertain"
         result = redis.eval(
             BOOMPAY_RESERVE_LUA,
-            keys=[f"hootpay:user:{uid}", BOOMPAY_PENDING_KEY, BOOMPAY_CATALOG_KEY, BOOMPAY_HISTORY_KEY],
-            args=[str(uid), json.dumps(product, ensure_ascii=False), str(oid), str(int(time.time())), str(catalog_version), provider_idempotency_key(oid), str(customer_data_enc)]
+            keys=[f"hootpay:user:{uid}", BOOMPAY_PENDING_KEY, BOOMPAY_CATALOG_KEY,
+                  BOOMPAY_HISTORY_KEY, f"hootpay:boompay:reserve:journal:{oid}"],
+            args=[str(uid), json.dumps(product, ensure_ascii=False), str(oid),
+                  str(int(time.time())), str(catalog_version),
+                  provider_idempotency_key(oid), str(customer_data_enc)]
         )
         if isinstance(result, bytes):
             result = result.decode("utf-8")
@@ -1446,16 +1522,22 @@ def reserve_boompay_order_atomic(uid, product, oid, catalog_version, customer_da
                 code = int(result)
             except (TypeError, ValueError):
                 return None, "uncertain"
-        return None, {-1:"balance", -2:"duplicate", -3:"database", -4:"duplicate_update", -5:"unavailable"}.get(code, "failed")
+        return None, {-1:"balance", -2:"duplicate", -3:"database",
+                      -4:"duplicate_update", -5:"unavailable", -6:"uncertain"}.get(code, "failed")
     except Exception:
         print("BOOMPAY RESERVATION RESPONSE UNCERTAIN")
-        # Redis may have committed the script before the network error reached us.
+        recovered, recovery_state = recover_boompay_reservation_journal(uid, oid)
+        if recovered:
+            return recovered, None
+        if recovery_state == "rolled_back":
+            return None, "database"
+        # Legacy/ambiguous result reconciliation remains read-only. Never infer
+        # rollback from an absent pending entry when a journal is unresolved.
         recovered, read_confirmed = find_boompay_reservation_by_oid(uid, oid)
         if recovered:
             return recovered, None
-        # Absence is not proof of rollback: Lua scripts do not roll back writes
-        # already issued if a later Redis command errors.
-        return None, "database" if read_confirmed else "uncertain"
+        return None, "database" if read_confirmed and recovery_state != "uncertain" else "uncertain"
+
 
 BOOMPAY_RESERVE_LUA = """
 local user_raw=redis.call('GET',KEYS[1])
@@ -1468,8 +1550,6 @@ if tostring(catalog.version or '')~=ARGV[5] then return -3 end
 local pending_raw=redis.call('GET',KEYS[2])
 local pending=pending_raw and cjson.decode(pending_raw) or {}
 local requested_product=cjson.decode(ARGV[2])
--- Resolve the product from the version-checked Redis catalog. Never trust
--- caller-supplied price, availability, stock, or fulfillment metadata.
 local product=nil
 for _,candidate in ipairs(catalog.products or {}) do
   if tostring(candidate.provider_id or '')==tostring(requested_product.provider_id or '') then
@@ -1477,23 +1557,17 @@ for _,candidate in ipairs(catalog.products or {}) do
     break
   end
 end
-if not product then return -5 end
--- Availability is checked against the authoritative catalog in this atomic reservation.
-if product.available ~= true then return -5 end
--- A Telegram callback can be delivered more than once. Its stable oid must
--- never create a second reservation, even if the first order was settled.
+if not product or product.available ~= true then return -5 end
 for _,v in ipairs(pending) do
   if tostring(v.oid)==ARGV[3] and tostring(v.uid)==ARGV[1] then return -4 end
 end
-local history_raw=redis.call('GET', KEYS[4])
+local history_raw=redis.call('GET',KEYS[4])
 local history=history_raw and cjson.decode(history_raw) or {}
 for _,v in ipairs(history) do
   if tostring(v.oid)==ARGV[3] and tostring(v.uid)==ARGV[1] then return -4 end
 end
 for _,v in ipairs(pending) do
-  if tostring(v.uid)==ARGV[1] and tostring(v.provider_id)==tostring(product.provider_id) then
-    return -2
-  end
+  if tostring(v.uid)==ARGV[1] and tostring(v.provider_id)==tostring(product.provider_id) then return -2 end
 end
 local price=tonumber(product.customer_price_egp)
 local topup=tonumber(user.topup) or 0
@@ -1517,11 +1591,21 @@ local order={oid=ARGV[3],uid=ARGV[1],provider='boompay',
  fulfillment_mode='manual',provider_idempotency_key=ARGV[6],provider_submission_state='not_submitted',
  customer_data_enc=ARGV[7],created_at=tonumber(ARGV[4])}
 table.insert(pending,order)
-redis.call('SET',KEYS[1],cjson.encode(user))
-redis.call('SET',KEYS[2],cjson.encode(pending))
+local user_after=cjson.encode(user)
+local pending_after=cjson.encode(pending)
+local missing='__HOOTPAY_REDIS_KEY_MISSING__'
+local journal={uid=ARGV[1],oid=ARGV[3],
+ user_before=user_raw,pending_before=pending_raw or missing,
+ user_after=user_after,pending_after=pending_after,order=order}
+-- The recovery record is the first write. If any subsequent Redis command
+-- errors, the next retry can safely finish or roll back this exact reservation.
+if redis.call('EXISTS',KEYS[5])==1 then return -6 end
+redis.call('SET',KEYS[5],cjson.encode(journal))
+redis.call('SET',KEYS[1],user_after)
+redis.call('SET',KEYS[2],pending_after)
+redis.call('DEL',KEYS[5])
 return cjson.encode(order)
 """
-
 BOOMPAY_SETTLE_LUA = """
 -- Recovery only overwrites keys that still match either the exact pre-write
 -- value or this journal's target. This prevents a stale snapshot from erasing
