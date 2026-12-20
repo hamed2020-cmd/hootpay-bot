@@ -160,7 +160,7 @@ The core Manual Telegram storefront, durable reservation/refund path, provider a
 1. Configure the reseller API credential securely in the private admin flow, confirm the provider's actual authentication scheme, and run the read-only connection test.
 2. Verify the live catalog schema, availability/stock fields, reseller account, and exchange-rate service against the real account.
 3. Run the complete Manual Telegram order, admin fulfillment, delivery retrieval, and rejection/refund lifecycle against the configured durable Redis account without using real customer funds.
-4. Confirm the Vercel production target and verify the QStash token, both signing keys, exact worker URL, and an actual signed delivery. The initial QStash publish trigger from a newly reserved order is not wired in this branch.
+4. Confirm the Vercel production target and verify the QStash token, both signing keys, exact worker URL, and an actual signed delivery. The initial QStash publish trigger is wired after successful reservation with a stable per-order deduplication ID; it is intentionally a no-op while the effective mode remains hard-locked to Manual.
 5. Obtain a documented BoomPay test product/account and complete a safe provider sandbox lifecycle test before any automatic activation.
 6. Obtain BoomPay's documented `AWAITING_ACTIVATION_INFO` follow-up endpoint and request schema; do not implement this state by guessing.
 7. Verify the reseller wallet is funded before any future Automatic activation. Automatic remains hard-locked to Manual.
