@@ -2223,7 +2223,7 @@ def _boompay_has_automatic_work():
         return False
     try:
         return any(
-            item.get("provider_submission_state") in ("not_submitted", "uncertain", "accepted")
+            item.get("provider_submission_state") in ("not_submitted", "uncertain", "submitting", "accepted")
             and (item.get("provider_submission_state") != "accepted" or item.get("provider_order_code"))
             for item in get_boompay_pending()
         )
@@ -2238,7 +2238,7 @@ def run_boompay_worker(limit=20):
                 "uncertain": 0, "blocked": 0, "poll": None}
     candidates = [
         item for item in get_boompay_pending()
-        if item.get("provider_submission_state") in ("not_submitted", "uncertain")
+        if item.get("provider_submission_state") in ("not_submitted", "uncertain", "submitting")
     ][:max(1, min(int(limit), 50))]
     counts = {"ok": True, "mode": "automatic", "submitted": 0,
               "uncertain": 0, "blocked": 0, "not_claimed": 0}
