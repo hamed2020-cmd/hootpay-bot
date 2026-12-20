@@ -252,6 +252,30 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         self.assertEqual(bot.decrypt_boompay_customer_value(""), {})
 
 
+    def test_provider_api_key_is_encrypted_in_redis_and_never_saved_plaintext(self):
+        class FakeRedis:
+            def __init__(self):
+                self.values = {}
+            def set(self, key, value):
+                self.values[key] = value
+            def get(self, key):
+                return self.values.get(key)
+        fake = FakeRedis()
+        cipher = Fernet(Fernet.generate_key())
+        secret = "bp_test_provider_key_do_not_log"
+        with patch.object(bot, "redis", fake), patch.object(bot, "REDIS_DOWN", False), patch.object(bot, "boompay_fernet", return_value=cipher):
+            self.assertTrue(bot.save_boompay_api_key(secret))
+            stored = fake.values["hootpay:settings:boompay_api_key_enc"]
+            self.assertNotEqual(stored, secret)
+            self.assertNotIn(secret, stored)
+            self.assertEqual(bot.load_boompay_api_key(), secret)
+
+    def test_provider_api_key_storage_fails_closed_without_encryption_or_redis(self):
+        with patch.object(bot, "redis", None), patch.object(bot, "REDIS_DOWN", False):
+            self.assertFalse(bot.save_boompay_api_key("provider-key"))
+        with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), patch.object(bot, "boompay_fernet", return_value=None):
+            self.assertFalse(bot.save_boompay_api_key("provider-key"))
+
     def test_fulfillment_mode_cannot_be_changed_to_automatic(self):
         class FakeRedis:
             def __init__(self):
