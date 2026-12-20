@@ -174,7 +174,7 @@ class QStashWorkerLifecycleTests(unittest.TestCase):
         with patch.object(app, "verify_qstash_request", return_value=True), \
              patch.object(app, "run_boompay_worker", return_value={"ok": True, "mode": "automatic"}), \
              patch.object(app, "_boompay_has_automatic_work", return_value=True), \
-             patch.object(app, "publish_boompay_qstash_tick", return_value=True) as publish:
+             patch.object(app, "publish_boompay_qstash_tick", return_value="accepted") as publish:
             response = self.client.post(
                 "/internal/boompay/qstash-worker", data=self.body,
                 headers={"Upstash-Signature": token},
