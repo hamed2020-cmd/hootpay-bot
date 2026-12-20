@@ -1404,13 +1404,14 @@ def reserve_boompay_order_atomic(uid, product, oid, catalog_version, customer_da
                 if isinstance(parsed, dict):
                     if get_boompay_fulfillment_mode() == "automatic":
                         start_id = "hootpay-start-" + hashlib.sha256(str(oid).encode("utf-8")).hexdigest()[:40]
-                        if not publish_boompay_qstash_tick(start_id, delay="1s"):
-                            # A reserved Automatic order must not remain held
-                            # indefinitely without its first worker delivery.
-                            # Attempt the existing atomic refund path; if that
-                            # also fails, surface an explicit support-required error.
+                        schedule_result = publish_boompay_qstash_tick(start_id, delay="1s")
+                        if schedule_result == "uncertain":
+                            # QStash may have accepted the message before a timeout.
+                            # Keep the reservation held; refunding could race a live worker.
+                            return None, "scheduler_uncertain"
+                        if schedule_result == "rejected":
                             rollback = settle_boompay_order_atomic(
-                                str(oid), "rejected", reference="QSTASH_INITIAL_SCHEDULE_FAILED"
+                                str(oid), "rejected", reference="QSTASH_INITIAL_SCHEDULE_REJECTED"
                             )
                             if rollback == 1:
                                 return None, "scheduler"
@@ -2040,11 +2041,11 @@ def verify_qstash_request(raw_body, signature, expected_url=None, now=None):
 
 
 def publish_boompay_qstash_tick(deduplication_id, delay="1s"):
-    """Publish a signed, delayed serverless invocation through QStash."""
+    """Return accepted, rejected, or uncertain; timeouts are never definite rejection."""
     if not _qstash_configuration_ready():
-        return False
+        return "rejected"
     if not isinstance(deduplication_id, str) or not deduplication_id:
-        return False
+        return "rejected"
     destination = quote(QSTASH_WORKER_URL, safe=":/")
     try:
         response = requests.post(
@@ -2060,14 +2061,21 @@ def publish_boompay_qstash_tick(deduplication_id, delay="1s"):
             timeout=8,
             allow_redirects=False,
         )
-        if 300 <= response.status_code < 400:
-            return False
-        response.raise_for_status()
-        payload = response.json()
-        return isinstance(payload, dict) and bool(payload.get("messageId"))
+        if 300 <= response.status_code < 400 or 400 <= response.status_code < 500:
+            return "rejected"
+        if response.status_code >= 500:
+            return "uncertain"
+        try:
+            payload = response.json()
+        except Exception:
+            return "uncertain"
+        return "accepted" if isinstance(payload, dict) and payload.get("messageId") else "uncertain"
+    except requests.exceptions.RequestException:
+        print("BOOMPAY QSTASH PUBLISH OUTCOME UNCERTAIN")
+        return "uncertain"
     except Exception:
-        print("BOOMPAY QSTASH PUBLISH FAILED")
-        return False
+        print("BOOMPAY QSTASH PUBLISH OUTCOME UNCERTAIN")
+        return "uncertain"
 
 
 def _boompay_has_automatic_work():
@@ -2144,8 +2152,11 @@ def boompay_qstash_worker_endpoint():
         if not message_id:
             return jsonify({"ok": False, "error": "qstash_message_id_missing"}), 503
         dedupe = "hootpay-boomp-" + hashlib.sha256(message_id.encode("utf-8")).hexdigest()[:40]
-        if not publish_boompay_qstash_tick(dedupe, delay=str(BOOMPAY_QSTASH_DELAY_SECONDS) + "s"):
-            return jsonify({"ok": False, "error": "qstash_reschedule_failed"}), 503
+        schedule_result = publish_boompay_qstash_tick(
+            dedupe, delay=str(BOOMPAY_QSTASH_DELAY_SECONDS) + "s"
+        )
+        if schedule_result != "accepted":
+            return jsonify({"ok": False, "error": "qstash_reschedule_" + schedule_result}), 503
     return jsonify(result), 200
 
 
@@ -2493,7 +2504,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         order,error=reserve_boompay_order_atomic(uid,item,uuid.uuid4().hex[:16],version)
         if error:
-            messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ.","scheduler":"⚠️ تعذر تشغيل التنفيذ التلقائي، وتم إلغاء الحجز وإرجاع المبلغ.","scheduler_rollback_failed":"⚠️ تعذر تشغيل التنفيذ التلقائي أو تأكيد الاسترداد. طلبك يحتاج مراجعة الدعم؛ لا تعاود الشراء."}
+            messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ.","scheduler":"⚠️ تعذر تشغيل التنفيذ التلقائي، وتم إلغاء الحجز وإرجاع المبلغ.","scheduler_rollback_failed":"⚠️ تعذر تشغيل التنفيذ التلقائي أو تأكيد الاسترداد. طلبك يحتاج مراجعة الدعم؛ لا تعاود الشراء.", "scheduler_uncertain":"⏳ تعذر تأكيد استجابة نظام التنفيذ. تم الاحتفاظ بالحجز لحين التحقق؛ لا تعاود الشراء."}
             edit(chat_id,msg_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
         edit(chat_id,msg_id,f"✅ تم استلام طلبك وحجز {esc(order['price'])} ج.\n\n🛍 {esc(order['name'])}\n🆔 رقم الطلب: <code>{esc(order['oid'])}</code>\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.\nالطلب في انتظار مراجعة الإدارة وتنفيذه.")
         send(ADMIN_ID,f"📦 <b>طلب BoomPay يدوي جديد</b>\nالمنتج: {esc(order['name'])}\nالسعر: {esc(order['price'])} ج\nالعميل: {esc(uid)}\nرقم الطلب: <code>{esc(order['oid'])}</code>\nتكلفة المزود: ${esc(order['provider_usd'])}\nمرجع سعر الصرف: {esc(order['fx_rate'])} بتاريخ {esc(order['fx_date'])}")
