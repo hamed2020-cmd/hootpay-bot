@@ -1425,7 +1425,7 @@ def reserve_boompay_order_atomic(uid, product, oid, catalog_version, customer_da
             return None, "database"
         result = redis.eval(
             BOOMPAY_RESERVE_LUA,
-            keys=[f"hootpay:user:{uid}", BOOMPAY_PENDING_KEY, BOOMPAY_CATALOG_KEY],
+            keys=[f"hootpay:user:{uid}", BOOMPAY_PENDING_KEY, BOOMPAY_CATALOG_KEY, BOOMPAY_HISTORY_KEY],
             args=[str(uid), json.dumps(product, ensure_ascii=False), str(oid), str(int(time.time())), str(catalog_version), provider_idempotency_key(oid), str(customer_data_enc), json.dumps(product.get("required_fields") or [], ensure_ascii=False)]
         )
         if isinstance(result, bytes):
@@ -1473,7 +1473,7 @@ local product=cjson.decode(ARGV[2])
 for _,v in ipairs(pending) do
   if tostring(v.oid)==ARGV[3] and tostring(v.uid)==ARGV[1] then return -4 end
 end
-local history_raw=redis.call('GET', 'hootpay:boompay:orders')
+local history_raw=redis.call('GET', KEYS[4])
 local history=history_raw and cjson.decode(history_raw) or {}
 for _,v in ipairs(history) do
   if tostring(v.oid)==ARGV[3] and tostring(v.uid)==ARGV[1] then return -4 end
