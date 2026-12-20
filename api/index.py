@@ -2257,20 +2257,21 @@ def _boompay_has_automatic_work():
     if get_boompay_fulfillment_mode() != "automatic" or not redis or REDIS_DOWN:
         return False
     try:
-        now = int(time.time())
-        for item in get_boompay_pending():
-            if _boompay_submission_is_due(item, now):
-                return True
-            if (isinstance(item, dict)
-                    and item.get("provider_submission_state") == "accepted"
-                    and item.get("provider_order_code")):
-                try:
-                    last_polled = float(item.get("last_polled_at") or 0)
-                except (TypeError, ValueError):
-                    last_polled = 0
-                if now - last_polled >= 5:
-                    return True
-        return False
+        # Keep the delayed chain alive through active submission/retry leases;
+        # run_boompay_worker filters due items before its batch limit.
+        return any(
+            isinstance(item, dict)
+            and (
+                item.get("provider_submission_state") in (
+                    "not_submitted", "uncertain", "submitting"
+                )
+                or (
+                    item.get("provider_submission_state") == "accepted"
+                    and item.get("provider_order_code")
+                )
+            )
+            for item in get_boompay_pending()
+        )
     except Exception:
         return False
 
