@@ -954,6 +954,54 @@ BOOMPAY_CATALOG_KEY = "hootpay:boompay:catalog"
 BOOMPAY_PENDING_KEY = "hootpay:boompay:pending_orders"
 BOOMPAY_HISTORY_KEY = "hootpay:boompay:orders"
 
+def boompay_catalog_metadata_diagnostic(payload):
+    """Build an admin-only, read-only report of provider-supplied product metadata."""
+    products = extract_product_list(payload)
+    fields = ("duration", "warranty", "stock", "description")
+    counts = {field: sum(1 for item in products if item.get(field) is not None and item.get(field) != "")
+              for field in fields}
+    lines = [
+        "📋 <b>فحص بيانات الكتالوج القادمة من API</b>",
+        f"إجمالي المنتجات المستلمة: <b>{len(products)}</b>",
+        "الحقول الموجودة على مستوى الكتالوج: " + " | ".join(
+            f"{field}: {counts[field]}" for field in fields
+        ),
+    ]
+    matches = [
+        item for item in products
+        if "elevenlabs" in str(item.get("name") or item.get("title") or "").lower()
+    ]
+    if not matches:
+        lines.extend(["", "⚠️ لم يتم العثور على منتج ElevenLabs في رد API الحالي."])
+        return "\\n".join(lines)
+    for item in matches[:3]:
+        name = str(item.get("name") or item.get("title") or "بدون اسم")[:120]
+        product_id = str(item.get("id") or item.get("product_id") or "غير موجود")[:80]
+        lines.extend(["", f"💎 <b>{esc(name)}</b>", f"ID: <code>{esc(product_id)}</code>"])
+        for field in ("duration", "warranty", "stock"):
+            value = item.get(field)
+            shown = "غير موجود في رد API" if value is None or value == "" else str(value)[:180]
+            lines.append(f"{field}: {esc(shown)}")
+        description = item.get("description")
+        if isinstance(description, str) and description.strip():
+            lines.append(f"description: موجود ({len(description)} حرف)")
+            lines.append("<code>" + esc(description[:350]) + ("…" if len(description) > 350 else "") + "</code>")
+        else:
+            lines.append("description: غير موجود أو ليس نصًا")
+        lines.append("مفاتيح المنتج الخام: " + esc(", ".join(sorted(str(key)[:50] for key in item.keys())[:30])))
+        bonus_keys = [
+            key for key in item
+            if any(term in str(key).lower() for term in ("bonus", "point", "reward", "coupon", "promo"))
+        ]
+        if bonus_keys:
+            lines.append("حقول محتملة للبونص/الكوبون: " + esc(", ".join(
+                f"{key}={str(item.get(key))[:100]}" for key in bonus_keys[:8]
+            )))
+        else:
+            lines.append("حقول واضحة للبونص/النقاط/الكوبون: غير موجودة")
+    return "\\n".join(lines)
+
+
 def refresh_boompay_catalog():
     if not redis or REDIS_DOWN:
         raise BoomPayError("Durable storage is unavailable.")
@@ -2405,16 +2453,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data=="admin_boompay_catalog":
         try:
             payload = build_boompay_client().get_products()
-            products = [normalize_product(item) for item in extract_product_list(payload)]
-            if not products:
-                edit(chat_id, msg_id, "📚 كتالوج BoomPay رجع بدون منتجات.", [[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}]])
-                return
-            lines = []
-            for item in products[:12]:
-                availability = "متاح" if item["available"] else "غير متاح/غير مؤكد"
-                lines.append(f"• {esc(item['name'] or item['provider_id'])} — ID: <code>{esc(item['provider_id'])}</code> — ${esc(item['price_usd'])} — {availability}")
-            suffix = f"\\n\\nعرض أول {min(12, len(products))} من أصل {len(products)} منتج."
-            edit(chat_id, msg_id, "📚 <b>معاينة كتالوج BoomPay</b>\\n\\n" + "\\n".join(lines) + suffix, [[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}]])
+            report = boompay_catalog_metadata_diagnostic(payload)
+            edit(chat_id, msg_id, report, [[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}]])
         except BoomPayNotConfigured:
             edit(chat_id, msg_id, "⚠️ أضف مفتاح BoomPay أولاً.")
         except BoomPayError as exc:
