@@ -1665,10 +1665,13 @@ def poll_boompay_provider_orders(limit=50):
     if not redis or REDIS_DOWN:
         return {"ok": False, "error": "storage_unavailable"}
     try:
+        human_action_statuses = {"AWAITING_ACTIVATION_INFO", "SUPPORT_REQUIRED"}
         candidates = [
             item for item in get_boompay_pending()
             if item.get("provider_submission_state") == "accepted"
             and item.get("provider_order_code")
+            and str(item.get("provider_order_status") or "").strip().upper()
+            not in human_action_statuses
         ][:max(1, min(int(limit), 100))]
         if not candidates:
             return {"ok": True, "checked": 0, "pending": 0, "completed": 0,
@@ -2121,9 +2124,14 @@ def _boompay_has_automatic_work():
     if get_boompay_fulfillment_mode() != "automatic" or not redis or REDIS_DOWN:
         return False
     try:
+        human_action_statuses = {"AWAITING_ACTIVATION_INFO", "SUPPORT_REQUIRED"}
         return any(
             item.get("provider_submission_state") in ("not_submitted", "uncertain", "accepted")
-            and (item.get("provider_submission_state") != "accepted" or item.get("provider_order_code"))
+            and (item.get("provider_submission_state") != "accepted" or (
+                item.get("provider_order_code")
+                and str(item.get("provider_order_status") or "").strip().upper()
+                not in human_action_statuses
+            ))
             for item in get_boompay_pending()
         )
     except Exception:
