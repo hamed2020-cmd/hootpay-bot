@@ -76,6 +76,24 @@ class BoomPayPollingSafetyTests(unittest.TestCase):
         self.assertEqual(result["refunded"], 0)
         settle.assert_not_called()
 
+    def test_human_action_statuses_are_not_polled_again(self):
+        for status in ("AWAITING_ACTIVATION_INFO", "SUPPORT_REQUIRED"):
+            with self.subTest(status=status):
+                self.order["provider_order_status"] = status
+                client = FakeProviderClient({"ok": True, "order": {
+                    "code": "BP-123", "status": "QUEUED"
+                }})
+                with patch.object(bot, "redis", object()), \
+                     patch.object(bot, "REDIS_DOWN", False), \
+                     patch.object(bot, "get_boompay_pending", return_value=[self.order]), \
+                     patch.object(bot, "claim_boompay_poll_atomic") as claim, \
+                     patch.object(bot, "build_boompay_client", return_value=client):
+                    result = bot.poll_boompay_provider_orders()
+                self.assertEqual(result["checked"], 0)
+                self.assertEqual(client.requested_codes, [])
+                claim.assert_not_called()
+        self.order.pop("provider_order_status", None)
+
     def test_failed_status_refunds_only_matching_order(self):
         result, client, update, settle = self.run_poll({
             "ok": True,
