@@ -2417,7 +2417,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if isinstance(description, str) and description.strip():
             detail_lines.extend(["📝 <b>الوصف</b>", esc(description)])
         detail_sections = [
-            ("instructions", "📌 تعليمات الحصول على 2FA OTP"),
+            ("instructions", "📌 تعليمات المنتج"),
             ("delivery_instructions", "📦 تعليمات التسليم"),
             ("usage_instructions", "ℹ️ طريقة الاستخدام"),
             ("how_to_use", "ℹ️ طريقة الاستخدام"),
