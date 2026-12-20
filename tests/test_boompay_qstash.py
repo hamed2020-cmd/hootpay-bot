@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import json
 import unittest
+from unittest.mock import patch
 
 from api import index as app
 
