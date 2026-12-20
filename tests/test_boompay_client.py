@@ -44,6 +44,17 @@ class BoomPayClientTests(unittest.TestCase):
             client.get_balance()
         self.assertNotIn("secret", str(ctx.exception))
 
+    def test_provider_403_redacts_literal_api_key_echoed_by_gateway(self):
+        secret = "provider-secret-echo-987654"
+        client = BoomPayClient(
+            api_key=secret,
+            session=FakeSession(FakeResponse(403, {"message": "gateway echoed " + secret})),
+        )
+        with self.assertRaises(BoomPayError) as ctx:
+            client.get_balance()
+        self.assertNotIn(secret, str(ctx.exception))
+        self.assertIn("[redacted]", str(ctx.exception))
+
     def test_documented_boompay_routes_and_base_url(self):
         cases = [
             ("get_products", "GET", "https://api.boompay.shop/v1/products"),
