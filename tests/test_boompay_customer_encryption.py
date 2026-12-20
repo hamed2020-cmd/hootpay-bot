@@ -419,7 +419,7 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
 
     def test_automatic_work_detection_keeps_worker_alive_for_inflight_submission(self):
         order = {"oid": "bp-inflight", "provider_submission_state": "submitting",
-                 "submission_started_at": 900}
+                 "submission_started_at": 995}
         with patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), \
              patch.object(bot, "time") as clock, \
              patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), \
