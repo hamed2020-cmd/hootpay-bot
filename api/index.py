@@ -1523,6 +1523,7 @@ if ARGV[6]=='manual' then
  end
  if submission_state=='accepted' then
   if action=='completed' and provider_status~='COMPLETED' then return -4 end
+  if action=='completed' and tostring(order.provider_order_code or '')~=ARGV[3] then return -5 end
   if action=='rejected' and provider_status~='FAILED' and provider_status~='CANCELLED' then return -4 end
  end
 end
@@ -2469,7 +2470,14 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             customer_lines=esc(customer_data)
         else:
             customer_lines=""
-        edit(chat_id,msg_id,"📋 <b>بيانات العميل للطلب</b>\\n"+(customer_lines or "لا توجد بيانات إضافية.")+"\\n\\nابعت: مرجع الطلب عند المزود ثم | ثم بيانات التسليم للعميل.\\nمثال: BP-123 | كود التفعيل")
+        provider_ref_hint = ""
+        if submission_state == "accepted":
+            provider_ref_hint = (
+                "\\n\\nمرجع BoomPay المؤكد: <code>"
+                + esc(order.get("provider_order_code") or "")
+                + "</code>\\nلازم تستخدم نفس المرجع حرفيًا."
+            )
+        edit(chat_id,msg_id,"📋 <b>بيانات العميل للطلب</b>\\n"+(customer_lines or "لا توجد بيانات إضافية.")+provider_ref_hint+"\\n\\nابعت: مرجع الطلب عند المزود ثم | ثم بيانات التسليم للعميل.\\nمثال: BP-123 | كود التفعيل")
     elif data.startswith("bp_admin_no:"):
         if chat_type != "private":
             edit(chat_id,msg_id,"⚠️ معالجة طلبات BoomPay متاحة في المحادثة الخاصة مع البوت فقط."); return
@@ -3216,7 +3224,9 @@ def handle_text(uid, chat_id, text, chat_type=""):
             elif result==2:
                 clear_state(uid); send(chat_id,"الطلب اتعالج بالفعل.")
             elif result==-4:
-                clear_state(uid); send(chat_id,"⚠️ تم إيقاف الإجراء اليدوي لأن المزود قد يكون استلم الطلب. راجع حالة الطلب لدى BoomPay أولًا.")
+                clear_state(uid); send(chat_id,"⚠️ تم إيقاف الإجراء اليدوي لأن حالة المزود لا تسمح بالتسوية المطلوبة. راجع حالة الطلب لدى BoomPay أولًا.")
+            elif result==-5:
+                send(chat_id,"⚠️ مرجع المزود لا يطابق المرجع المؤكد في الطلب. استخدم مرجع BoomPay المعروض حرفيًا ثم أعد إرسال بيانات التسليم.")
             else:
                 send(chat_id,"⚠️ لم تتم التسوية. لم يتم اعتماد التسليم أو تحرير المبلغ؛ راجع اتصال Redis وحالة الطلب.")
             return
