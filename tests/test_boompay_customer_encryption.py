@@ -252,6 +252,18 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         self.assertEqual(bot.decrypt_boompay_customer_value(""), {})
 
 
+    def test_fulfillment_mode_cannot_be_changed_to_automatic(self):
+        class FakeRedis:
+            def __init__(self):
+                self.values = {}
+            def set(self, key, value):
+                self.values[key] = value
+        fake = FakeRedis()
+        with patch.object(bot, "redis", fake), patch.object(bot, "REDIS_DOWN", False):
+            self.assertFalse(bot.save_boompay_fulfillment_mode("automatic"))
+            self.assertTrue(bot.save_boompay_fulfillment_mode("manual"))
+        self.assertEqual(fake.values, {"hootpay:settings:boompay_fulfillment_mode": "manual"})
+
     def test_provider_submission_claim_is_locked_while_manual_mode_is_active(self):
         with patch.object(bot, "redis", None), patch.object(bot, "REDIS_DOWN", False):
             self.assertEqual(bot.get_boompay_fulfillment_mode(), "manual")
