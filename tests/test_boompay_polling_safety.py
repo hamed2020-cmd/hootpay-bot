@@ -32,7 +32,7 @@ class BoomPayPollingSafetyTests(unittest.TestCase):
              patch.object(bot, "claim_boompay_poll_atomic", return_value=self.order), \
              patch.object(bot, "build_boompay_client", return_value=client), \
              patch.object(bot, "update_boompay_provider_status_atomic") as update, \
-             patch.object(bot, "settle_boompay_order_atomic") as settle:
+             patch.object(bot, "settle_boompay_order_atomic", return_value=1) as settle:
             result = bot.poll_boompay_provider_orders()
         return result, client, update, settle
 
