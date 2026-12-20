@@ -1732,7 +1732,7 @@ def classify_boompay_product(item):
 def boompay_product_category(item, overrides=None):
     overrides = overrides if isinstance(overrides, dict) else get_boompay_category_overrides()
     selected = overrides.get(str(item.get("provider_id") or ""))
-    if isinstance(selected, str) and selected.startswith("provider_"):
+    if isinstance(selected, str) and (selected.startswith("provider_") or selected in BOOMPAY_CATEGORIES):
         return selected
     provider_name = provider_category_name(item)
     if provider_name:
