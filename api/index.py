@@ -1401,7 +1401,7 @@ def notify_boompay_qstash_admin_attention(uid, order_id, product, reason="uncert
                 "نتيجة جدولة QStash غير مؤكدة؛ قد تكون المهمة قُبلت بالفعل. "
                 "لا تنفذ الطلب يدويًا ولا ترد المبلغ قبل التحقق من سجل QStash."
             )
-        send(
+        delivered = send(
             ADMIN_ID,
             "⚠️ <b>مراجعة عاجلة لطلب BoomPay</b>\n"
             + detail + "\n"
@@ -1409,6 +1409,9 @@ def notify_boompay_qstash_admin_attention(uid, order_id, product, reason="uncert
             + f"رقم الطلب: <code>{esc(order_id)}</code>\n"
             + f"المنتج: {esc(product_name)}"
         )
+        if not delivered:
+            print("BOOMPAY SCHEDULING ADMIN ALERT DELIVERY NOT CONFIRMED")
+            return False
         return True
     except Exception:
         print("BOOMPAY SCHEDULING ADMIN ALERT FAILED")
@@ -1962,14 +1965,20 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None):
     return kb
 
 def tg(m,d):
-    try: requests.post(f"{API}/{m}", json=d, timeout=10)
-    except: pass
+    try:
+        response = requests.post(f"{API}/{m}", json=d, timeout=10)
+        if not response.ok:
+            return False
+        payload = response.json()
+        return isinstance(payload, dict) and payload.get("ok") is True
+    except Exception:
+        return False
 BOTTOM_KB = {"keyboard":[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"},{"text":"💸 بيع"}],[{"text":"➕ شحن"},{"text":"🏧 سحب"},{"text":"🆘 الدعم"}]],"resize_keyboard":True,"is_persistent":True}
 def send(chat_id, text, kb=None, bottom=False):
     d={"chat_id":chat_id,"text":text,"parse_mode":"HTML"}
     if kb: d["reply_markup"]={"inline_keyboard":kb}
     if bottom: d["reply_markup"]=BOTTOM_KB
-    tg("sendMessage", d)
+    return tg("sendMessage", d)
 def edit(chat_id, msg_id, text, kb=None):
     d={"chat_id":chat_id,"message_id":msg_id,"text":text,"parse_mode":"HTML"}
     if kb: d["reply_markup"]={"inline_keyboard":kb}
