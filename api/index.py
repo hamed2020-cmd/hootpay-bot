@@ -1727,10 +1727,22 @@ def poll_boompay_provider_orders(limit=50):
     if not redis or REDIS_DOWN:
         return {"ok": False, "error": "storage_unavailable"}
     try:
+        now = int(time.time())
+        def poll_is_due(item):
+            try:
+                last_polled = float(item.get("last_polled_at") or 0)
+            except (TypeError, ValueError):
+                last_polled = 0
+            return now - last_polled >= 5
+
+        # Filter due orders before applying the batch limit. Otherwise the
+        # same first page of recently-polled orders can starve later orders.
         candidates = [
             item for item in get_boompay_pending()
-            if item.get("provider_submission_state") == "accepted"
+            if isinstance(item, dict)
+            and item.get("provider_submission_state") == "accepted"
             and item.get("provider_order_code")
+            and poll_is_due(item)
         ][:max(1, min(int(limit), 100))]
         if not candidates:
             return {"ok": True, "checked": 0, "pending": 0, "completed": 0,
