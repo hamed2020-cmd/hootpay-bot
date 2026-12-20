@@ -1932,10 +1932,12 @@ def cats_kb():
     prods=get_products(); cats=[]
     hidden=get_hidden_cats()
     custom_cats=get_custom_cats()
+    product_counts={}
     for p in prods:
+        product_counts[p["cat"]]=product_counts.get(p["cat"], 0)+1
         if p["cat"] not in cats and p["cat"] not in hidden: cats.append(p["cat"])
     for c in custom_cats:
-        if c not in cats and c not in hidden and any(x["cat"] == c for x in prods): cats.append(c)
+        if c not in cats and c not in hidden and product_counts.get(c, 0): cats.append(c)
     boompay_snapshot = get_boompay_catalog()
     if boompay_snapshot and time.time() - int(boompay_snapshot.get("updated_at", 0)) <= 21600:
         overrides = get_boompay_category_overrides()
@@ -1949,7 +1951,7 @@ def cats_kb():
             _, category, cnt, label = c
             row.append({"text":f"{label} ({cnt})","callback_data":f"bp_cat:{category}"})
         else:
-            cnt=sum(1 for x in prods if x["cat"]==c)
+            cnt=product_counts.get(c, 0)
             emoji=custom_cats.get(c, CAT_EMOJI.get(c, "📦"))
             row.append({"text":f"{emoji} {c} ({cnt})","callback_data":f"cat:{c}"})
         if len(row)==3: kb.append(row); row=[]
