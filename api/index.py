@@ -3242,8 +3242,10 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
                     send(chat_id,f"⚠️ تم تسجيل التسليم وحفظ البيانات، لكن تيليجرام لم يؤكد وصول الإشعار للعميل. يمكنه استرجاع البيانات من «طلباتي». رقم الطلب: {esc(oid)}.")
             elif result==2:
                 clear_state(uid); send(chat_id,"الطلب اتعالج بالفعل.")
+            elif result==-4:
+                clear_state(uid); send(chat_id,"🚨 تم إيقاف استعادة التسوية لحماية بيانات مالية أحدث. لا تعاود معالجة الطلب؛ يلزم فحص سجل Redis ومطابقة حالة الطلب والرصيد يدويًا.")
             else:
-                send(chat_id,"⚠️ لم تتم التسوية. لم يتم اعتماد التسليم أو تحرير المبلغ؛ راجع اتصال Redis وحالة الطلب.")
+                send(chat_id,"⚠️ لم يتم تأكيد نتيجة التسوية. لا تعاود تنفيذها قبل مراجعة حالة الطلب والرصيد.")
             return
         reason=text.strip()
         if not reason:
@@ -3260,8 +3262,10 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
                 send(chat_id,f"⚠️ تم رفض الطلب وإرجاع المبلغ، لكن تيليجرام لم يؤكد وصول الإشعار للعميل. يمكنه مراجعة «طلباتي». رقم الطلب: {esc(oid)}")
         elif result==2:
             clear_state(uid); send(chat_id,"الطلب اتعالج بالفعل.")
+        elif result==-4:
+            clear_state(uid); send(chat_id,"🚨 تم إيقاف استعادة التسوية لحماية بيانات مالية أحدث. لا تعاود معالجة الطلب؛ يلزم فحص سجل Redis ومطابقة حالة الطلب والرصيد يدويًا.")
         else:
-            send(chat_id,"⚠️ تعذر الرفض والاسترجاع بأمان. لم يتم اعتماد أي تغيير.")
+            send(chat_id,"⚠️ لم يتم تأكيد نتيجة الرفض والاسترجاع. لا تعاود التنفيذ قبل مراجعة حالة الطلب والرصيد.")
         return
     if step=="market_commission":
         if not redis or REDIS_DOWN:
