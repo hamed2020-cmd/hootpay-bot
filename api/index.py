@@ -1387,35 +1387,68 @@ def save_boompay_fulfillment_mode(mode):
 
 
 
+def find_boompay_reservation_by_oid(uid, oid):
+    """Reconcile an ambiguous Redis response without trusting process-local cache."""
+    if not redis:
+        return None, False
+    try:
+        raw = redis.get(BOOMPAY_PENDING_KEY)
+        if isinstance(raw, bytes):
+            raw = raw.decode("utf-8")
+        pending = json.loads(raw) if raw else []
+        if not isinstance(pending, list):
+            return None, False
+        for order in pending:
+            if (isinstance(order, dict) and str(order.get("oid")) == str(oid)
+                    and str(order.get("uid")) == str(uid)):
+                return order, True
+        return None, True
+    except Exception:
+        return None, False
+
+
 def reserve_boompay_order_atomic(uid, product, oid, catalog_version, customer_data_enc=""):
     if not redis or REDIS_DOWN:
         return None, "database"
     try:
         get_user(str(uid))
+        # get_user may have fallen back to process memory after a Redis error.
+        # Never proceed to a financial write after that fallback.
+        if REDIS_DOWN:
+            return None, "database"
         result = redis.eval(
             BOOMPAY_RESERVE_LUA,
             keys=[f"hootpay:user:{uid}", BOOMPAY_PENDING_KEY, BOOMPAY_CATALOG_KEY],
             args=[str(uid), json.dumps(product, ensure_ascii=False), str(oid), str(int(time.time())), str(catalog_version), provider_idempotency_key(oid), str(customer_data_enc), json.dumps(product.get("required_fields") or [], ensure_ascii=False)]
         )
-        if isinstance(result, bytes): result = result.decode()
+        if isinstance(result, bytes):
+            result = result.decode("utf-8")
         if isinstance(result, str):
             try:
                 parsed = json.loads(result)
-                if isinstance(parsed, dict):
-                    if get_boompay_fulfillment_mode() == "automatic":
-                        start_id = "hootpay-start-" + hashlib.sha256(str(oid).encode("utf-8")).hexdigest()[:40]
-                        if not publish_boompay_qstash_tick(start_id, delay="1s"):
-                            print("BOOMPAY QSTASH INITIAL SCHEDULE FAILED")
-                    return parsed, None
-                result = int(parsed)
-            except Exception:
-                try: result = int(result)
-                except Exception: return None, "failed"
-        code = int(result)
+            except (TypeError, ValueError):
+                parsed = None
+            if isinstance(parsed, dict):
+                return parsed, None
+            try:
+                code = int(parsed if parsed is not None else result)
+            except (TypeError, ValueError):
+                return None, "uncertain"
+        else:
+            try:
+                code = int(result)
+            except (TypeError, ValueError):
+                return None, "uncertain"
         return None, {-1:"balance", -2:"duplicate", -3:"database"}.get(code, "failed")
     except Exception:
-        print("BOOMPAY RESERVATION FAILED")
-        return None, "database"
+        print("BOOMPAY RESERVATION RESPONSE UNCERTAIN")
+        # Redis may have committed the script before the network error reached us.
+        recovered, read_confirmed = find_boompay_reservation_by_oid(uid, oid)
+        if recovered:
+            return recovered, None
+        # Absence is not proof of rollback: Lua scripts do not roll back writes
+        # already issued if a later Redis command errors.
+        return None, "database" if read_confirmed else "uncertain"
 
 BOOMPAY_RESERVE_LUA = """
 local user_raw=redis.call('GET',KEYS[1])
@@ -2478,7 +2511,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         order,error=reserve_boompay_order_atomic(uid,item,uuid.uuid4().hex[:16],version)
         if error:
-            messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ."}
+            messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر تأكيد الحجز بسبب مشكلة في قاعدة البيانات. راجع طلباتك قبل إعادة المحاولة.","uncertain":"⚠️ لم نتمكن من تأكيد نتيجة العملية بسبب انقطاع الاتصال. لا تعاود الشراء الآن؛ راجع (طلباتي) أو تواصل مع الدعم للتأكد من حالة الرصيد."}
             edit(chat_id,msg_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
         edit(chat_id,msg_id,f"✅ تم استلام طلبك وحجز {esc(order['price'])} ج.\n\n🛍 {esc(order['name'])}\n🆔 رقم الطلب: <code>{esc(order['oid'])}</code>\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.\nالطلب في انتظار مراجعة الإدارة وتنفيذه.")
         send(ADMIN_ID,f"📦 <b>طلب BoomPay يدوي جديد</b>\nالمنتج: {esc(order['name'])}\nالسعر: {esc(order['price'])} ج\nالعميل: {esc(uid)}\nرقم الطلب: <code>{esc(order['oid'])}</code>\nتكلفة المزود: ${esc(order['provider_usd'])}\nمرجع سعر الصرف: {esc(order['fx_rate'])} بتاريخ {esc(order['fx_date'])}")
@@ -3000,7 +3033,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         order,error=reserve_boompay_order_atomic(uid,item,uuid.uuid4().hex[:16],version,encrypted)
         if error:
             clear_state(uid)
-            messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ."}
+            messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر تأكيد الحجز بسبب مشكلة في قاعدة البيانات. راجع طلباتك قبل إعادة المحاولة.","uncertain":"⚠️ لم نتمكن من تأكيد نتيجة العملية بسبب انقطاع الاتصال. لا تعاود الشراء الآن؛ راجع (طلباتي) أو تواصل مع الدعم للتأكد من حالة الرصيد."}
             send(chat_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
         clear_state(uid)
         send(chat_id,"✅ تم استلام طلبك وحجز "+esc(order["price"])+" ج.\\nالمنتج: "+esc(order["name"])+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.")
