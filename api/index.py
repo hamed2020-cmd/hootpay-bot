@@ -1473,7 +1473,11 @@ if not user_raw then return -1 end
 local user=cjson.decode(user_raw)
 local action=ARGV[2]
 local price=tonumber(order.price) or 0
-user.held=math.floor(math.max(0,(tonumber(user.held) or 0)-price)*100+0.5)/100
+local held=tonumber(user.held) or 0
+-- Fail closed if the held balance cannot cover this order's reservation.
+-- Never hide accounting drift by clamping held to zero during settlement.
+if price<=0 or held+0.000001<price then return -3 end
+user.held=math.floor((held-price)*100+0.5)/100
 if action=='completed' then
  local orders=user.orders or {}
  table.insert(orders,{name=order.name,price=price,status='done',provider='boompay',oid=order.oid})
