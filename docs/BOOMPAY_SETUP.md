@@ -39,16 +39,15 @@ Set these in the deployment platform, not in Git:
 
 The Telegram Manual storefront is implemented on this feature branch: admins sync the provider catalog, customers reserve the EGP price from their Hoot Pay balance, and admins manually fulfill or reject each order. Manual fulfillment does not call `POST /v1/orders`; completed delivery data is encrypted in Redis. When a product declares `required_fields` or a supplier `input_key`, Telegram checkout collects those values before reserving the customer's balance. Values are encrypted with Fernet before storage on the pending order and are decrypted only in the private admin fulfillment flow. If collection, encryption, catalog revalidation, or Redis reservation fails, no customer balance is reserved. This branch is not deployed to Production. The following gates remain:
 
-1. The EGP rounding policy is confirmed: nearest piastre (0.01 EGP), `ROUND_HALF_UP`.
-2. Add the BoomPay API key through the private Telegram admin panel, select the provider's actual authentication scheme, confirm the API base URL, and verify the connection. The defaults are Bearer and `https://api.boompay.shop`.
-3. Verify the live provider catalog and exact response schema against the reseller account.
-4. Verify the live reseller account, catalog response, exchange-rate service, and the complete Manual Telegram order/refund lifecycle with Redis.
-5. Add the Hoot Pay customer API order endpoints and authentication/ledger integration before offering the 3% API-channel price to API customers; currently the 3% margin helper exists, but customer API checkout is not implemented.
-6. Verify the provider wallet is funded before enabling Automatic fulfillment.
-7. Complete end-to-end integration verification of the guarded automatic provider submission dispatcher, idempotency recovery, status polling, delivery ownership, and exactly-once refunds. The dispatcher and protected worker route exist, but the worker remains a no-op in Manual mode and Automatic is hard-locked. Recovery also revisits stale `submitting` reservations after the claim lease expires and reuses the same provider idempotency key.
-8. Obtain the documented `AWAITING_ACTIVATION_INFO` follow-up operation/schema from BoomPay before implementing it; the supplied docs do not identify an endpoint or request body for submitting activation details.
-9. Confirm the Vercel deployment target and a reliable scheduler for polling.
-10. Complete integration tests with a provider test product/account before production activation.
+1. Add the BoomPay API key through the private Telegram admin panel, select the provider's actual authentication scheme, confirm the API base URL, and verify the read-only connection. The defaults are Bearer and `https://api.boompay.shop`.
+2. Verify the live provider catalog and exact response schema against the reseller account.
+3. Verify the live reseller account, catalog response, exchange-rate service, and the complete Manual Telegram order/refund lifecycle with durable Redis.
+4. Add the Hoot Pay customer API order endpoints and authentication/ledger integration before offering the 3% API-channel price to API customers; currently the 3% margin helper exists, but customer API checkout is not implemented.
+5. Verify the provider wallet is funded before any future Automatic activation.
+6. Complete end-to-end integration verification of automatic submission, idempotency recovery, status polling, delivery ownership, and exactly-once refunds. Automatic remains hard-locked to Manual; this is not an activation instruction.
+7. Obtain BoomPay's documented `AWAITING_ACTIVATION_INFO` follow-up operation/schema before implementing it; the supplied docs do not identify an endpoint or request body for submitting activation details.
+8. Verify the Vercel deployment target and live QStash delivery. The current code can continue a delayed chain, but the initial publish trigger from a newly reserved order is not wired.
+9. Complete integration tests with a provider test product/account before production activation.
 
 ## Admin readiness diagnostics
 
