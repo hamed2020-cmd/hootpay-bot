@@ -223,6 +223,35 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         with patch.object(bot, "CRON_SECRET", "c" * 40):
             self.assertEqual(client.post("/internal/boompay/poll").status_code, 403)
 
+
+    def test_settlement_fails_closed_without_redis(self):
+        with patch.object(bot, "redis", None), patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_boompay_pending") as pending:
+            self.assertEqual(bot.settle_boompay_order_atomic("bp-no-redis", "rejected"), 0)
+            pending.assert_not_called()
+
+    def test_completed_settlement_fails_closed_if_delivery_encryption_is_unavailable(self):
+        class FakeRedis:
+            def eval(self, *args, **kwargs):
+                raise AssertionError("Redis settlement must not run without encryption")
+        order = {"oid": "bp-no-cipher", "uid": "123", "price": 50}
+        with patch.object(bot, "redis", FakeRedis()), patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_boompay_pending", return_value=[order]), \
+             patch.object(bot, "boompay_fernet", return_value=None):
+            self.assertEqual(
+                bot.settle_boompay_order_atomic(
+                    "bp-no-cipher", "completed", reference="provider-1",
+                    delivery="private-delivery"
+                ),
+                0,
+            )
+
+    def test_settlement_rejects_unsupported_action_before_redis_access(self):
+        with patch.object(bot, "redis", None), patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_boompay_pending") as pending:
+            self.assertEqual(bot.settle_boompay_order_atomic("bp-invalid", "unknown"), 0)
+            pending.assert_not_called()
+
     def test_delivery_decryption_distinguishes_missing_from_failure(self):
         self.assertEqual(bot.decrypt_boompay_delivery({}), "")
         with patch.object(bot, "boompay_fernet", return_value=None):
