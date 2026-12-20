@@ -2523,7 +2523,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type="", callback_id=None):
         except ValueError:
             edit(chat_id,msg_id,"⚠️ بيانات المنتج غير مكتملة أو غير متوافقة. لم يتم حجز أي مبلغ."); return
         if required_fields:
-            save_state(uid,{"step":"boompay_customer_data","product_index":index,"catalog_version":version,"fields":required_fields,"values":{},"field_index":0})
+            save_state(uid,{"step":"boompay_customer_data","product_index":index,"catalog_version":version,"fields":required_fields,"values":{},"field_index":0,"oid":boompay_telegram_order_id(callback_id)})
             edit(chat_id,msg_id,f"📝 المنتج يحتاج بيانات قبل تأكيد الحجز.\\nاكتب قيمة: <b>{esc(required_fields[0])}</b>\\nلن يتم حجز أي مبلغ إلا بعد استكمال البيانات.")
             return
         order,error=reserve_boompay_order_atomic(uid,item,boompay_telegram_order_id(callback_id),version)
@@ -3047,7 +3047,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         encrypted=encrypt_boompay_customer_data(customer_value)
         if encrypted is None:
             clear_state(uid); send(chat_id,"⚠️ تعذر تشفير بيانات الطلب بأمان. لم يتم حجز أي مبلغ."); return
-        order,error=reserve_boompay_order_atomic(uid,item,uuid.uuid4().hex[:16],version,encrypted)
+        order,error=reserve_boompay_order_atomic(uid,item,state.get("oid") or uuid.uuid4().hex[:16],version,encrypted)
         if error:
             clear_state(uid)
             messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر تأكيد الحجز بسبب مشكلة في قاعدة البيانات. راجع طلباتك قبل إعادة المحاولة.","uncertain":"⚠️ لم نتمكن من تأكيد نتيجة العملية بسبب انقطاع الاتصال. لا تعاود الشراء الآن؛ راجع (طلباتي) أو تواصل مع الدعم للتأكد من حالة الرصيد.","duplicate_update":"ℹ️ تم استلام ضغطة الشراء دي قبل كده، ومفيش حجز جديد اتعمل."}
