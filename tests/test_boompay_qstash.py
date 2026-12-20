@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import json
 import unittest
+from unittest.mock import patch
 
 from api import index as app
 
@@ -184,6 +185,28 @@ class QStashWorkerLifecycleTests(unittest.TestCase):
         (dedupe,) = publish.call_args.args
         self.assertTrue(dedupe.startswith("hootpay-boomp-"))
         self.assertEqual(publish.call_args.kwargs.get("delay"), "17s")
+
+    def test_human_action_orders_do_not_keep_qstash_chain_alive(self):
+        with patch.object(app, "get_boompay_fulfillment_mode", return_value="automatic"), \
+             patch.object(app, "redis", object()), \
+             patch.object(app, "REDIS_DOWN", False), \
+             patch.object(app, "get_boompay_pending", return_value=[
+                 {"provider_submission_state": "accepted", "provider_order_code": "BP-1",
+                  "provider_order_status": "AWAITING_ACTIVATION_INFO"},
+                 {"provider_submission_state": "accepted", "provider_order_code": "BP-2",
+                  "provider_order_status": "SUPPORT_REQUIRED"},
+             ]):
+            self.assertFalse(app._boompay_has_automatic_work())
+
+    def test_ordinary_pending_provider_order_keeps_qstash_chain_alive(self):
+        with patch.object(app, "get_boompay_fulfillment_mode", return_value="automatic"), \
+             patch.object(app, "redis", object()), \
+             patch.object(app, "REDIS_DOWN", False), \
+             patch.object(app, "get_boompay_pending", return_value=[
+                 {"provider_submission_state": "accepted", "provider_order_code": "BP-1",
+                  "provider_order_status": "QUEUED"},
+             ]):
+            self.assertTrue(app._boompay_has_automatic_work())
 
     def test_manual_mode_does_not_reschedule_worker_chain(self):
         from unittest.mock import patch
