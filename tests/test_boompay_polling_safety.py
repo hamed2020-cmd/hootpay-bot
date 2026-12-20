@@ -66,6 +66,33 @@ class BoomPayPollingSafetyTests(unittest.TestCase):
             delivery='{"email":"customer@example.test","password":"opaque"}',
         )
 
+    def test_mismatched_provider_order_code_never_updates_or_settles(self):
+        result, client, update, settle = self.run_poll({
+            "ok": True,
+            "order": {"code": "BP-OTHER", "status": "FAILED"},
+        })
+
+        self.assertEqual(result["errors"], 1)
+        update.assert_not_called()
+        settle.assert_not_called()
+
+    def test_failed_durable_status_update_never_settles(self):
+        client = FakeProviderClient({
+            "ok": True,
+            "order": {"code": "BP-123", "status": "FAILED"},
+        })
+        with patch.object(bot, "redis", object()), \
+             patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_boompay_pending", return_value=[self.order]), \
+             patch.object(bot, "claim_boompay_poll_atomic", return_value=self.order), \
+             patch.object(bot, "build_boompay_client", return_value=client), \
+             patch.object(bot, "update_boompay_provider_status_atomic", return_value=False), \
+             patch.object(bot, "settle_boompay_order_atomic") as settle:
+            result = bot.poll_boompay_provider_orders()
+
+        self.assertEqual(result["errors"], 1)
+        settle.assert_not_called()
+
     def test_unknown_provider_status_never_refunds(self):
         result, client, update, settle = self.run_poll({
             "ok": True,
