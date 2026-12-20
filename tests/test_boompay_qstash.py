@@ -4,6 +4,7 @@ import hmac
 import json
 import unittest
 import time
+from unittest.mock import patch
 
 from api import index as app
 
@@ -102,7 +103,7 @@ class QStashVerificationTests(unittest.TestCase):
                 app.QSTASH_CURRENT_SIGNING_KEY, self.body,
                 app.QSTASH_WORKER_URL, now
             )
-            with unittest.mock.patch.object(
+            with patch.object(
                 app, "run_boompay_worker",
                 return_value={"ok": True, "mode": "manual", "submitted": 0},
             ) as worker, unittest.mock.patch.object(
