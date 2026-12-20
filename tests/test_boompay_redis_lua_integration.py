@@ -230,6 +230,20 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
         self.assertEqual(order["provider_status_checked_at"], 300)
 
 
+    def test_definite_initial_qstash_rejection_can_refund_before_provider_submission(self):
+        self.reserve()
+        result = self.client.eval(
+            bot.BOOMPAY_SETTLE_LUA, 4,
+            self.marker_key, self.pending_key, self.user_key, self.history_key,
+            "order-1", "rejected", "QSTASH_INITIAL_SCHEDULE_REJECTED",
+            "", "2000", "system", "",
+        )
+        self.assertEqual(result, 1)
+        user = json.loads(self.client.get(self.user_key))
+        self.assertEqual(user["held"], 0)
+        self.assertEqual(user["topup"], 100)
+        self.assertEqual(user["earnings"], 50)
+
     def test_system_settlement_requires_matching_accepted_provider_order_and_status(self):
         self.reserve()
         pending = json.loads(self.client.get(self.pending_key))
