@@ -49,6 +49,17 @@ The Telegram Manual storefront is implemented on this feature branch: admins syn
 8. Verify the Vercel deployment target and live QStash delivery. Checkout now invokes the initial QStash trigger after a successful reservation; the trigger uses a stable per-order deduplication ID and is skipped while the effective fulfillment mode remains Manual. A live signed delivery still requires external verification.
 9. Complete integration tests with a provider test product/account before production activation.
 
+## Preview-only read-only BoomPay diagnostics
+
+The authenticated `POST /internal/boompay/diagnostics` endpoint performs GET-only checks for the provider balance and product catalog. It does not create orders, settle customer balances, or read/write Redis. For an isolated Vercel Preview deployment, configure these variables in the Preview environment only:
+
+- `CRON_SECRET`: a random secret of at least 32 characters, used as the endpoint's Bearer authorization.
+- `BOOMPAY_DIAGNOSTICS_API_KEY`: a dedicated BoomPay API credential intended for diagnostics/testing; do not reuse a production credential unless the provider explicitly confirms it is safe for read-only use.
+- `BOOMPAY_AUTH_SCHEME`: optional, `Bearer` (default) or `X-API-Key`, matching the provider credential type.
+- `BOOMPAY_API_BASE_URL`: optional, defaults to the official API base URL.
+
+The endpoint reads the diagnostics credential directly from its Preview environment and never falls back to the Redis-stored production key. Do not add these Preview-only variables to Production. The endpoint's read-only behavior does not itself guarantee that the provider credential is restricted to read-only permissions; use a provider-issued restricted/test credential where available.
+
 ## Admin readiness diagnostics
 
 - The BoomPay admin panel includes a read-only readiness report for durable Redis storage, encryption configuration, the encrypted provider key, and `CRON_SECRET` length.
