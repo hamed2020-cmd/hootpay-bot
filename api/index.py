@@ -2551,11 +2551,12 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type="", callback_id=None):
         order=next((x for x in get_boompay_pending() if str(x.get("oid"))==oid),None)
         if not order:
             edit(chat_id,msg_id,"الطلب غير موجود أو اتعالج بالفعل."); return
-        save_state(uid,{"step":"boompay_fulfill","oid":oid})
         customer_data=decrypt_boompay_customer_data(order)
         if order.get("customer_data_enc") and customer_data is None:
+            clear_state(uid)
             edit(chat_id,msg_id,"⚠️ تعذر فك تشفير بيانات العميل. لا تكمل تنفيذ الطلب؛ راجع BOOMPAY_ENCRYPTION_SECRET وإعدادات التشفير أولًا.")
             return
+        save_state(uid,{"step":"boompay_fulfill","oid":oid})
         if isinstance(customer_data,dict):
             customer_lines="\\n".join("• "+esc(k)+": "+esc(v) for k,v in customer_data.items())
         elif isinstance(customer_data,str):
