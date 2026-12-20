@@ -94,6 +94,38 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         self.assertEqual(fake.call[2][5], "42")
         self.assertIn("tostring(order.uid or '')~=ARGV[6]", fake.call[0])
 
+    def test_settlement_replays_saved_journal_when_pending_order_is_missing(self):
+        class FakeRedis:
+            def __init__(self):
+                self.call = None
+            def get(self, key):
+                self.read_key = key
+                return json.dumps({"uid": "42", "action": "rejected",
+                                   "pending": "[]", "user": "{}", "history": "[]"})
+            def eval(self, script, keys, args):
+                self.call = (script, keys, args)
+                return 1
+        fake = FakeRedis()
+        with patch.object(bot, "redis", fake), patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_boompay_pending", return_value=[]):
+            result = bot.settle_boompay_order_atomic("bp-recovery", "rejected", reference="provider failed")
+        self.assertEqual(result, 1)
+        self.assertEqual(fake.read_key, "hootpay:boompay:settlement_journal:bp-recovery")
+        self.assertEqual(fake.call[1][2], "hootpay:user:42")
+        self.assertEqual(fake.call[1][4], fake.read_key)
+        self.assertEqual(fake.call[2][5], "42")
+        self.assertIn("local journal_raw=redis.call('GET',KEYS[5])", fake.call[0])
+        self.assertIn("redis.call('SET',KEYS[1],journal.action)", fake.call[0])
+
+    def test_settlement_serializes_all_snapshots_before_journal_write(self):
+        lua = bot.BOOMPAY_SETTLE_LUA
+        journal_write = lua.index("redis.call('SET',KEYS[5],journal_json)")
+        self.assertLess(lua.index("local pending_json=cjson.encode(pending)"), journal_write)
+        self.assertLess(lua.index("local user_json=cjson.encode(user)"), journal_write)
+        self.assertLess(lua.index("local history_json=cjson.encode(history)"), journal_write)
+        self.assertLess(journal_write, lua.index("redis.call('SET',KEYS[2],pending_json)"))
+        self.assertLess(lua.index("redis.call('SET',KEYS[1],action)"), lua.index("redis.call('DEL',KEYS[5])"))
+
     def test_customer_data_round_trip(self):
         cipher = Fernet(Fernet.generate_key())
         with patch.object(bot, "boompay_fernet", return_value=cipher):
