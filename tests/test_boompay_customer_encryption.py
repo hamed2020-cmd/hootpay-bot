@@ -410,6 +410,29 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
             )
 
 
+    def test_polling_skips_recent_first_page_to_reach_due_orders(self):
+        recent = [
+            {"oid": f"recent-{i}", "provider_submission_state": "accepted",
+             "provider_order_code": f"provider-{i}", "last_polled_at": 999}
+            for i in range(50)
+        ]
+        due = {"oid": "due-order", "provider_submission_state": "accepted",
+               "provider_order_code": "provider-due", "last_polled_at": 995}
+        class Client:
+            def get_order(self, code):
+                return {"order": {"code": code, "status": "QUEUED"}}
+        with patch.object(bot, "time") as clock, \\
+             patch.object(bot, "redis", object()), \\
+             patch.object(bot, "REDIS_DOWN", False), \\
+             patch.object(bot, "get_boompay_pending", return_value=recent + [due]), \\
+             patch.object(bot, "claim_boompay_poll_atomic", return_value=due) as claim, \\
+             patch.object(bot, "build_boompay_client", return_value=Client()), \\
+             patch.object(bot, "update_boompay_provider_status_atomic", return_value=True):
+            clock.time.return_value = 1000
+            result = bot.poll_boompay_provider_orders()
+        self.assertEqual(result["checked"], 1)
+        claim.assert_called_once_with("due-order")
+
     def test_polling_completes_and_encrypts_delivery_once(self):
         order = {"oid": "bp-2", "provider_submission_state": "accepted",
                  "provider_order_code": "provider-2"}
