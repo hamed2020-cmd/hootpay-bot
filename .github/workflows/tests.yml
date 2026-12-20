@@ -10,6 +10,7 @@ on:
     branches:
       - main
       - feature/boompay-integration
+      - tests/redis-lua-integration
 
 jobs:
   python-tests:
