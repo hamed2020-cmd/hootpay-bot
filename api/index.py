@@ -3019,7 +3019,15 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type="", callback_id=None):
         edit(chat_id, msg_id, "✅ اتحذفت." if removed else "المنتج مش موجود أو اتحذف بالفعل.")
 
 def handle_text(uid, chat_id, text, chat_type="", message_id=None):
-    if not is_country_confirmed(uid): send_country_prompt(chat_id); return
+    if not is_country_confirmed(uid):
+        pending_state = get_state(uid)
+        if pending_state.get("step") in (
+            "boompay_customer_data", "boompay_api_key",
+            "boompay_fulfill", "boompay_reject_reason"
+        ):
+            telegram_delete_message(chat_id, message_id)
+        send_country_prompt(chat_id)
+        return
     if text in ("🏪 BoomPay","BoomPay","/boompay"):
         send(chat_id, "افتح 🏠 القائمة لاختيار القسم والمنتج."); return
     if text in ("🏠 القائمة","القائمة"):
