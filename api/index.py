@@ -2055,11 +2055,11 @@ def send_long_plain(chat_id, text, max_length=3500):
         if len(remaining) <= max_length:
             chunk, remaining = remaining, ""
         else:
-            split_at = remaining.rfind("\\n", 0, max_length + 1)
+            split_at = remaining.rfind("\n", 0, max_length + 1)
             if split_at <= 0:
                 split_at = max_length
             chunk, remaining = remaining[:split_at], remaining[split_at:]
-            remaining = remaining.lstrip("\\n")
+            remaining = remaining.lstrip("\n")
         if not tg("sendMessage", {"chat_id": chat_id, "text": chunk}):
             return False
     return True
@@ -3080,16 +3080,16 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             return
         sections=[]
         if po:
-            sections.append("⏳ طلبات المتجر العادي:\\n"+"\\n".join(
+            sections.append("⏳ طلبات المتجر العادي:\n"+"\n".join(
                 f"- {x.get('name','منتج')} - {x.get('price','?')} ج (معلق)" for x in po))
         if bp_pending:
-            sections.append("🛍 طلبات BoomPay المعلقة:\\n"+"\\n".join(
+            sections.append("🛍 طلبات BoomPay المعلقة:\n"+"\n".join(
                 f"- {x.get('name','منتج')} - {x.get('price','?')} ج (تنفيذ يدوي — {x.get('oid','')})" for x in bp_pending))
         if u["orders"]:
-            sections.append("✅ طلبات مكتملة:\\n"+"\\n".join(
+            sections.append("✅ طلبات مكتملة:\n"+"\n".join(
                 f"- {o.get('name','منتج')} - {o.get('price','?')} ج" for o in u["orders"]))
         if bp_history:
-            sections.append("📚 سجل طلبات BoomPay:\\n"+"\\n".join(
+            sections.append("📚 سجل طلبات BoomPay:\n"+"\n".join(
                 f"- {x.get('name','منتج')} - {x.get('price','?')} ج — {'مكتمل' if x.get('status')=='completed' else 'مرفوض/مسترجع'}" for x in bp_history))
             for completed in bp_history:
                 if completed.get("status")=="completed":
@@ -3097,10 +3097,10 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
                     if delivery is None:
                         sections.append(f"⚠️ تعذر فك تشفير بيانات تسليم {completed.get('name','المنتج')}. البيانات لم تُعرض لحماية حسابك. تواصل مع الدعم.")
                     elif delivery:
-                        sections.append(f"🔐 بيانات تسليم {completed.get('name','المنتج')} — الطلب {completed.get('oid','')}:\\n{delivery}")
+                        sections.append(f"🔐 بيانات تسليم {completed.get('name','المنتج')} — الطلب {completed.get('oid','')}:\n{delivery}")
                     else:
                         sections.append(f"⚠️ لا توجد بيانات تسليم محفوظة للطلب {completed.get('oid','')}. تواصل مع الدعم.")
-        send_long_plain(chat_id, "\\n\\n".join(sections) if sections else "📦 مفيش طلبات.")
+        send_long_plain(chat_id, "\n\n".join(sections) if sections else "📦 مفيش طلبات.")
         return
     if text in ("👤 حسابي","حسابي"):
         u=get_user(uid); send(chat_id, f"👤 <b>حسابك</b>\n🆔 {esc(uid)}\n🟣 {esc(u['topup'])} ج\n🟢 {esc(u['earnings'])} ج\n🔒 محجوز: {esc(u.get('held',0))} ج"); return
