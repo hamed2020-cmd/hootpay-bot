@@ -98,6 +98,17 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         self.assertEqual(fake.call[2][5], "42")
         self.assertIn("tostring(order.uid or '')~=ARGV[6]", fake.call[0])
 
+    def test_settlement_requires_matching_manual_or_terminal_provider_state(self):
+        lua = bot.BOOMPAY_SETTLE_LUA
+        self.assertIn("submission_state=='accepted'", lua)
+        self.assertIn("provider_status~='COMPLETED'", lua)
+        self.assertIn("provider_status~='FAILED'", lua)
+        self.assertIn("provider_status~='CANCELLED'", lua)
+        self.assertIn("provider_status~='SUPPORT_REQUIRED'", lua)
+        self.assertIn("submission_state=='not_submitted'", lua)
+        self.assertIn("order.status or '')~='awaiting_manual_fulfillment'", lua)
+        self.assertIn("else\\n return -5", lua)
+
     def test_settlement_replays_saved_journal_when_pending_order_is_missing(self):
         class FakeRedis:
             def __init__(self):
