@@ -1609,10 +1609,25 @@ def provider_category_key(name):
 def boompay_category_labels(snapshot):
     labels = {}
     products = snapshot.get("products", []) if snapshot else []
+    display_names = {
+        "provider_chatgpt": "ChatGPT", "provider_gemini": "Gemini",
+        "provider_claude": "Claude", "provider_grok": "Grok",
+        "provider_manus": "Manus", "provider_gamma": "Gamma",
+        "provider_grammarly": "Grammarly", "provider_turnitin": "Turnitin",
+        "provider_muse_ai": "Muse AI", "provider_kling_ai": "Kling AI",
+        "provider_elevenlabs": "ElevenLabs", "provider_suno": "Suno",
+        "provider_cursor": "Cursor", "provider_lovable": "Lovable",
+        "provider_replit": "Replit", "provider_warp": "Warp",
+        "provider_jetbrains": "JetBrains", "provider_api_token": "API Token",
+        "provider_n8n": "N8N", "provider_miro": "Miro",
+        "provider_railway": "Railway", "provider_linkedin": "LinkedIn",
+        "provider_hotmail": "Hotmail", "provider_udemy": "Udemy",
+        "provider_coursera": "Coursera", "provider_picsart": "Picsart",
+    }
     for item in products:
         key = boompay_product_category(item)
         provider_name = provider_category_name(item)
-        labels[key] = provider_name if key.startswith("provider_") and provider_name else next((label for label, terms in [("ChatGPT", ("chatgpt",)), ("Gemini", ("gemini",)), ("Claude", ("claude",)), ("Grok", ("grok",)), ("Manus", ("manus",)), ("Gamma", ("gamma",)), ("Grammarly", ("grammarly",)), ("Turnitin", ("turnitin",)), ("Muse AI", ("muse ai",)), ("Kling AI", ("kling",)), ("ElevenLabs", ("elevenlabs",)), ("Suno", ("suno",)), ("Cursor", ("cursor",)), ("Lovable", ("lovable",)), ("Replit", ("replit",)), ("Warp", ("warp",)), ("JetBrains", ("jetbrains",)), ("API Token", ("api token",)), ("N8N", ("n8n",)), ("Miro", ("miro",)), ("Railway", ("railway",))] if provider_category_key(label)==key), key)
+        labels[key] = provider_name or display_names.get(key) or key.removeprefix("provider_").replace("_", " ").title()
     return labels
 
 def get_boompay_category_overrides():
