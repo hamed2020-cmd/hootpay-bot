@@ -3117,7 +3117,10 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
                         sections.append(f"🔐 بيانات تسليم {completed.get('name','المنتج')} — الطلب {completed.get('oid','')}:\n{delivery}")
                     else:
                         sections.append(f"⚠️ لا توجد بيانات تسليم محفوظة للطلب {completed.get('oid','')}. تواصل مع الدعم.")
-        send_long_plain(chat_id, "\n\n".join(sections) if sections else "📦 مفيش طلبات.")
+        history_sent = send_long_plain(chat_id, "\n\n".join(sections) if sections else "📦 مفيش طلبات.")
+        if not history_sent:
+            # Do not log history text or delivery credentials; only report a generic delivery failure.
+            send(chat_id, "⚠️ تعذر إرسال سجل الطلبات كاملًا. بعض الرسائل قد لا تكون وصلت؛ حاول فتح «طلباتي» مرة أخرى.")
         return
     if text in ("👤 حسابي","حسابي"):
         u=get_user(uid); send(chat_id, f"👤 <b>حسابك</b>\n🆔 {esc(uid)}\n🟣 {esc(u['topup'])} ج\n🟢 {esc(u['earnings'])} ج\n🔒 محجوز: {esc(u.get('held',0))} ج"); return
