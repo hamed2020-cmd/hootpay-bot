@@ -49,14 +49,15 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
     def test_admin_category_override_is_saved_by_provider_id(self):
         snapshot = self.snapshot
         snapshot["products"][0]["name"] = "ChatGPT Plus"
+        snapshot["products"][1]["name"] = "Gemini Advanced"
         saved = {}
         with patch.object(bot, "is_admin", return_value=True), \
              patch.object(bot, "get_boompay_catalog", return_value=snapshot), \
              patch.object(bot, "get_boompay_category_overrides", return_value={}), \
              patch.object(bot, "save_boompay_category_overrides", side_effect=lambda value: saved.update(value) or True), \
              patch.object(bot, "edit") as edit:
-            bot.handle_cb("1", 1, 1, "bp_admin_set:0:v1234567:design")
-        self.assertEqual(saved, {"product-0": "design"})
+            bot.handle_cb("1", 1, 1, "bp_admin_set:0:v1234567:provider_gemini")
+        self.assertEqual(saved, {"product-0": "provider_gemini"})
         self.assertIn("تم تحديث تصنيف المنتج", edit.call_args.args[2])
 
     def test_admin_can_reset_category_to_automatic(self):
