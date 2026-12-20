@@ -1586,14 +1586,34 @@ def settle_boompay_order_atomic(oid, action, reference="", delivery=""):
 BOOMPAY_STORE_PAGE_SIZE = 20
 BOOMPAY_CATEGORY_KEY = "hootpay:boompay:product_categories"
 BOOMPAY_CATEGORIES = {
-    "ai": "🤖 الذكاء الاصطناعي",
-    "design": "🎨 التصميم",
-    "productivity": "📚 الإنتاجية والتعليم",
-    "development": "💻 البرمجة والتطوير",
-    "video_audio": "🎬 الفيديو والصوت",
-    "security": "🔐 VPN والأمان",
+    "ai": "🤖 الذكاء الاصطناعي", "design": "🎨 التصميم",
+    "productivity": "📚 الإنتاجية والتعليم", "development": "💻 البرمجة والتطوير",
+    "video_audio": "🎬 الفيديو والصوت", "security": "🔐 VPN والأمان",
     "other": "📦 خدمات أخرى",
 }
+
+def provider_category_name(item):
+    value = item.get("category_name") or item.get("category")
+    if isinstance(value, dict):
+        value = value.get("name") or value.get("title") or value.get("label")
+    if isinstance(value, str) and value.strip() and len(value.strip()) <= 80:
+        return value.strip()
+    return None
+
+def provider_category_key(name):
+    slug = re.sub(r"[^a-z0-9]+", "_", str(name).lower()).strip("_")[:36]
+    if not slug:
+        slug = hashlib.sha1(str(name).encode("utf-8")).hexdigest()[:12]
+    return "provider_" + slug
+
+def boompay_category_labels(snapshot):
+    labels = {}
+    products = snapshot.get("products", []) if snapshot else []
+    for item in products:
+        key = boompay_product_category(item)
+        provider_name = provider_category_name(item)
+        labels[key] = provider_name if key.startswith("provider_") and provider_name else BOOMPAY_CATEGORIES.get(key, key)
+    return labels
 
 def get_boompay_category_overrides():
     if not redis or REDIS_DOWN:
@@ -1634,13 +1654,21 @@ def classify_boompay_product(item):
 def boompay_product_category(item, overrides=None):
     overrides = overrides if isinstance(overrides, dict) else get_boompay_category_overrides()
     selected = overrides.get(str(item.get("provider_id") or ""))
-    return selected if selected in BOOMPAY_CATEGORIES else classify_boompay_product(item)
+    if selected in BOOMPAY_CATEGORIES or (isinstance(selected, str) and selected.startswith("provider_")):
+        return selected
+    provider_name = provider_category_name(item)
+    if provider_name:
+        return provider_category_key(provider_name)
+    return classify_boompay_product(item)
 
 def boompay_categories_for_snapshot(snapshot):
     products = snapshot.get("products", []) if snapshot else []
     overrides = get_boompay_category_overrides()
-    return {category: sum(1 for item in products if boompay_product_category(item, overrides) == category)
-            for category in BOOMPAY_CATEGORIES}
+    counts = {}
+    for item in products:
+        key = boompay_product_category(item, overrides)
+        counts[key] = counts.get(key, 0) + 1
+    return counts
 
 def boompay_store_keyboard(snapshot=None, page=0, category=None):
     snapshot = snapshot or get_boompay_catalog()
@@ -1654,7 +1682,7 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None):
     page_count = max(1, (len(products) + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
     page = max(0, min(page, page_count - 1))
     version = snapshot.get("version", "") if snapshot else ""
-    if category in BOOMPAY_CATEGORIES:
+    if category and category != "all":
         overrides = get_boompay_category_overrides()
         indexed_products = [(i, item) for i, item in enumerate(products)
                             if boompay_product_category(item, overrides) == category]
@@ -1666,14 +1694,17 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None):
     end = min(start + BOOMPAY_STORE_PAGE_SIZE, len(indexed_products))
     kb = []
     for index, item in indexed_products[start:end]:
-        kb.append([{"text":f"🛍 {item.get('name') or item.get('provider_id')} — {item.get('customer_price_egp')} ج",
+        status = "🟢" if item.get("available") is True else "🔴"
+        stock = item.get("stock")
+        stock_label = f" ({stock})" if stock is not None else ""
+        kb.append([{"text":f"{status} 📦 {item.get('name') or item.get('provider_id')} — {item.get('customer_price_egp')} ج{stock_label}",
                     "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}"}])
     navigation = []
     if page > 0:
         navigation.append({"text":"⬅️ السابقة","callback_data":f"bp_cat_page:{page - 1}:{version}:{category or 'all'}"})
     if page + 1 < page_count:
         navigation.append({"text":"التالي ➡️","callback_data":f"bp_cat_page:{page + 1}:{version}:{category or 'all'}"})
-    if category in BOOMPAY_CATEGORIES:
+    if category and category != "all":
         navigation.append({"text":"📂 الأقسام","callback_data":"menu_shop"})
     if navigation:
         kb.append(navigation)
@@ -1704,14 +1735,15 @@ def cats_kb():
         if c not in cats and c not in hidden and len([x for x in prods if x["cat"]==c])>0: cats.append(c)
     boompay_snapshot = get_boompay_catalog()
     if boompay_snapshot and time.time() - int(boompay_snapshot.get("updated_at", 0)) <= 21600:
+        labels = boompay_category_labels(boompay_snapshot)
         for category, count in boompay_categories_for_snapshot(boompay_snapshot).items():
             if count:
-                cats.append(("boompay", category, count))
+                cats.append(("boompay", category, count, labels.get(category, category)))
     kb=[]; row=[]
     for c in cats:
         if isinstance(c, tuple) and c[0] == "boompay":
-            _, category, cnt = c
-            row.append({"text":f"{BOOMPAY_CATEGORIES[category]} ({cnt})","callback_data":f"bp_cat:{category}"})
+            _, category, cnt, label = c
+            row.append({"text":f"{label} ({cnt})","callback_data":f"bp_cat:{category}"})
         else:
             cnt=len([x for x in prods if x["cat"]==c])
             row.append({"text":f"{cat_emoji(c)} {c} ({cnt})","callback_data":f"cat:{c}"})
@@ -2073,7 +2105,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             page = -1
         version = parts[2] if len(parts) > 2 else ""
         category = parts[3] if len(parts) > 3 else "all"
-        if (not snapshot or version != str(snapshot.get("version", "")) or category not in BOOMPAY_CATEGORIES
+        valid_categories = boompay_categories_for_snapshot(snapshot) if snapshot else {}
+        if (not snapshot or version != str(snapshot.get("version", "")) or category not in valid_categories
                 or page < 0 or time.time() - int(snapshot.get("updated_at", 0)) > 21600):
             edit(chat_id, msg_id, "⚠️ قائمة المنتجات غير متاحة أو انتهت صلاحيتها.")
             return
@@ -2088,7 +2121,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data.startswith("bp_cat:"):
         snapshot = get_boompay_catalog()
         category = data.split(":", 1)[1]
-        if (not snapshot or category not in BOOMPAY_CATEGORIES
+        valid_categories = boompay_categories_for_snapshot(snapshot) if snapshot else {}
+        if (not snapshot or category not in valid_categories
                 or time.time() - int(snapshot.get("updated_at", 0)) > 21600):
             edit(chat_id, msg_id, "⚠️ القسم غير متاح حاليًا.")
             return
@@ -2115,7 +2149,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ الكتالوج غير متاح أو انتهت صلاحيته. اطلب من الأدمن تحديثه.")
             return
         edit(chat_id, msg_id,
-             f"🛍 <b>متجر BoomPay</b>\nعدد المنتجات المتاحة: {len(products)}\nالصفحة: {page + 1} من {page_count}",
+             f"🛍 <b>المتجر</b>\nعدد المنتجات المتاحة: {len(products)}\nالصفحة: {page + 1} من {page_count}",
              boompay_store_keyboard(snapshot, page))
     elif data.startswith("bp_item:"):
         snapshot=get_boompay_catalog()
@@ -2132,11 +2166,23 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if version!=str(snapshot.get("version","") if snapshot else "") or index<0 or index>=len(products) or time.time()-int(snapshot.get("updated_at",0))>21600:
             edit(chat_id,msg_id,"⚠️ الكتالوج غير متاح أو انتهت صلاحيته. اطلب من الأدمن تحديثه."); return
         item=products[index]
+        stock = item.get("stock")
+        stock_text = "غير محدد" if stock is None else str(stock)
+        status_text = "متاح الآن" if item.get("available") is True else "غير متاح حاليًا"
         detail_lines = [
-            f"🛍 <b>{esc(item.get('name') or item.get('provider_id'))}</b>",
-            "",
-            f"💰 <b>السعر:</b> {esc(item.get('customer_price_egp'))} ج",
+            f"💎 <b>{esc(item.get('name') or item.get('provider_id'))}</b>",
+            "━━━━━━━━━━━━━━━━━━",
+            f"💵 <b>السعر:</b> {esc(item.get('customer_price_egp'))} ج.م",
         ]
+        if item.get("duration") is not None:
+            detail_lines.append(f"⏳ <b>مدة الاشتراك:</b> {esc(item.get('duration'))}")
+        if item.get("warranty") is not None:
+            detail_lines.append(f"🛡️ <b>الضمان:</b> {esc(item.get('warranty'))}")
+        detail_lines.extend([
+            f"🟢 <b>الحالة:</b> {status_text}",
+            f"📦 <b>المتاح:</b> {esc(stock_text)}",
+            "━━━━━━━━━━━━━━━━━━",
+        ])
         detail_fields = [
             ("description", "📝 الوصف"),
             ("duration", "⏳ المدة"),
@@ -2163,7 +2209,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             )
             detail_lines.extend(["", f"🚚 <b>طريقة التسليم:</b> {esc(delivery_label)}"])
         detail_lines.extend(["", "الطلب يخضع لمراجعة الإدارة قبل التنفيذ."])
-        edit(chat_id, msg_id, "\\n".join(detail_lines), [[{"text":"🛒 اطلب المنتج","callback_data":f"bp_buy:{index}:{version}"}],[{"text":"⬅️ رجوع للقسم","callback_data":f"bp_cat_page:{page}:{version}:{category}" if category in BOOMPAY_CATEGORIES else "menu_shop"}]])
+        edit(chat_id, msg_id, "\\n".join(detail_lines), [[{"text":"🛒 اطلب المنتج","callback_data":f"bp_buy:{index}:{version}"}],[{"text":"⬅️ رجوع للقسم","callback_data":f"bp_cat_page:{page}:{version}:{category}" if category != "all" else "menu_shop"}]])
     elif data.startswith("bp_buy:"):
         if chat_type != "private":
             edit(chat_id,msg_id,"⚠️ إتمام الطلب وإدخال البيانات متاحان في المحادثة الخاصة مع البوت فقط لحماية بياناتك."); return
@@ -2232,10 +2278,11 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         item = products[index]
         current = boompay_product_category(item)
         kb = [[{"text":label, "callback_data":f"bp_admin_set:{index}:{version}:{category}"}]
-              for category, label in BOOMPAY_CATEGORIES.items()]
+              for category, label in boompay_category_labels(snapshot).items()]
         kb.append([{"text":"🔄 رجوع للتصنيف التلقائي","callback_data":f"bp_admin_set:{index}:{version}:auto"}])
         kb.append([{"text":"⬅ قائمة المنتجات","callback_data":"admin_boompay_categories"}])
-        edit(chat_id, msg_id, f"🛍 <b>{esc(item.get('name') or item.get('provider_id'))}</b>\\nالقسم الحالي: {BOOMPAY_CATEGORIES[current]}\\nاختر القسم الجديد:", kb)
+        current_label = boompay_category_labels(snapshot).get(current, current)
+        edit(chat_id, msg_id, f"🛍 <b>{esc(item.get('name') or item.get('provider_id'))}</b>\\nالقسم الحالي: {esc(current_label)}\\nاختر القسم الجديد:", kb)
     elif data.startswith("bp_admin_set:"):
         snapshot = get_boompay_catalog()
         parts = data.split(":")
@@ -2246,7 +2293,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         version = parts[2] if len(parts) > 2 else ""
         category = parts[3] if len(parts) > 3 else ""
         products = snapshot.get("products", []) if snapshot else []
-        if not snapshot or version != str(snapshot.get("version", "")) or index < 0 or index >= len(products) or (category != "auto" and category not in BOOMPAY_CATEGORIES):
+        valid_category_keys = set(boompay_category_labels(snapshot)) if snapshot else set()
+        if not snapshot or version != str(snapshot.get("version", "")) or index < 0 or index >= len(products) or (category != "auto" and category not in valid_category_keys):
             edit(chat_id, msg_id, "الكتالوج تغير أو القسم غير صالح. لم يتم حفظ أي تعديل.")
             return
         overrides = get_boompay_category_overrides()
@@ -2483,7 +2531,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data=="menu_shop":
         kb=cats_kb()
         if not kb: edit(chat_id, msg_id, "🛒 <b>المتجر فاضي - مفيش منتجات خالص</b>"); return
-        edit(chat_id, msg_id, "🛒 <b>المتجر - اختر قسم:</b>", kb)
+        edit(chat_id, msg_id, "🛍 <b>دليل المتجر</b>\nاختر القسم المناسب لك:", kb)
     elif data.startswith("cat:"):
         cat=data[4:]; kb=[]
         for p in [x for x in get_products() if x["cat"]==cat]:
