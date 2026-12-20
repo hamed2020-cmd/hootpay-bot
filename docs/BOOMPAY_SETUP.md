@@ -126,5 +126,5 @@ Supplier products must declare one valid `input_key`; if `required_fields` is pr
 
 - A second protected POST endpoint, /internal/boompay/worker, accepts the same CRON_SECRET bearer authentication and runs the automatic submission dispatcher plus status polling.
 - The worker is an explicit no-op while the effective global mode is Manual: it does not submit orders and does not poll provider orders in that mode.
-- When an automatic mode is eventually approved and implemented, the worker considers only not_submitted and uncertain orders. Submission claims are atomic; an in-flight claim has a 90-second lease, and uncertain retries wait at least 30 seconds and reuse the persisted idempotency key.
+- When an automatic mode is eventually approved and implemented, the worker considers not_submitted, uncertain, and submitting orders. Submission claims are atomic; an in-flight claim has a 90-second lease, and stale submitting reservations are revisited after that lease expires. Uncertain retries wait at least 30 seconds and reuse the persisted idempotency key.
 - No scheduler is configured. A worker capable of the required few-second cadence must be configured separately after testing. This code change does not enable Automatic or Production.
