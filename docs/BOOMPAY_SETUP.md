@@ -45,7 +45,7 @@ The Telegram Manual storefront is implemented on this feature branch: admins syn
 4. Verify the live reseller account, catalog response, exchange-rate service, and the complete Manual Telegram order/refund lifecycle with Redis.
 5. Add the Hoot Pay customer API order endpoints and authentication/ledger integration before offering the 3% API-channel price to API customers; currently the 3% margin helper exists, but customer API checkout is not implemented.
 6. Verify the provider wallet is funded before enabling Automatic fulfillment.
-7. Complete end-to-end integration verification of the guarded automatic provider submission dispatcher, idempotency recovery, status polling, delivery ownership, and exactly-once refunds. The dispatcher and protected worker route exist, but the worker remains a no-op in Manual mode and Automatic is hard-locked.
+7. Complete end-to-end integration verification of the guarded automatic provider submission dispatcher, idempotency recovery, status polling, delivery ownership, and exactly-once refunds. The dispatcher and protected worker route exist, but the worker remains a no-op in Manual mode and Automatic is hard-locked. Recovery also revisits stale `submitting` reservations after the claim lease expires and reuses the same provider idempotency key.
 8. Obtain the documented `AWAITING_ACTIVATION_INFO` follow-up operation/schema from BoomPay before implementing it; the supplied docs do not identify an endpoint or request body for submitting activation details.
 9. Confirm the Vercel deployment target and a reliable scheduler for polling.
 10. Complete integration tests with a provider test product/account before production activation.
@@ -64,7 +64,7 @@ The persistent worker container is no longer required. The supported serverless 
 - Default follow-up delay is 10 seconds; configure `BOOMPAY_QSTASH_DELAY_SECONDS` from 5 to 300 seconds. The Redis per-order poll claim still enforces its five-second minimum and prevents overlapping polls.
 - Each delivery is authenticated by verifying the QStash HS256 signature against both current and next signing keys, the exact configured destination URL, expiry/not-before claims, and SHA-256 of the raw request body.
 - Successor messages use QStash deduplication IDs derived from the incoming message ID, so QStash retries do not create multiple follow-up chains.
-- The chain stops automatically when no eligible `not_submitted`, `uncertain`, or accepted provider orders remain, or whenever the effective fulfillment mode is Manual.
+- The chain stops automatically when no eligible `not_submitted`, `uncertain`, `submitting`, or accepted provider orders remain, or whenever the effective fulfillment mode is Manual. A stale `submitting` reservation is revisited after its 90-second claim lease expires, reusing the same persisted provider idempotency key.
 - The existing global Automatic mode remains hard-locked to Manual. The QStash integration does not unlock it or enable provider purchases.
 
 Add these environment variables to the Vercel project (never commit their values):
