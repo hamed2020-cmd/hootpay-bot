@@ -65,6 +65,7 @@ The persistent worker container is no longer required. The supported serverless 
 - Each delivery is authenticated by verifying the QStash HS256 signature against both current and next signing keys, the exact configured destination URL, expiry/not-before claims, and SHA-256 of the raw request body.
 - Successor messages use QStash deduplication IDs derived from the incoming message ID, so QStash retries do not create multiple follow-up chains.
 - The chain stops automatically when no eligible `not_submitted`, `uncertain`, or accepted provider orders remain, or whenever the effective fulfillment mode is Manual.
+- Accepted orders last reported as `AWAITING_ACTIVATION_INFO` or `SUPPORT_REQUIRED` are excluded from automatic polling and stop keeping the QStash chain alive. The supplied API contract does not define the activation follow-up operation, and support-required orders need human review; these orders remain reserved/unsettled and must not be auto-refunded. There is not yet an automated resume/recheck workflow for them, so Automatic activation remains blocked until that operational path is implemented.
 - The existing global Automatic mode remains hard-locked to Manual. The QStash integration does not unlock it or enable provider purchases.
 
 Add these environment variables to the Vercel project (never commit their values):
