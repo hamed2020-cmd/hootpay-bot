@@ -104,5 +104,76 @@ class QStashVerificationTests(unittest.TestCase):
             app.QSTASH_TOKEN = old_token
 
 
+class QStashWorkerLifecycleTests(unittest.TestCase):
+    def setUp(self):
+        self.old_values = (
+            app.QSTASH_TOKEN, app.QSTASH_CURRENT_SIGNING_KEY,
+            app.QSTASH_NEXT_SIGNING_KEY, app.QSTASH_WORKER_URL,
+            app.BOOMPAY_QSTASH_DELAY_SECONDS,
+        )
+        app.QSTASH_TOKEN = "qstash-test-token"
+        app.QSTASH_CURRENT_SIGNING_KEY = "current-test-signing-key"
+        app.QSTASH_NEXT_SIGNING_KEY = "next-test-signing-key"
+        app.QSTASH_WORKER_URL = "https://example.com/internal/boompay/qstash-worker"
+        app.BOOMPAY_QSTASH_DELAY_SECONDS = 17
+        self.body = b'{"task":"boompay"}'
+        self.now = 1_800_000_000
+        self.client = app.app.test_client()
+
+    def tearDown(self):
+        (app.QSTASH_TOKEN, app.QSTASH_CURRENT_SIGNING_KEY,
+         app.QSTASH_NEXT_SIGNING_KEY, app.QSTASH_WORKER_URL,
+         app.BOOMPAY_QSTASH_DELAY_SECONDS) = self.old_values
+
+    def test_worker_rejects_invalid_signature_without_running(self):
+        from unittest.mock import patch
+        with patch.object(app, "run_boompay_worker") as worker:
+            response = self.client.post(
+                "/internal/boompay/qstash-worker", data=self.body,
+                headers={"Upstash-Signature": "invalid"},
+            )
+        self.assertEqual(response.status_code, 403)
+        worker.assert_not_called()
+
+    def test_valid_worker_message_reschedules_only_when_automatic_work_remains(self):
+        from unittest.mock import patch
+        token = signed_request(
+            app.QSTASH_CURRENT_SIGNING_KEY, self.body,
+            app.QSTASH_WORKER_URL, self.now
+        )
+        with patch.object(app, "verify_qstash_request", return_value=True), \
+             patch.object(app, "run_boompay_worker", return_value={"ok": True, "mode": "automatic"}), \
+             patch.object(app, "_boompay_has_automatic_work", return_value=True), \
+             patch.object(app, "publish_boompay_qstash_tick", return_value=True) as publish:
+            response = self.client.post(
+                "/internal/boompay/qstash-worker", data=self.body,
+                headers={"Upstash-Signature": token},
+            )
+        self.assertEqual(response.status_code, 200)
+        publish.assert_called_once()
+        (dedupe,) = publish.call_args.args
+        self.assertTrue(dedupe.startswith("hootpay-boomp-"))
+        self.assertEqual(publish.call_args.kwargs.get("delay"), "17s")
+
+    def test_manual_mode_does_not_reschedule_worker_chain(self):
+        from unittest.mock import patch
+        token = signed_request(
+            app.QSTASH_CURRENT_SIGNING_KEY, self.body,
+            app.QSTASH_WORKER_URL, self.now
+        )
+        with patch.object(app, "verify_qstash_request", return_value=True), \
+             patch.object(app, "run_boompay_worker", return_value={
+                 "ok": True, "mode": "manual", "submitted": 0
+             }), \
+             patch.object(app, "_boompay_has_automatic_work", return_value=False), \
+             patch.object(app, "publish_boompay_qstash_tick") as publish:
+            response = self.client.post(
+                "/internal/boompay/qstash-worker", data=self.body,
+                headers={"Upstash-Signature": token},
+            )
+        self.assertEqual(response.status_code, 200)
+        publish.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
