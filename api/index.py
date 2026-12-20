@@ -1,7 +1,7 @@
 import os, json, requests, re, html, time, hmac, uuid, hashlib, base64, unicodedata
-from urllib.parse import urlsplit, quote
+from urllib.parse import urlsplit, quote, parse_qsl
 import ipaddress
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, make_response
 from cryptography.fernet import Fernet, InvalidToken
 from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured, BoomPayUncertainResult, BoomPayConflict, extract_product_list, normalize_product, extract_balance_usd, provider_idempotency_key, customer_input_fields, extract_order, classify_order_status, build_order_payload
 app = Flask(__name__)
@@ -437,6 +437,67 @@ def find_cat(raw, include_hidden=False):
         if c.lower()==low: return c
         if c.lower()==canonical.lower(): return c
     return None
+def verify_telegram_webapp_init_data(init_data, expected_uid):
+    if not BOT_TOKEN or not isinstance(init_data, str) or not init_data or len(init_data) > 8192: return False
+    try:
+        fields = dict(parse_qsl(init_data, keep_blank_values=True, strict_parsing=True))
+        supplied_hash = fields.pop('hash', '')
+        auth_date = int(fields.get('auth_date', '0')); now = int(time.time())
+        if not supplied_hash or now - auth_date > 86400 or auth_date > now + 60: return False
+        check_string = '\\n'.join(f'{key}={value}' for key, value in sorted(fields.items()))
+        secret_key = hmac.new(b'WebAppData', BOT_TOKEN.encode('utf-8'), hashlib.sha256).digest()
+        expected_hash = hmac.new(secret_key, check_string.encode('utf-8'), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(expected_hash, supplied_hash): return False
+        user_data = json.loads(fields.get('user', '{}'))
+        return isinstance(user_data, dict) and str(user_data.get('id', '')) == str(expected_uid)
+    except Exception: return False
+
+def save_confirmed_country(uid, country):
+    if not redis or REDIS_DOWN or not isinstance(country, dict): return False
+    code = str(country.get('country_code', '')).upper(); currency = str(country.get('currency', '')).upper(); name = str(country.get('country_name', '')).strip()
+    if not re.fullmatch(r'[A-Z]{2}', code) or not re.fullmatch(r'[A-Z]{3}', currency) or not name or len(name) > 80: return False
+    try:
+        user = get_user(uid); user['country_code'] = code; user['country_name'] = name; user['currency'] = currency
+        user['country_confirmed'] = True; user['country_confirmed_at'] = int(time.time())
+        key = f'hootpay:user:{uid}'
+        redis.set(key, json.dumps(user, ensure_ascii=False))
+        stored = redis.get(key)
+        if isinstance(stored, bytes): stored = stored.decode('utf-8')
+        verified = json.loads(stored) if isinstance(stored, str) else stored
+        return isinstance(verified, dict) and verified.get('country_confirmed') is True and verified.get('country_code') == code
+    except Exception:
+        print('COUNTRY CONFIRMATION SAVE FAILED'); return False
+
+def is_country_confirmed(uid):
+    try: return get_user(uid).get('country_confirmed') is True
+    except Exception: return False
+
+def country_confirmation_page():
+    return '''<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark"><title>تأكيد دولة حسابك</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#030914;color:#f8fafc;font-family:Arial,Tahoma,sans-serif}body{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 16px}.card{width:min(100%,730px);min-height:min(920px,calc(100vh - 48px));display:flex;flex-direction:column;justify-content:center;padding:clamp(28px,7vw,64px);border:1px solid #536174;border-radius:54px;background:#202c3c;text-align:center;box-shadow:0 20px 70px #0005}.globe{font-size:104px;line-height:1.2;margin-bottom:28px}.title{font-size:clamp(30px,5vw,48px);font-weight:700;margin:0 0 48px}.desc{font-size:clamp(20px,3.2vw,30px);line-height:1.9;color:#c5ced9;margin:0 0 34px}.country{font-size:22px;font-weight:700;margin:0 0 34px;color:#fff}button{border:0;border-radius:28px;background:#ffbf20;color:#101827;font-size:clamp(22px,3.5vw,30px);font-weight:700;padding:25px 16px;width:100%;min-height:112px;cursor:pointer}button:disabled{opacity:.55;cursor:wait}.status{min-height:30px;color:#f6d47b;margin:20px 0 0;font-size:16px}@media(max-height:720px){.card{min-height:0;padding:24px;border-radius:32px}.globe{font-size:68px;margin-bottom:10px}.title{margin-bottom:18px}.desc{margin-bottom:16px;line-height:1.55}button{min-height:76px;padding:16px}}</style></head>
+<body><main class="card"><div class="globe">🌍</div><h1 class="title">تأكيد دولة حسابك</h1><p class="desc">اضغط على الزر لتأكيد الدولة تلقائيًا وتحديد عملة محفظتك الصحيحة قبل عرض الخدمات ووسائل الدفع.</p><div class="country" id="country">جارٍ تحديد الدولة تلقائيًا...</div><button id="confirm" disabled>تأكيد ومتابعة</button><div class="status" id="status">يرجى الانتظار لحظات.</div></main>
+<script>(function(){const tg=window.Telegram&&window.Telegram.WebApp;if(tg){tg.ready();tg.expand()}const button=document.getElementById('confirm'),label=document.getElementById('country'),status=document.getElementById('status');let detected=null;const names=new Intl.DisplayNames(['ar'],{type:'region'});async function detect(){try{const response=await fetch('https://ipapi.co/json/',{cache:'no-store'});if(!response.ok)throw Error('geo');const data=await response.json(),code=String(data.country_code||'').toUpperCase(),currency=String(data.currency||'').toUpperCase();if(!/^[A-Z]{2}$/.test(code)||!/^[A-Z]{3}$/.test(currency))throw Error('invalid');detected={country_code:code,country_name:names.of(code)||data.country_name||code,currency};label.textContent='الدولة المحددة: '+detected.country_name+' ('+currency+')';status.textContent='راجع الدولة ثم اضغط على تأكيد ومتابعة.';button.disabled=false}catch(e){label.textContent='تعذر تحديد الدولة تلقائيًا';status.textContent='تعذر الاتصال بخدمة تحديد الدولة. أعد تحميل الصفحة وحاول مرة أخرى.'}}button.addEventListener('click',function(){if(!detected||!tg||!tg.initData){status.textContent='افتح الصفحة من داخل بوت Hoot Pay في تيليجرام.';return}button.disabled=true;status.textContent='جارٍ حفظ الدولة...';tg.sendData(JSON.stringify({action:'confirm_country',init_data:tg.initData,country_code:detected.country_code,country_name:detected.country_name,currency:detected.currency}))});detect()})();</script></body></html>'''
+
+def send_country_prompt(chat_id):
+    url = os.getenv('COUNTRY_WEBAPP_URL', '').strip() or ((request.host_url or '').rstrip('/') + '/country-confirmation')
+    parsed = urlsplit(url)
+    if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        send(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>\\n\\nرابط صفحة التأكيد غير مضبوط. يرجى التواصل مع الدعم.')
+        return
+    send(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>\\n\\nتأكيد الدولة مطلوب مرة واحدة فقط. اضغط الزر لفتح صفحة التأكيد، وبعد نجاح الحفظ ستتمكن من استخدام البوت بشكل طبيعي.', [[{'text':'🌍 تأكيد الدولة والمتابعة','web_app':{'url':url}}]])
+
+def process_country_webapp_message(uid, chat_id, message):
+    if message.get('chat', {}).get('type') != 'private': send(chat_id, '⚠️ تأكيد الدولة متاح من المحادثة الخاصة مع البوت فقط.'); return
+    try: payload = json.loads(message.get('web_app_data', {}).get('data', ''))
+    except Exception: send(chat_id, '❌ بيانات التأكيد غير صالحة. افتح صفحة التأكيد وحاول مرة أخرى.'); return
+    if not isinstance(payload, dict) or payload.get('action') != 'confirm_country': send(chat_id, '❌ طلب التأكيد غير صالح.'); return
+    if not verify_telegram_webapp_init_data(payload.get('init_data', ''), uid): send(chat_id, '🔒 تعذر التحقق من جلسة تيليجرام. افتح صفحة التأكيد من زر البوت وحاول مرة أخرى.'); return
+    country = {key: payload.get(key) for key in ('country_code', 'country_name', 'currency')}
+    if not save_confirmed_country(uid, country): send(chat_id, '⚠️ لم نتمكن من حفظ الدولة بشكل دائم. لم يتم تفعيل الحساب؛ حاول مرة أخرى بعد التأكد من اتصال قاعدة البيانات.'); return
+    send(chat_id, '✅ <b>تم تأكيد دولتك وحفظها بنجاح!</b>\\n\\nالدولة: ' + esc(country['country_name']) + '\\nعملة الحساب: ' + esc(country['currency']) + '\\n\\nتقدر تستخدم Hoot Pay دلوقتي، ومش هنطلب منك تأكيد الدولة مرة تانية.', bottom=True)
+
 def get_user(uid):
     u = db_get(f"hootpay:user:{uid}", None)
     if not isinstance(u, dict):
@@ -2073,6 +2134,11 @@ def boompay_poll_endpoint():
     return jsonify(result), (200 if result.get("ok") else 503)
 
 
+@app.route('/country-confirmation', methods=['GET'])
+def country_confirmation_route():
+    return make_response(country_confirmation_page(), 200, {'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'})
+
+
 @app.route("/", methods=["GET","POST"])
 @app.route("/webhook", methods=["GET","POST"])
 @app.route("/api/index", methods=["GET","POST"])
@@ -2093,16 +2159,23 @@ def webhook():
     return jsonify({"ok":True})
 
 def handle(upd):
+    if "message" in upd and isinstance(upd["message"].get("web_app_data"), dict):
+        m=upd["message"]; uid=str(m.get("from",{}).get("id","")); chat_id=m.get("chat",{}).get("id")
+        if uid and chat_id is not None and check_rate(uid): process_country_webapp_message(uid,chat_id,m)
+        return
     if "callback_query" in upd:
         q=upd["callback_query"]; uid=str(q["from"]["id"]); data=q.get("data",""); chat_id=q["message"]["chat"]["id"]; msg_id=q["message"]["message_id"]
         if not check_rate(uid): return
         tg("answerCallbackQuery", {"callback_query_id":q["id"]})
+        if not is_country_confirmed(uid): send_country_prompt(chat_id); return
         handle_cb(uid, chat_id, msg_id, data, q.get("message", {}).get("chat", {}).get("type", "")); return
     if "message" in upd:
         m=upd["message"]; uid=str(m["from"]["id"]); chat_id=m["chat"]["id"]; text=m.get("text","") or ""
         if not check_rate(uid): return
         if text.startswith("/start"):
             send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>", bottom=True); clear_state(uid)
+        elif not is_country_confirmed(uid):
+            send_country_prompt(chat_id)
         elif text.startswith("/wipe"):
             if is_admin(uid):
                 if wipe_all(): send(chat_id, "✅ اتمسحت منتجات المتجر وأقسامه.")
@@ -2810,6 +2883,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         edit(chat_id, msg_id, "✅ اتحذفت." if removed else "المنتج مش موجود أو اتحذف بالفعل.")
 
 def handle_text(uid, chat_id, text, chat_type=""):
+    if not is_country_confirmed(uid): send_country_prompt(chat_id); return
     if text in ("🏪 BoomPay","BoomPay","/boompay"):
         send(chat_id, "افتح 🏠 القائمة لاختيار القسم والمنتج."); return
     if text in ("🏠 القائمة","القائمة"):
