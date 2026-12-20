@@ -2061,10 +2061,11 @@ def publish_boompay_qstash_tick(deduplication_id, delay="1s"):
             timeout=8,
             allow_redirects=False,
         )
+        if response.status_code in (408, 409) or response.status_code >= 500:
+            # Request timeout/conflict may mean a prior publish already exists.
+            return "uncertain"
         if 300 <= response.status_code < 400 or 400 <= response.status_code < 500:
             return "rejected"
-        if response.status_code >= 500:
-            return "uncertain"
         try:
             payload = response.json()
         except Exception:
