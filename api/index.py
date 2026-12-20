@@ -2055,11 +2055,12 @@ def send_long_plain(chat_id, text, max_length=3500):
         if len(remaining) <= max_length:
             chunk, remaining = remaining, ""
         else:
-            split_at = remaining.rfind("\n", 0, max_length + 1)
+            split_at = remaining.rfind("\n", 0, max_length)
             if split_at <= 0:
                 split_at = max_length
-            chunk, remaining = remaining[:split_at], remaining[split_at:]
-            remaining = remaining.lstrip("\n")
+                chunk, remaining = remaining[:split_at], remaining[split_at:]
+            else:
+                chunk, remaining = remaining[:split_at + 1], remaining[split_at + 1:]
         if not tg("sendMessage", {"chat_id": chat_id, "text": chunk}):
             return False
     return True
@@ -3236,7 +3237,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         result=settle_boompay_order_atomic(oid,"rejected",reason,"")
         if result==1:
             clear_state(uid)
-            customer_notified = send(str(order["uid"]),f"❌ تعذر تنفيذ طلبك. تم إرجاع {esc(order['price'])} ج إلى رصيدك.\\nالسبب: {esc(reason)}")
+            customer_notified = send(str(order["uid"]),f"❌ تعذر تنفيذ طلبك. تم إرجاع {esc(order['price'])} ج إلى رصيدك.\nالسبب: {esc(reason)}")
             if customer_notified:
                 send(chat_id,f"✅ تم رفض الطلب وإرجاع المبلغ وإشعار العميل. رقم الطلب: {esc(oid)}")
             else:
