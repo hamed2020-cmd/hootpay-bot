@@ -170,7 +170,6 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
         self.assertIn("for _,candidate in ipairs(catalog.products or {}) do", lua)
         self.assertIn("tostring(candidate.provider_id or '')==tostring(requested_product.provider_id or '')", lua)
         self.assertIn("if not product or product.available ~= true then return -5 end", lua)
-        self.assertIn("if not product or product.available ~= true then return -5 end", lua)
         self.assertIn("local price=tonumber(product.customer_price_egp)", lua)
         self.assertIn("required_fields_json=cjson.encode(product.required_fields or {})", lua)
         self.assertNotIn("required_fields_json=ARGV[8]", lua)
@@ -202,7 +201,7 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
         save_state.assert_not_called()
         reserve.assert_not_called()
         self.assertIn(
-            "if product.available ~= true then return -5 end",
+            "if not product or product.available ~= true then return -5 end",
             bot.BOOMPAY_RESERVE_LUA,
         )
 
