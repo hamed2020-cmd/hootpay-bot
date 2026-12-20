@@ -208,7 +208,7 @@ Automatic means automatic submission and tracking; it does not guarantee instant
 
 - The feature branch includes a QStash-signature-protected POST /internal/boompay/qstash-worker endpoint; QStash schedules delayed follow-up calls while automatic provider orders remain active.
 - It polls only accepted provider orders with a stored provider order code, uses a per-order Redis claim with a minimum five-second interval, and never creates provider orders.
-- COMPLETED requires delivery data before settlement; FAILED/CANCELLED/SUPPORT_REQUIRED use the existing atomic refund path. Unknown and pending states do not settle.
+- COMPLETED requires delivery data before settlement; FAILED/CANCELLED use the existing atomic refund path. SUPPORT_REQUIRED and unknown/pending states remain unresolved for support and are not automatically refunded.
 - The QStash endpoint invokes the existing guarded worker, verifies the signed raw body and exact destination, and deduplicates successor messages. Automatic remains locked to Manual; QStash credentials and a live delivery still require configuration/verification.
 - AWAITING_ACTIVATION_INFO remains blocked until BoomPay supplies its follow-up endpoint and schema.
 ## Automatic submission dispatcher stage
