@@ -28,6 +28,36 @@ def signed_request(key, body, url, now):
     return header + "." + payload + "." + signature
 
 
+class QStashPublishOutcomeTests(unittest.TestCase):
+    def test_publish_distinguishes_definite_rejection_from_uncertain_outcomes(self):
+        from unittest.mock import patch
+        with patch.object(app, "_qstash_configuration_ready", return_value=True), \
+             patch.object(app, "QSTASH_WORKER_URL", "https://example.com/internal/boompay/qstash-worker"), \
+             patch.object(app, "QSTASH_TOKEN", "test-token"):
+            with patch.object(app.requests, "post", side_effect=app.requests.Timeout()):
+                self.assertEqual(app.publish_boompay_qstash_tick("initial-order"), "uncertain")
+            with patch.object(app.requests, "post", return_value=type("Response", (), {
+                "status_code": 503, "json": lambda self: {}
+            })()):
+                self.assertEqual(app.publish_boompay_qstash_tick("initial-order"), "uncertain")
+            for status in (408, 409):
+                with patch.object(app.requests, "post", return_value=type("Response", (), {
+                    "status_code": status, "json": lambda self: {}
+                })()):
+                    self.assertEqual(app.publish_boompay_qstash_tick("initial-order"), "uncertain")
+            with patch.object(app.requests, "post", return_value=type("Response", (), {
+                "status_code": 401, "json": lambda self: {}
+            })()):
+                self.assertEqual(app.publish_boompay_qstash_tick("initial-order"), "rejected")
+            with patch.object(app.requests, "post", return_value=type("Response", (), {
+                "status_code": 200, "json": lambda self: {"messageId": "msg-123"}
+            })()):
+                self.assertEqual(app.publish_boompay_qstash_tick("initial-order"), "accepted")
+            with patch.object(app.requests, "post", return_value=type("Response", (), {
+                "status_code": 200, "json": lambda self: {}
+            })()):
+                self.assertEqual(app.publish_boompay_qstash_tick("initial-order"), "uncertain")
+
 class QStashVerificationTests(unittest.TestCase):
     def setUp(self):
         self.old_values = (
@@ -144,7 +174,7 @@ class QStashWorkerLifecycleTests(unittest.TestCase):
         with patch.object(app, "verify_qstash_request", return_value=True), \
              patch.object(app, "run_boompay_worker", return_value={"ok": True, "mode": "automatic"}), \
              patch.object(app, "_boompay_has_automatic_work", return_value=True), \
-             patch.object(app, "publish_boompay_qstash_tick", return_value=True) as publish:
+             patch.object(app, "publish_boompay_qstash_tick", return_value="accepted") as publish:
             response = self.client.post(
                 "/internal/boompay/qstash-worker", data=self.body,
                 headers={"Upstash-Signature": token},
