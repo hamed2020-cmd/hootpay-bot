@@ -1672,6 +1672,11 @@ def poll_boompay_provider_orders(limit=50):
 def settle_boompay_order_atomic(oid, action, reference="", delivery=""):
     if not redis or REDIS_DOWN or action not in ("completed", "rejected"):
         return 0
+    # Never silently truncate provider references or customer delivery data.
+    reference = str(reference or "")
+    delivery = str(delivery or "")
+    if len(reference) > 160 or (action == "completed" and (not delivery or len(delivery) > 2000)):
+        return 0
     try:
         order = next((x for x in get_boompay_pending() if str(x.get("oid")) == str(oid)), None)
         if not order:
@@ -1681,12 +1686,12 @@ def settle_boompay_order_atomic(oid, action, reference="", delivery=""):
             cipher = boompay_fernet()
             if cipher is None:
                 return 0
-            stored_delivery = cipher.encrypt(str(delivery)[:2000].encode("utf-8")).decode("ascii")
+            stored_delivery = cipher.encrypt(delivery.encode("utf-8")).decode("ascii")
         return int(redis.eval(
             BOOMPAY_SETTLE_LUA,
             keys=[f"hootpay:boompay:settlement:{oid}", BOOMPAY_PENDING_KEY,
                   f"hootpay:user:{order['uid']}", BOOMPAY_HISTORY_KEY],
-            args=[str(oid), action, str(reference)[:160], stored_delivery, str(int(time.time()))]
+            args=[str(oid), action, reference, stored_delivery, str(int(time.time()))]
         ))
     except Exception:
         print("BOOMPAY SETTLEMENT FAILED")
