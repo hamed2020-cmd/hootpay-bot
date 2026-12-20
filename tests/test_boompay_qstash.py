@@ -223,26 +223,39 @@ class BoomPayDiagnosticsEndpointTests(unittest.TestCase):
         response = self.client.post("/internal/boompay/diagnostics")
         self.assertEqual(response.status_code, 403)
 
+    def test_requires_dedicated_preview_provider_key_without_using_redis(self):
+        with patch.dict("os.environ", {"BOOMPAY_DIAGNOSTICS_API_KEY": ""}):
+            with patch.object(app, "build_boompay_client") as redis_backed_builder:
+                response = self.client.post(
+                    "/internal/boompay/diagnostics",
+                    headers={"Authorization": "Bearer " + app.CRON_SECRET},
+                )
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.get_json()["error"], "diagnostics_provider_key_not_configured")
+        redis_backed_builder.assert_not_called()
+
     def test_returns_only_sanitized_read_only_provider_results(self):
         class FakeClient:
             def get_balance(self):
-                raise app.BoomPayError("DNS_OR_CONNECTION_FAILED")
+                raise app.BoomPayError("BoomPay connection failed (DNS_OR_CONNECTION_FAILED).")
             def get_products(self):
                 return {"products": [{"id": 1}]}
 
-        with patch.object(app, "build_boompay_client", return_value=FakeClient()) as build:
-            response = self.client.post(
-                "/internal/boompay/diagnostics",
-                headers={"Authorization": "Bearer " + app.CRON_SECRET},
-            )
+        with patch.dict("os.environ", {"BOOMPAY_DIAGNOSTICS_API_KEY": "preview-test-key"}):
+            with patch.object(app, "BoomPayClient", return_value=FakeClient()) as build:
+                response = self.client.post(
+                    "/internal/boompay/diagnostics",
+                    headers={"Authorization": "Bearer " + app.CRON_SECRET},
+                )
         self.assertEqual(response.status_code, 200)
         payload = response.get_json()
         self.assertFalse(payload["ok"])
         self.assertTrue(payload["read_only"])
-        self.assertEqual(payload["checks"]["balance"]["error"], "DNS_OR_CONNECTION_FAILED")
+        self.assertEqual(payload["checks"]["balance"]["error"],
+                         "BoomPay connection failed (DNS_OR_CONNECTION_FAILED).")
         self.assertTrue(payload["checks"]["products"]["ok"])
         self.assertNotIn("products", payload["checks"]["products"])
-        build.assert_called_once_with()
+        build.assert_called_once()
 
     def test_does_not_expose_unexpected_exception_details(self):
         class FakeClient:
@@ -251,11 +264,12 @@ class BoomPayDiagnosticsEndpointTests(unittest.TestCase):
             def get_products(self):
                 return None
 
-        with patch.object(app, "build_boompay_client", return_value=FakeClient()):
-            response = self.client.post(
-                "/internal/boompay/diagnostics",
-                headers={"Authorization": "Bearer " + app.CRON_SECRET},
-            )
+        with patch.dict("os.environ", {"BOOMPAY_DIAGNOSTICS_API_KEY": "preview-test-key"}):
+            with patch.object(app, "BoomPayClient", return_value=FakeClient()):
+                response = self.client.post(
+                    "/internal/boompay/diagnostics",
+                    headers={"Authorization": "Bearer " + app.CRON_SECRET},
+                )
         payload = response.get_json()
         self.assertEqual(payload["checks"]["balance"]["error"], "INTERNAL_ERROR")
         self.assertNotIn("private", response.get_data(as_text=True))
