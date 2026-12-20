@@ -150,7 +150,7 @@ class BoomPayClient:
                 value = re.sub(r"(?i)(api[-_ ]?key\s*[:=]?\s*)[^\s,;]+", r"\1[redacted]", value)
                 value = re.sub(r"(?i)bp_[A-Za-z0-9_-]+", "[redacted]", value)
                 value = re.sub(r"(?i)(token|secret|password)(\s*[:=]\s*)[^\s,;]+", r"\1\2[redacted]", value)
-                value = re.sub(r"[^\w\s.,:;()/_-]", "", value, flags=re.UNICODE)
+                value = re.sub(r"[^\w\s.,:;()/_\-\[\]]", "", value, flags=re.UNICODE)
                 value = value.strip()
                 if value and value not in safe_parts:
                     safe_parts.append(value)
