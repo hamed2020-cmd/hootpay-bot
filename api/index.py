@@ -1515,9 +1515,9 @@ local user_raw=redis.call('GET',KEYS[3])
 if not user_raw then return -1 end
 local user=cjson.decode(user_raw)
 local action=ARGV[2]
+local submission_state=tostring(order.provider_submission_state or '')
+local provider_status=tostring(order.provider_order_status or ''):upper()
 if ARGV[6]=='manual' then
- local submission_state=tostring(order.provider_submission_state or '')
- local provider_status=tostring(order.provider_order_status or ''):upper()
  if submission_state=='submitting' or submission_state=='uncertain' then
   return -4
  end
@@ -1526,6 +1526,13 @@ if ARGV[6]=='manual' then
   if action=='completed' and tostring(order.provider_order_code or '')~=ARGV[3] then return -5 end
   if action=='rejected' and provider_status~='FAILED' and provider_status~='CANCELLED' then return -4 end
  end
+elseif ARGV[6]=='system' then
+ -- Automated settlement must be tied atomically to the accepted provider order
+ -- and the status just persisted by the polling path.
+ if submission_state~='accepted' then return -4 end
+ if not ARGV[7] or ARGV[7]=='' or tostring(order.provider_order_code or '')~=ARGV[7] then return -5 end
+ if action=='completed' and provider_status~='COMPLETED' then return -4 end
+ if action=='rejected' and provider_status~='FAILED' and provider_status~='CANCELLED' then return -4 end
 end
 local price=tonumber(order.price) or 0
 local held=tonumber(user.held) or 0
@@ -1698,9 +1705,17 @@ def poll_boompay_provider_orders(limit=50):
             result["checked"] += 1
             oid = str(order.get("oid"))
             try:
-                provider_order = extract_order(client.get_order(str(order.get("provider_order_code"))))
+                requested_provider_code = str(order.get("provider_order_code") or "")
+                provider_order = extract_order(client.get_order(requested_provider_code))
+                # Never bind a response to a different Hoot Pay reservation.
+                if provider_order["code"] != requested_provider_code:
+                    result["errors"] += 1
+                    continue
                 status = provider_order["status"]
-                update_boompay_provider_status_atomic(oid, status)
+                # A failed durable status write must stop all financial settlement.
+                if not update_boompay_provider_status_atomic(oid, status):
+                    result["errors"] += 1
+                    continue
                 classification = classify_order_status(status)
                 if classification == "pending":
                     result["pending"] += 1
@@ -1713,11 +1728,13 @@ def poll_boompay_provider_orders(limit=50):
                         delivery = json.dumps(delivery, ensure_ascii=False, separators=(",", ":"))
                     if settle_boompay_order_atomic(oid, "completed",
                                                    reference=provider_order["code"],
-                                                   delivery=delivery) == 1:
+                                                   delivery=delivery,
+                                                   provider_code=provider_order["code"]) == 1:
                         result["completed"] += 1
                 elif classification == "failed":
                     if settle_boompay_order_atomic(oid, "rejected",
-                                                   reference=status) == 1:
+                                                   reference=status,
+                                                   provider_code=provider_order["code"]) == 1:
                         result["refunded"] += 1
                 else:
                     result["unknown"] += 1
@@ -1731,7 +1748,7 @@ def poll_boompay_provider_orders(limit=50):
         return {"ok": False, "error": "poll_failed"}
 
 
-def settle_boompay_order_atomic(oid, action, reference="", delivery="", manual=False):
+def settle_boompay_order_atomic(oid, action, reference="", delivery="", manual=False, provider_code=""):
     if not redis or REDIS_DOWN or action not in ("completed", "rejected"):
         return 0
     try:
@@ -1753,7 +1770,7 @@ def settle_boompay_order_atomic(oid, action, reference="", delivery="", manual=F
             BOOMPAY_SETTLE_LUA,
             keys=[f"hootpay:boompay:settlement:{oid}", BOOMPAY_PENDING_KEY,
                   f"hootpay:user:{order['uid']}", BOOMPAY_HISTORY_KEY],
-            args=[str(oid), action, str(reference)[:160], stored_delivery, str(int(time.time())), "manual" if manual else "system"]
+            args=[str(oid), action, str(reference)[:160], stored_delivery, str(int(time.time())), "manual" if manual else "system", str(provider_code)[:160]]
         ))
     except Exception:
         print("BOOMPAY SETTLEMENT FAILED")
