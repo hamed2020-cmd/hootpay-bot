@@ -2342,6 +2342,18 @@ def publish_boompay_qstash_tick(deduplication_id, delay="1s"):
         return False
 
 
+def start_boompay_qstash_for_order(order):
+    """Start the delayed worker chain after a reservation, only in Automatic mode."""
+    if get_boompay_fulfillment_mode() != "automatic":
+        return True
+    if not isinstance(order, dict) or not order.get("oid"):
+        return False
+    return publish_boompay_qstash_tick(
+        "boompay-order-" + str(order["oid"]) + "-initial",
+        delay="1s",
+    )
+
+
 def _boompay_submission_is_due(item, now=None):
     """Mirror the atomic claim's retry windows before applying a worker batch limit."""
     if not isinstance(item, dict):
@@ -2807,6 +2819,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type="", callback_id=None):
         if error:
             messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر تأكيد الحجز بسبب مشكلة في قاعدة البيانات. راجع طلباتك قبل إعادة المحاولة.","uncertain":"⚠️ لم نتمكن من تأكيد نتيجة العملية بسبب انقطاع الاتصال. لا تعاود الشراء الآن؛ راجع (طلباتي) أو تواصل مع الدعم للتأكد من حالة الرصيد.","duplicate_update":"ℹ️ تم استلام ضغطة الشراء دي قبل كده، ومفيش حجز جديد اتعمل.","unavailable":"🔴 المنتج غير متاح حاليًا. لم يتم حجز أي مبلغ."}
             edit(chat_id,msg_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
+        start_boompay_qstash_for_order(order)
         edit(chat_id,msg_id,f"✅ تم استلام طلبك وحجز {esc(order['price'])} ج.\n\n🛍 {esc(order['name'])}\n🆔 رقم الطلب: <code>{esc(order['oid'])}</code>\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.\nالطلب في انتظار مراجعة الإدارة وتنفيذه.")
         send(ADMIN_ID,f"📦 <b>طلب BoomPay يدوي جديد</b>\nالمنتج: {esc(order['name'])}\nالسعر: {esc(order['price'])} ج\nالعميل: {esc(uid)}\nرقم الطلب: <code>{esc(order['oid'])}</code>\nتكلفة المزود: ${esc(order['provider_usd'])}\nمرجع سعر الصرف: {esc(order['fx_rate'])} بتاريخ {esc(order['fx_date'])}")
     elif data=="bp_store":
@@ -3357,6 +3370,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             clear_state(uid)
             messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر تأكيد الحجز بسبب مشكلة في قاعدة البيانات. راجع طلباتك قبل إعادة المحاولة.","uncertain":"⚠️ لم نتمكن من تأكيد نتيجة العملية بسبب انقطاع الاتصال. لا تعاود الشراء الآن؛ راجع (طلباتي) أو تواصل مع الدعم للتأكد من حالة الرصيد.","duplicate_update":"ℹ️ تم استلام ضغطة الشراء دي قبل كده، ومفيش حجز جديد اتعمل."}
             send(chat_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
+        start_boompay_qstash_for_order(order)
         clear_state(uid)
         send(chat_id,"✅ تم استلام طلبك وحجز "+esc(order["price"])+" ج.\\nالمنتج: "+esc(order["name"])+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.")
         send(ADMIN_ID,"📦 <b>طلب BoomPay يدوي جديد</b>\\nالمنتج: "+esc(order["name"])+"\\nالسعر: "+esc(order["price"])+" ج\\nالعميل: "+esc(uid)+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nتكلفة المزود: $"+esc(order["provider_usd"])+"\\nبيانات العميل محفوظة مشفرة.")
