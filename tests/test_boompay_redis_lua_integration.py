@@ -57,7 +57,7 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
         return self.client.eval(
             bot.BOOMPAY_SETTLE_LUA, 4,
             self.marker_key, self.pending_key, self.user_key, self.history_key,
-            oid, action, reference, delivery, "2000",
+            oid, action, reference, delivery, "2000", "manual",
         )
 
     def test_rejection_refunds_original_balance_sources_once(self):
@@ -229,6 +229,27 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
         self.assertEqual(order["provider_order_status"], "PAID_PENDING_DELIVERY")
         self.assertEqual(order["provider_status_checked_at"], 300)
 
+
+    def test_system_completion_requires_matching_provider_code_and_completed_status(self):
+        self.reserve()
+        pending = json.loads(self.client.get(self.pending_key))
+        pending[0]["provider_submission_state"] = "accepted"
+        pending[0]["provider_order_code"] = "BP-123"
+        pending[0]["provider_order_status"] = "COMPLETED"
+        self.client.set(self.pending_key, json.dumps(pending))
+
+        result = self.client.eval(
+            bot.BOOMPAY_SETTLE_LUA, 4,
+            self.marker_key, self.pending_key, self.user_key, self.history_key,
+            "order-1", "completed", "BP-123", "encrypted-delivery",
+            "2000", "system", "BP-123",
+        )
+        self.assertEqual(result, 1)
+        user = json.loads(self.client.get(self.user_key))
+        history = json.loads(self.client.get(self.history_key))
+        self.assertEqual(user["held"], 0)
+        self.assertEqual(len(user["orders"]), 1)
+        self.assertEqual(history[0]["provider_order_code"], "BP-123")
 
     def test_definite_initial_qstash_rejection_can_refund_before_provider_submission(self):
         self.reserve()
