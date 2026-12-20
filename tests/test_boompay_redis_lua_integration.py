@@ -286,6 +286,7 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
                 self.client.set(self.user_key, json.dumps({
                     "topup": 100, "earnings": 50, "held": 0, "orders": []
                 }))
+                self.client.delete(self.marker_key, self.history_key)
 
     def test_manual_completion_can_record_delivery_after_provider_confirms_completed(self):
         self.reserve()
