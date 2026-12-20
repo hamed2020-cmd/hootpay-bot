@@ -2450,7 +2450,11 @@ def boompay_qstash_worker_endpoint():
     result = run_boompay_worker(limit=5)
     if not result.get("ok"):
         return jsonify(result), 503
-    if _boompay_has_automatic_work():
+    # A recurring QStash watchdog tick is a one-shot recovery scan. It must
+    # not start another delayed chain; the per-order trigger and normal chain
+    # already provide the faster processing cadence.
+    is_recovery_tick = raw_body == b'{"task":"recovery"}'
+    if not is_recovery_tick and _boompay_has_automatic_work():
         message_id = request.headers.get("Upstash-Message-Id", "")
         if not message_id:
             try:
