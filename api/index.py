@@ -1527,12 +1527,18 @@ if ARGV[6]=='manual' then
   if action=='rejected' and provider_status~='FAILED' and provider_status~='CANCELLED' then return -4 end
  end
 elseif ARGV[6]=='system' then
- -- Automated settlement must be tied atomically to the accepted provider order
- -- and the status just persisted by the polling path.
- if submission_state~='accepted' then return -4 end
- if not ARGV[7] or ARGV[7]=='' or tostring(order.provider_order_code or '')~=ARGV[7] then return -5 end
- if action=='completed' and provider_status~='COMPLETED' then return -4 end
- if action=='rejected' and provider_status~='FAILED' and provider_status~='CANCELLED' then return -4 end
+ if not ARGV[7] or ARGV[7]=='' then
+  -- The only pre-submission system refund is a definite initial QStash rejection.
+  if action~='rejected' or submission_state~='not_submitted'
+      or ARGV[3]~='QSTASH_INITIAL_SCHEDULE_REJECTED' then return -4 end
+ else
+  -- Automated provider settlement must be tied atomically to the accepted
+  -- provider order and the status just persisted by the polling path.
+  if submission_state~='accepted' then return -4 end
+  if tostring(order.provider_order_code or '')~=ARGV[7] then return -5 end
+  if action=='completed' and provider_status~='COMPLETED' then return -4 end
+  if action=='rejected' and provider_status~='FAILED' and provider_status~='CANCELLED' then return -4 end
+ end
 end
 local price=tonumber(order.price) or 0
 local held=tonumber(user.held) or 0
