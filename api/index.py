@@ -484,9 +484,9 @@ def send_country_prompt(chat_id):
     url = os.getenv('COUNTRY_WEBAPP_URL', '').strip() or ((request.host_url or '').rstrip('/') + '/country-confirmation')
     parsed = urlsplit(url)
     if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
-        send(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>\\n\\nرابط صفحة التأكيد غير مضبوط. يرجى التواصل مع الدعم.')
+        send(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>\n\nرابط صفحة التأكيد غير مضبوط. يرجى التواصل مع الدعم.')
         return
-    send(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>\\n\\nتأكيد الدولة مطلوب مرة واحدة فقط. اضغط الزر لفتح صفحة التأكيد، وبعد نجاح الحفظ ستتمكن من استخدام البوت بشكل طبيعي.', [[{'text':'🌍 تأكيد الدولة والمتابعة','web_app':{'url':url}}]])
+    send(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>\n\nتأكيد الدولة مطلوب مرة واحدة فقط. اضغط الزر لفتح صفحة التأكيد، وبعد نجاح الحفظ ستتمكن من استخدام البوت بشكل طبيعي.', [[{'text':'🌍 تأكيد الدولة والمتابعة','web_app':{'url':url}}]])
 
 def process_country_webapp_message(uid, chat_id, message):
     if message.get('chat', {}).get('type') != 'private': send(chat_id, '⚠️ تأكيد الدولة متاح من المحادثة الخاصة مع البوت فقط.'); return
@@ -496,7 +496,7 @@ def process_country_webapp_message(uid, chat_id, message):
     if not verify_telegram_webapp_init_data(payload.get('init_data', ''), uid): send(chat_id, '🔒 تعذر التحقق من جلسة تيليجرام. افتح صفحة التأكيد من زر البوت وحاول مرة أخرى.'); return
     country = {key: payload.get(key) for key in ('country_code', 'country_name', 'currency')}
     if not save_confirmed_country(uid, country): send(chat_id, '⚠️ لم نتمكن من حفظ الدولة بشكل دائم. لم يتم تفعيل الحساب؛ حاول مرة أخرى بعد التأكد من اتصال قاعدة البيانات.'); return
-    send(chat_id, '✅ <b>تم تأكيد دولتك وحفظها بنجاح!</b>\\n\\nالدولة: ' + esc(country['country_name']) + '\\nعملة الحساب: ' + esc(country['currency']) + '\\n\\nتقدر تستخدم Hoot Pay دلوقتي، ومش هنطلب منك تأكيد الدولة مرة تانية.', bottom=True)
+    send(chat_id, '✅ <b>تم تأكيد دولتك وحفظها بنجاح!</b>\n\nالدولة: ' + esc(country['country_name']) + '\nعملة الحساب: ' + esc(country['currency']) + '\n\nتقدر تستخدم Hoot Pay دلوقتي، ومش هنطلب منك تأكيد الدولة مرة تانية.', bottom=True)
 
 def get_user(uid):
     u = db_get(f"hootpay:user:{uid}", None)
