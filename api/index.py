@@ -3046,6 +3046,8 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             reference,delivery=[part.strip() for part in text.split("|",1)]
             if not reference or not delivery:
                 send(chat_id,"لازم تدخل مرجع المزود وبيانات التسليم معًا."); return
+            if len(reference)>160 or len(delivery)>2000:
+                send(chat_id,"⚠️ البيانات أطول من الحد المسموح. المرجع حتى 160 حرفًا وبيانات التسليم حتى 2000 حرف. أعد إرسالها مختصرة دون فقد أي جزء مهم."); return
             result=settle_boompay_order_atomic(oid,"completed",reference,delivery)
             if result==1:
                 clear_state(uid)
@@ -3056,9 +3058,11 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             else:
                 send(chat_id,"⚠️ لم تتم التسوية. لم يتم اعتماد التسليم أو تحرير المبلغ؛ راجع اتصال Redis وحالة الطلب.")
             return
-        reason=text.strip()[:300]
+        reason=text.strip()
         if not reason:
             send(chat_id,"اكتب سبب الرفض."); return
+        if len(reason)>300:
+            send(chat_id,"سبب الرفض يجب ألا يتجاوز 300 حرف. أعد إرساله مختصرًا."); return
         result=settle_boompay_order_atomic(oid,"rejected",reason,"")
         if result==1:
             clear_state(uid)
