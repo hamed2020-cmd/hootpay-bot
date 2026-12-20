@@ -1387,23 +1387,33 @@ def save_boompay_fulfillment_mode(mode):
 
 
 
-def notify_boompay_qstash_uncertain_admin(uid, order_id, product):
-    """Alert the admin when a reserved order may already have a queued worker."""
+def notify_boompay_qstash_admin_attention(uid, order_id, product, reason="uncertain"):
+    """Alert the admin when scheduling or its reservation rollback needs review."""
     try:
         product_name = product.get("name", "BoomPay") if isinstance(product, dict) else "BoomPay"
+        if reason == "rollback_failed":
+            detail = (
+                "رفض QStash تشغيل المهمة، لكن استرداد الحجز لم يتأكد. "
+                "تحقق من الطلب والرصيد قبل أي تنفيذ يدوي أو استرداد إضافي."
+            )
+        else:
+            detail = (
+                "نتيجة جدولة QStash غير مؤكدة؛ قد تكون المهمة قُبلت بالفعل. "
+                "لا تنفذ الطلب يدويًا ولا ترد المبلغ قبل التحقق من سجل QStash."
+            )
         send(
             ADMIN_ID,
             "⚠️ <b>مراجعة عاجلة لطلب BoomPay</b>\n"
-            "نتيجة جدولة QStash غير مؤكدة؛ قد تكون المهمة قُبلت بالفعل. "
-            "لا تنفذ الطلب يدويًا ولا ترد المبلغ قبل التحقق من سجل QStash.\n"
-            f"العميل: <code>{esc(uid)}</code>\n"
-            f"رقم الطلب: <code>{esc(order_id)}</code>\n"
-            f"المنتج: {esc(product_name)}"
+            + detail + "\n"
+            + f"العميل: <code>{esc(uid)}</code>\n"
+            + f"رقم الطلب: <code>{esc(order_id)}</code>\n"
+            + f"المنتج: {esc(product_name)}"
         )
         return True
     except Exception:
-        print("BOOMPAY UNCERTAIN SCHEDULING ADMIN ALERT FAILED")
+        print("BOOMPAY SCHEDULING ADMIN ALERT FAILED")
         return False
+
 
 
 def reserve_boompay_order_atomic(uid, product, oid, catalog_version, customer_data_enc=""):
@@ -2525,8 +2535,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         order_id=uuid.uuid4().hex[:16]
         order,error=reserve_boompay_order_atomic(uid,item,order_id,version)
         if error:
-            if error=="scheduler_uncertain":
-                notify_boompay_qstash_uncertain_admin(uid, order_id, item)
+            if error in ("scheduler_uncertain", "scheduler_rollback_failed"):
+                notify_boompay_qstash_admin_attention(uid, order_id, item, "rollback_failed" if error=="scheduler_rollback_failed" else "uncertain")
             messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ.","scheduler":"⚠️ تعذر تشغيل التنفيذ التلقائي، وتم إلغاء الحجز وإرجاع المبلغ.","scheduler_rollback_failed":"⚠️ تعذر تشغيل التنفيذ التلقائي أو تأكيد الاسترداد. طلبك يحتاج مراجعة الدعم؛ لا تعاود الشراء.", "scheduler_uncertain":"⏳ تعذر تأكيد استجابة نظام التنفيذ. تم الاحتفاظ بالحجز لحين التحقق؛ لا تعاود الشراء."}
             edit(chat_id,msg_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
         edit(chat_id,msg_id,f"✅ تم استلام طلبك وحجز {esc(order['price'])} ج.\n\n🛍 {esc(order['name'])}\n🆔 رقم الطلب: <code>{esc(order['oid'])}</code>\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.\nالطلب في انتظار مراجعة الإدارة وتنفيذه.")
@@ -3049,8 +3059,8 @@ def handle_text(uid, chat_id, text, chat_type=""):
         order,error=reserve_boompay_order_atomic(uid,item,order_id,version,encrypted)
         if error:
             clear_state(uid)
-            if error=="scheduler_uncertain":
-                notify_boompay_qstash_uncertain_admin(uid, order_id, item)
+            if error in ("scheduler_uncertain", "scheduler_rollback_failed"):
+                notify_boompay_qstash_admin_attention(uid, order_id, item, "rollback_failed" if error=="scheduler_rollback_failed" else "uncertain")
             messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ.","scheduler":"⚠️ تعذر تشغيل التنفيذ التلقائي، وتم إلغاء الحجز وإرجاع المبلغ.","scheduler_rollback_failed":"⚠️ تعذر تشغيل التنفيذ التلقائي أو تأكيد الاسترداد. طلبك يحتاج مراجعة الدعم؛ لا تعاود الشراء.","scheduler_uncertain":"⏳ تعذر تأكيد استجابة نظام التنفيذ. تم الاحتفاظ بالحجز لحين التحقق؛ لا تعاود الشراء."}
             send(chat_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
         clear_state(uid)
