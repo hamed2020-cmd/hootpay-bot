@@ -1654,7 +1654,7 @@ def save_boompay_category_overrides(value):
 def classify_boompay_product(item):
     """Group each catalog item under its storefront service/brand, not a broad industry."""
     raw = str(item.get("name") or "").strip()
-    name = re.sub(r"\\s+", " ", raw)
+    name = re.sub(r"\s+", " ", raw)
     low = name.casefold()
 
     # These aliases mirror the service names used as category buttons in the provider bot.
