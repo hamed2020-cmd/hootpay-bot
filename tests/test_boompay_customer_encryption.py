@@ -107,7 +107,7 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         self.assertIn("provider_status~='SUPPORT_REQUIRED'", lua)
         self.assertIn("submission_state=='not_submitted'", lua)
         self.assertIn("order.status or '')~='awaiting_manual_fulfillment'", lua)
-        self.assertIn("else\\n return -5", lua)
+        self.assertRegex(lua, r"else\\s+return -5")
 
     def test_settlement_replays_saved_journal_when_pending_order_is_missing(self):
         class FakeRedis:
