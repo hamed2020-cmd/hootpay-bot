@@ -165,5 +165,20 @@ class QStashVerificationTests(unittest.TestCase):
             app.QSTASH_TOKEN = old_token
 
 
+    def test_initial_order_tick_is_skipped_while_fulfillment_is_manual(self):
+        order = {"oid": "order-123"}
+        with patch.object(app, "get_boompay_fulfillment_mode", return_value="manual"), \
+             patch.object(app, "publish_boompay_qstash_tick") as publish:
+            self.assertTrue(app.start_boompay_qstash_for_order(order))
+        publish.assert_not_called()
+
+    def test_initial_order_tick_uses_stable_order_deduplication_id_in_automatic_mode(self):
+        order = {"oid": "order-123"}
+        with patch.object(app, "get_boompay_fulfillment_mode", return_value="automatic"), \
+             patch.object(app, "publish_boompay_qstash_tick", return_value=True) as publish:
+            self.assertTrue(app.start_boompay_qstash_for_order(order))
+        publish.assert_called_once_with("boompay-order-order-123-initial", delay="1s")
+
+
 if __name__ == "__main__":
     unittest.main()
