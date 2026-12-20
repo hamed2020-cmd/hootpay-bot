@@ -81,6 +81,33 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
         self.assertEqual(args[3][-1][0]["callback_data"], "bp_cat_page:1:v1234567:provider_chatgpt")
 
 
+    def test_product_details_show_full_provider_text_and_boompay_copy(self):
+        product = self.snapshot["products"][22]
+        product.update({
+            "duration": "1 شهر",
+            "warranty": "3 يوم",
+            "available": True,
+            "stock": 3,
+            "description": "التنسيق: البريد الإلكتروني|كلمة المرور|2FA",
+            "instructions": "📌 تعليمات الحصول على 2FA OTP\\n1️⃣ الدخول إلى الموقع: 2FA.LIVE\\n2️⃣ انسخ سر المصادقة الثنائية.",
+            "notes": "⚠️ ملاحظات المنتج\\n• اقرأ الشروط جيدًا.",
+        })
+        with patch.object(bot, "get_boompay_catalog", return_value=self.snapshot), patch.object(bot, "edit") as edit:
+            bot.handle_cb("100", 100, 1, "bp_item:22:v1234567:1:provider_chatgpt")
+        message = edit.call_args.args[2]
+        self.assertIn("💎 <b>Product 22</b>", message)
+        self.assertIn("💵 السعر:", message)
+        self.assertIn("⏳ مدة الاشتراك: 1 شهر", message)
+        self.assertIn("🛡️ الضمان: 3 يوم", message)
+        self.assertIn("📦 المتاح: 3", message)
+        self.assertIn("التنسيق: البريد الإلكتروني|كلمة المرور|2FA", message)
+        self.assertIn("2FA.LIVE", message)
+        self.assertIn("⚠️ ملاحظات المنتج", message)
+        self.assertIn("⚠️ <b>مهم قبل الشراء:</b>", message)
+        self.assertIn("⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة.", message)
+        self.assertNotIn("price_usd", message)
+        self.assertNotIn("BoomPay", message)
+
     def test_numeric_category_id_and_decorative_service_name_use_product_name(self):
         item = {"provider_id": "p2", "name": "ᴄʀᴜɴᴄʜʏʀᴏʟʟ Premium", "category_name": "1", "category": "1"}
         self.assertEqual(bot.provider_category_name(item), None)
