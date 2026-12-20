@@ -444,7 +444,7 @@ def verify_telegram_webapp_init_data(init_data, expected_uid):
         supplied_hash = fields.pop('hash', '')
         auth_date = int(fields.get('auth_date', '0')); now = int(time.time())
         if not supplied_hash or now - auth_date > 86400 or auth_date > now + 60: return False
-        check_string = '\\n'.join(f'{key}={value}' for key, value in sorted(fields.items()))
+        check_string = '\n'.join(f'{key}={value}' for key, value in sorted(fields.items()))
         secret_key = hmac.new(b'WebAppData', BOT_TOKEN.encode('utf-8'), hashlib.sha256).digest()
         expected_hash = hmac.new(secret_key, check_string.encode('utf-8'), hashlib.sha256).hexdigest()
         if not hmac.compare_digest(expected_hash, supplied_hash): return False
