@@ -2302,6 +2302,37 @@ def handle(upd):
             else: send(chat_id, "❌ انت مش أدمن.")
         else: handle_text(uid, chat_id, text, m.get("chat", {}).get("type", ""))
 
+def boompay_admin_order_actions(order):
+    """Return safe admin actions for a pending provider order."""
+    state = str(order.get("provider_submission_state") or "not_submitted").strip().lower()
+    status = str(order.get("provider_order_status") or "").strip().upper()
+    if state in ("submitting", "uncertain"):
+        return False, False
+    if state == "accepted":
+        return status == "COMPLETED", False
+    return True, True
+
+
+def boompay_admin_order_status_label(order):
+    state = str(order.get("provider_submission_state") or "not_submitted").strip().lower()
+    status = str(order.get("provider_order_status") or "").strip().upper()
+    if state == "submitting":
+        return "جاري الإرسال للمزود"
+    if state == "uncertain":
+        return "نتيجة الإرسال غير مؤكدة — مراجعة مطلوبة"
+    if state == "blocked":
+        return "متوقف قبل الإرسال"
+    if state == "accepted":
+        if status == "AWAITING_ACTIVATION_INFO":
+            return "يحتاج بيانات تفعيل"
+        if status == "SUPPORT_REQUIRED":
+            return "يتطلب مراجعة دعم المزود"
+        if status == "COMPLETED":
+            return "اكتمل لدى المزود"
+        return "حالة المزود: " + (status or "مقبول")
+    return "بانتظار التنفيذ اليدوي"
+
+
 def admin_panel(chat_id):
     ps=get_list("hootpay:pending_sell"); pt=get_list("hootpay:pending_topup"); pw=get_list("hootpay:pending_withdraw"); po=get_list("hootpay:pending_orders"); bp=get_boompay_pending()
     send(chat_id, f"🛠 <b>لوحة الأدمن</b>\n\n📦 طلبات شراء معلقة: {len(po)}\n🛍 طلبات BoomPay معلقة: {len(bp)}\n⏳ بيع معلق: {len(ps)}\n⏳ شحن معلق: {len(pt)}\n⏳ سحب معلق: {len(pw)}\n📦 إجمالي المنتجات: {len(get_products())}", [
@@ -2384,12 +2415,28 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not orders:
             edit(chat_id,msg_id,"📦 لا توجد طلبات BoomPay معلقة.",[[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}]]); return
         kb=[]
+        status_lines=[]
         for order in orders[:20]:
-            label=f"{order.get('name','منتج')} — {order.get('price',0)} ج — {order.get('uid','')}"
-            kb.append([{"text":"✅ تسجيل التسليم: "+label[:35],"callback_data":"bp_admin_done:"+str(order.get('oid',''))}])
-            kb.append([{"text":"❌ رفض واسترجاع: "+str(order.get('oid','')),"callback_data":"bp_admin_no:"+str(order.get('oid',''))}])
+            oid = str(order.get("oid", ""))
+            name = str(order.get("name", "منتج"))[:55]
+            status_lines.append(
+                f"• <code>{esc(oid)}</code> — {esc(name)}: "
+                + esc(boompay_admin_order_status_label(order))
+            )
+            can_complete, can_reject = boompay_admin_order_actions(order)
+            label=f"{name} — {order.get('price',0)} ج — {order.get('uid','')}"
+            if can_complete:
+                kb.append([{"text":"✅ تسجيل التسليم: "+label[:35],"callback_data":"bp_admin_done:"+oid}])
+            if can_reject:
+                kb.append([{"text":"❌ رفض واسترجاع: "+oid,"callback_data":"bp_admin_no:"+oid}])
         kb.append([{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}])
-        edit(chat_id,msg_id,"📦 <b>طلبات BoomPay — تنفيذ يدوي</b>\\n\\nنفّذ الطلب من لوحة المزود خارج Hoot Pay أولًا. عند النجاح سجّل المرجع وبيانات التسليم. لا يوجد إرسال تلقائي للمزود.",kb)
+        body = (
+            "📦 <b>طلبات BoomPay المعلقة</b>\n\n"
+            + "\n".join(status_lines)
+            + "\n\nالتسليم اليدوي متاح للطلبات غير المرسلة فقط، أو لتسجيل بيانات التسليم بعد تأكيد اكتمال الطلب لدى المزود. "
+              "لا ترفض أو تسترد طلبًا أرسله المزود أو كانت نتيجة إرساله غير مؤكدة."
+        )
+        edit(chat_id,msg_id,body,kb)
     elif data.startswith("bp_admin_done:"):
         if chat_type != "private":
             edit(chat_id,msg_id,"⚠️ معالجة بيانات التسليم متاحة في المحادثة الخاصة مع البوت فقط."); return
