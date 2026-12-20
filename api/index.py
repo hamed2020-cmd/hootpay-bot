@@ -1660,7 +1660,7 @@ local provider_status=tostring(order.provider_order_status or ''):upper()
 if submission_state=='accepted' then
  if (ARGV[2]=='completed' and provider_status~='COMPLETED')
     or (ARGV[2]=='rejected' and provider_status~='FAILED'
-        and provider_status~='CANCELLED' and provider_status~='SUPPORT_REQUIRED') then
+        and provider_status~='CANCELLED') then
   return -5
  end
 elseif submission_state=='not_submitted' then
