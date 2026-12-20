@@ -211,8 +211,12 @@ class BoomPayClient:
     def get_balance(self) -> Any:
         return self._request("GET", "/v1/balance")
 
-    def get_orders(self) -> Any:
-        return self._request("GET", "/v1/orders")
+    def get_orders(self, limit: Optional[int] = None) -> Any:
+        if limit is None:
+            return self._request("GET", "/v1/orders")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ValueError("BoomPay orders limit must be an integer from 1 to 100.")
+        return self._request("GET", f"/v1/orders?limit={limit}")
 
     def get_order(self, code: str) -> Any:
         if not code or len(str(code)) > 160:
@@ -234,10 +238,13 @@ class BoomPayClient:
             raise ValueError("BoomPay customer_data must be an object.")
         if "input" in payload and "customer_data" in payload:
             raise ValueError("Use input or customer_data, not both.")
-        if not isinstance(idempotency_key, str) or not idempotency_key.strip() or len(idempotency_key) > 200:
-            raise ValueError("A stable idempotency key is required.")
+        if not isinstance(idempotency_key, str):
+            raise ValueError("A stable idempotency key between 8 and 128 characters is required.")
+        idempotency_key = idempotency_key.strip()
+        if not 8 <= len(idempotency_key) <= 128:
+            raise ValueError("A stable idempotency key between 8 and 128 characters is required.")
         return self._request("POST", "/v1/orders", json_body=payload,
-                             idempotency_key=idempotency_key.strip())
+                             idempotency_key=idempotency_key)
 
 
 def extract_order(payload: Any) -> Dict[str, Any]:
@@ -344,10 +351,17 @@ def normalize_product(product: Dict[str, Any]) -> Dict[str, Any]:
         product_id = product.get("product_id")
     if product_id is None or str(product_id).strip() == "":
         raise BoomPayError("A BoomPay product is missing its provider ID.")
-    try:
-        price = as_decimal(product.get("price"))
-    except ValueError:
-        raise BoomPayError("A BoomPay product has an invalid price.") from None
+    raw_price = product.get("price")
+    if raw_price is None and product.get("price_cents") is not None:
+        try:
+            price = as_decimal(product.get("price_cents")) / Decimal("100")
+        except ValueError:
+            raise BoomPayError("A BoomPay product has an invalid price.") from None
+    else:
+        try:
+            price = as_decimal(raw_price)
+        except ValueError:
+            raise BoomPayError("A BoomPay product has an invalid price.") from None
     if price < 0:
         raise BoomPayError("A BoomPay product has an invalid price.")
     # Preserve the provider's customer-facing metadata instead of reducing a
