@@ -1,0 +1,92 @@
+"""Safety tests for BoomPay provider polling and settlement decisions."""
+import unittest
+from unittest.mock import patch
+
+import api.index as bot
+
+
+class FakeProviderClient:
+    def __init__(self, payload):
+        self.payload = payload
+        self.requested_codes = []
+
+    def get_order(self, code):
+        self.requested_codes.append(code)
+        return self.payload
+
+
+class BoomPayPollingSafetyTests(unittest.TestCase):
+    def setUp(self):
+        self.order = {
+            "oid": "hoot-order-1",
+            "uid": "user-1",
+            "provider_submission_state": "accepted",
+            "provider_order_code": "BP-123",
+        }
+
+    def run_poll(self, provider_payload):
+        client = FakeProviderClient(provider_payload)
+        with patch.object(bot, "redis", object()), \
+             patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_boompay_pending", return_value=[self.order]), \
+             patch.object(bot, "claim_boompay_poll_atomic", return_value=self.order), \
+             patch.object(bot, "build_boompay_client", return_value=client), \
+             patch.object(bot, "update_boompay_provider_status_atomic") as update, \
+             patch.object(bot, "settle_boompay_order_atomic") as settle:
+            result = bot.poll_boompay_provider_orders()
+        return result, client, update, settle
+
+    def test_completed_without_delivery_never_settles_customer_order(self):
+        result, client, update, settle = self.run_poll({
+            "ok": True,
+            "order": {"code": "BP-123", "status": "COMPLETED"},
+        })
+
+        self.assertEqual(client.requested_codes, ["BP-123"])
+        self.assertEqual(result["delivery_missing"], 1)
+        self.assertEqual(result["completed"], 0)
+        settle.assert_not_called()
+        update.assert_called_once_with("hoot-order-1", "COMPLETED")
+
+    def test_completed_with_delivery_settles_with_provider_code_and_payload(self):
+        delivery = {"email": "customer@example.test", "password": "opaque"}
+        result, client, update, settle = self.run_poll({
+            "ok": True,
+            "order": {
+                "code": "BP-123",
+                "status": "COMPLETED",
+                "delivery": delivery,
+            },
+        })
+
+        self.assertEqual(result["completed"], 1)
+        settle.assert_called_once_with(
+            "hoot-order-1", "completed",
+            reference="BP-123",
+            delivery='{"email":"customer@example.test","password":"opaque"}',
+        )
+
+    def test_support_required_is_unknown_and_never_refunds(self):
+        result, client, update, settle = self.run_poll({
+            "ok": True,
+            "order": {"code": "BP-123", "status": "SUPPORT_REQUIRED"},
+        })
+
+        self.assertEqual(result["unknown"], 1)
+        self.assertEqual(result["refunded"], 0)
+        settle.assert_not_called()
+
+    def test_failed_status_refunds_only_matching_order(self):
+        result, client, update, settle = self.run_poll({
+            "ok": True,
+            "order": {"code": "BP-123", "status": "FAILED"},
+        })
+
+        self.assertEqual(result["refunded"], 1)
+        settle.assert_called_once_with(
+            "hoot-order-1", "rejected", reference="FAILED"
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
