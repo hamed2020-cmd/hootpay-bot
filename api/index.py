@@ -1521,6 +1521,9 @@ local journal_raw=redis.call('GET',KEYS[5])
 if journal_raw then
  local journal=cjson.decode(journal_raw)
  if tostring(journal.uid or '')~=ARGV[6] then return -1 end
+ if tostring(journal.action or '')~=ARGV[2]
+    or tostring(journal.reference or '')~=ARGV[3]
+    or tostring(journal.input_hash or '')~=ARGV[7] then return -3 end
  redis.call('SET',KEYS[2],journal.pending)
  redis.call('SET',KEYS[3],journal.user)
  redis.call('SET',KEYS[4],journal.history)
@@ -1577,7 +1580,8 @@ local pending_json=cjson.encode(pending)
 local user_json=cjson.encode(user)
 local history_json=cjson.encode(history)
 local journal_json=cjson.encode({
- uid=ARGV[6], action=action, pending=pending_json,
+ uid=ARGV[6], action=action, reference=ARGV[3],
+ input_hash=ARGV[7], pending=pending_json,
  user=user_json, history=history_json
 })
 redis.call('SET',KEYS[5],journal_json)
@@ -1794,12 +1798,15 @@ def settle_boompay_order_atomic(oid, action, reference="", delivery=""):
             if cipher is None:
                 return 0
             stored_delivery = cipher.encrypt(delivery.encode("utf-8")).decode("ascii")
+        input_hash = hashlib.sha256(
+            (action + "\\0" + reference + "\\0" + delivery).encode("utf-8")
+        ).hexdigest()
         return int(redis.eval(
             BOOMPAY_SETTLE_LUA,
             keys=[f"hootpay:boompay:settlement:{oid}", BOOMPAY_PENDING_KEY,
                   f"hootpay:user:{owner_uid}", BOOMPAY_HISTORY_KEY, journal_key],
             args=[oid, action, reference, stored_delivery, str(int(time.time())),
-                  owner_uid]
+                  owner_uid, input_hash]
         ))
     except Exception:
         print("BOOMPAY SETTLEMENT FAILED")
