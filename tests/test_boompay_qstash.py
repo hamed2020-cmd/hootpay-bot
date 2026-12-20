@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import json
 import unittest
+import time
 
 from api import index as app
 
@@ -90,6 +91,34 @@ class QStashVerificationTests(unittest.TestCase):
         self.assertFalse(app.verify_qstash_request(
             self.body, parts[0] + "." + payload + "." + signature, now=self.now
         ))
+
+    def test_signed_qstash_tick_is_noop_in_manual_mode(self):
+        client = app.app.test_client()
+        old_token = app.QSTASH_TOKEN
+        app.QSTASH_TOKEN = "qstash-test-token"
+        try:
+            now = int(time.time())
+            token = signed_request(
+                app.QSTASH_CURRENT_SIGNING_KEY, self.body,
+                app.QSTASH_WORKER_URL, now
+            )
+            with unittest.mock.patch.object(
+                app, "run_boompay_worker",
+                return_value={"ok": True, "mode": "manual", "submitted": 0},
+            ) as worker, unittest.mock.patch.object(
+                app, "_boompay_has_automatic_work", return_value=False
+            ), unittest.mock.patch.object(app, "publish_boompay_qstash_tick") as publish:
+                response = client.post(
+                    "/internal/boompay/qstash-worker",
+                    data=self.body,
+                    headers={"Upstash-Signature": token, "Upstash-Message-Id": "msg-1"},
+                )
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.get_json()["mode"], "manual")
+            worker.assert_called_once_with(limit=5)
+            publish.assert_not_called()
+        finally:
+            app.QSTASH_TOKEN = old_token
 
     def test_configuration_requires_exact_https_endpoint_and_both_keys(self):
         old_token = app.QSTASH_TOKEN
