@@ -134,6 +134,24 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         self.assertLess(journal_write, lua.index("redis.call('SET',KEYS[2],pending_json)"))
         self.assertLess(lua.index("redis.call('SET',KEYS[1],action)"), lua.rindex("redis.call('DEL',KEYS[5])"))
 
+    def test_settlement_journal_replay_refuses_to_overwrite_later_state(self):
+        lua = bot.BOOMPAY_SETTLE_LUA
+        self.assertIn("local function can_replay(key,before_value,target_value)", lua)
+        self.assertIn("return current==before_value or current==target_value", lua)
+        self.assertIn("if not can_replay(KEYS[2],journal.pending_before,journal.pending)", lua)
+        self.assertIn("or not can_replay(KEYS[3],journal.user_before,journal.user)", lua)
+        self.assertIn("or not can_replay(KEYS[4],journal.history_before,journal.history)", lua)
+        self.assertIn("return -4", lua)
+        self.assertIn("pending_before=pending_raw or missing", lua)
+        self.assertIn("user_before=user_raw", lua)
+        self.assertIn("history_before=history_raw or missing", lua)
+
+    def test_settlement_conflict_is_not_reported_as_unchanged_balance(self):
+        source = inspect.getsource(bot.handle_text)
+        self.assertIn("elif result==-4:", source)
+        self.assertIn("لا تعاود معالجة الطلب", source)
+        self.assertIn("لا تعاود تنفيذها قبل مراجعة حالة الطلب والرصيد", source)
+
     def test_sensitive_boompay_input_is_deleted_before_country_gate(self):
         sensitive_steps = (
             "boompay_customer_data", "boompay_api_key",
