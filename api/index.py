@@ -973,7 +973,7 @@ def boompay_catalog_metadata_diagnostic(payload):
     ]
     if not matches:
         lines.extend(["", "⚠️ لم يتم العثور على منتج ElevenLabs في رد API الحالي."])
-        return "\\n".join(lines)
+        return "\n".join(lines)
     for item in matches[:3]:
         name = str(item.get("name") or item.get("title") or "بدون اسم")[:120]
         product_id = str(item.get("id") or item.get("product_id") or "غير موجود")[:80]
@@ -999,7 +999,7 @@ def boompay_catalog_metadata_diagnostic(payload):
             )))
         else:
             lines.append("حقول واضحة للبونص/النقاط/الكوبون: غير موجودة")
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def refresh_boompay_catalog():
