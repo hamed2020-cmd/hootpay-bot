@@ -121,6 +121,37 @@ class QStashVerificationTests(unittest.TestCase):
         finally:
             app.QSTASH_TOKEN = old_token
 
+    def test_rejects_missing_or_invalid_issued_at_and_message_id_claims(self):
+        original = signed_request(
+            app.QSTASH_CURRENT_SIGNING_KEY, self.body,
+            app.QSTASH_WORKER_URL, self.now
+        )
+        header, payload, _ = original.split(".")
+        for field, value in (
+            ("iat", None),
+            ("iat", self.now + 120),
+            ("jti", ""),
+            ("jti", None),
+        ):
+            with self.subTest(field=field, value=value):
+                claims = json.loads(base64.urlsafe_b64decode(
+                    payload + "=" * (-len(payload) % 4)
+                ))
+                if value is None:
+                    claims.pop(field, None)
+                else:
+                    claims[field] = value
+                encoded = b64url(json.dumps(claims, separators=(",", ":")).encode())
+                signing_input = (header + "." + encoded).encode("ascii")
+                signature = b64url(hmac.new(
+                    app.QSTASH_CURRENT_SIGNING_KEY.encode(),
+                    signing_input, hashlib.sha256
+                ).digest())
+                self.assertFalse(app.verify_qstash_request(
+                    self.body, header + "." + encoded + "." + signature,
+                    now=self.now
+                ))
+
     def test_configuration_requires_exact_https_endpoint_and_both_keys(self):
         old_token = app.QSTASH_TOKEN
         app.QSTASH_TOKEN = "qstash-test-token"
