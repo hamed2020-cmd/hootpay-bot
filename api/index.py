@@ -2291,7 +2291,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             "",
             "⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة.",
         ])
-        edit(chat_id, msg_id, "\\n".join(detail_lines), [
+        edit(chat_id, msg_id, "\n".join(detail_lines), [
             [{"text":"🛒 شراء الآن","callback_data":f"bp_buy:{index}:{version}"}],
             [{"text":"⬅️ رجوع للقسم","callback_data":f"bp_cat_page:{page}:{version}:{category}" if category != "all" else "menu_shop"}],
         ])
