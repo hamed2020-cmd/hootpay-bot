@@ -148,6 +148,46 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         blocked.assert_called_once_with("bp-bad-data", "CUSTOMER_DATA_DECRYPTION_FAILED")
         build_client.assert_not_called()
 
+    def test_automatic_reservation_refunds_if_initial_qstash_publish_fails(self):
+        class FakeRedis:
+            def eval(self, *args, **kwargs):
+                return '{"oid":"bp-schedule-fail","uid":"123","price":25}'
+        with patch.object(bot, "redis", FakeRedis()), \
+             patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_user"), \
+             patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), \
+             patch.object(bot, "provider_idempotency_key", return_value="stable-key-123"), \
+             patch.object(bot, "publish_boompay_qstash_tick", return_value=False), \
+             patch.object(bot, "settle_boompay_order_atomic", return_value=1) as settle:
+            order, error = bot.reserve_boompay_order_atomic(
+                "123", {"provider_id": "product-1", "required_fields": []},
+                "bp-schedule-fail", "catalog-v1"
+            )
+        self.assertIsNone(order)
+        self.assertEqual(error, "scheduler")
+        settle.assert_called_once_with(
+            "bp-schedule-fail", "rejected",
+            reference="QSTASH_INITIAL_SCHEDULE_FAILED"
+        )
+
+    def test_automatic_reservation_surfaces_failed_schedule_rollback(self):
+        class FakeRedis:
+            def eval(self, *args, **kwargs):
+                return '{"oid":"bp-schedule-rollback","uid":"123","price":25}'
+        with patch.object(bot, "redis", FakeRedis()), \
+             patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_user"), \
+             patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), \
+             patch.object(bot, "provider_idempotency_key", return_value="stable-key-456"), \
+             patch.object(bot, "publish_boompay_qstash_tick", return_value=False), \
+             patch.object(bot, "settle_boompay_order_atomic", return_value=0):
+            order, error = bot.reserve_boompay_order_atomic(
+                "123", {"provider_id": "product-1", "required_fields": []},
+                "bp-schedule-rollback", "catalog-v1"
+            )
+        self.assertIsNone(order)
+        self.assertEqual(error, "scheduler_rollback_failed")
+
     def test_worker_stays_manual_and_never_submits_when_mode_is_locked(self):
         with patch.object(bot, "get_boompay_fulfillment_mode", return_value="manual"), patch.object(bot, "submit_boompay_provider_order") as submit, patch.object(bot, "poll_boompay_provider_orders") as poll:
             result = bot.run_boompay_worker()
