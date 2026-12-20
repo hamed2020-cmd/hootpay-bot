@@ -113,11 +113,11 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
                 return {"order": {"code": "BP-RECOVERED", "status": "QUEUED"}}
 
         client = Client()
-        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), \\
-             patch.object(bot, "claim_boompay_provider_submission_atomic", return_value=order), \\
-             patch.object(bot, "decrypt_boompay_customer_data", return_value={"email": "buyer@example.com"}), \\
-             patch.object(bot, "build_boompay_client", return_value=client), \\
-             patch.object(bot, "mark_boompay_submission_uncertain_atomic", return_value=True) as uncertain, \\
+        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), \
+             patch.object(bot, "claim_boompay_provider_submission_atomic", return_value=order), \
+             patch.object(bot, "decrypt_boompay_customer_data", return_value={"email": "buyer@example.com"}), \
+             patch.object(bot, "build_boompay_client", return_value=client), \
+             patch.object(bot, "mark_boompay_submission_uncertain_atomic", return_value=True) as uncertain, \
              patch.object(bot, "mark_boompay_submission_accepted_atomic", return_value=True) as accepted:
             first = bot.submit_boompay_provider_order("bp-uncertain-retry")
             second = bot.submit_boompay_provider_order("bp-uncertain-retry")
