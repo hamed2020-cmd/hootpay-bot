@@ -2336,7 +2336,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         kb = []
         for index, item in enumerate(products):
             category = boompay_product_category(item, overrides)
-            label = BOOMPAY_CATEGORIES.get(category, BOOMPAY_CATEGORIES["other"])
+            label = boompay_category_labels(snapshot).get(category, category)
             name = str(item.get("name") or item.get("provider_id") or "منتج")[:34]
             kb.append([{"text":f"{name} — {label}", "callback_data":f"bp_admin_product:{index}:{version}"}])
         kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
