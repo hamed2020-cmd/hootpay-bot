@@ -5,10 +5,12 @@ on:
     branches:
       - main
       - feature/boompay-integration
+      - feature/boompay-catalog-fixes
   pull_request:
     branches:
       - main
       - feature/boompay-integration
+      - feature/boompay-catalog-fixes
 
 jobs:
   python-tests:
