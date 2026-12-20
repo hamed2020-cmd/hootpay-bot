@@ -1,6 +1,6 @@
 # BoomPay Integration — Technical Review and Implementation Plan
 
-Status: BoomPay admin configuration, cached catalog, customer storefront, Manual-only order reservation, admin fulfillment/rejection, and exactly-once refund flow are implemented on `feature/boompay-integration`. Automatic provider order submission remains disabled. Production has not been deployed.
+Status: BoomPay admin configuration, cached catalog, customer storefront, Manual-only order reservation, admin fulfillment/rejection, and exactly-once refund flow are implemented on `feature/boompay-catalog-fixes`. Automatic provider order submission remains disabled. Production has not been deployed.
 
 ## Approved business settings
 
@@ -8,7 +8,7 @@ Status: BoomPay admin configuration, cached catalog, customer storefront, Manual
 - Hoot Pay API customer margin: **3%**.
 - Currency policy: automatic USD → EGP rate lookup ("live" selection).
 - Catalog: **BoomPay products only** for the customer storefront.
-- Production branch `main` must remain untouched. Work is isolated on `feature/boompay-integration`.
+- Production branch `main` must remain untouched. Work is isolated on `feature/boompay-catalog-fixes`.
 
 ## Repository review
 
@@ -153,15 +153,19 @@ BoomPay's supplied OpenAPI does not document a provider webhook. Automatic deliv
 
 Never put any of these secrets in source code, commits, issues, or chat messages. Add them through the deployment platform's environment-variable settings.
 
-## Safety gates before production checkout is enabled
+## Remaining gates before production activation
 
-1. Confirm the hosting target (Vercel or the separate Gunicorn/Procfile deployment).
-2. The final price rounding policy is confirmed: nearest piastre (0.01 EGP), decimal `ROUND_HALF_UP`. The helper applies this by default.
-3. Confirm how customers fund Hoot Pay wallets and whether Telegram and API customers share the existing wallet or use separate wallet ledgers.
-4. Confirm the provider account is funded and obtain its API key through a secure environment-variable channel.
-5. Implement and test atomic wallet reservations, idempotent provider order creation, duplicate webhook/update handling, and exactly-once refunds.
-6. Add tests for provider error cases, unavailable stock, missing required input, stale FX data, Redis outage, and order delivery visibility.
-7. Keep the integration disabled until credentials, persistent storage, polling, and accounting tests pass.
+The core Manual Telegram storefront, durable reservation/refund path, provider adapter, customer-input encryption, and automated unit-test coverage are implemented on `feature/boompay-catalog-fixes`. The remaining gates are operational or provider-dependent:
+
+1. Configure the reseller API credential securely in the private admin flow, confirm the provider's actual authentication scheme, and run the read-only connection test.
+2. Verify the live catalog schema, availability/stock fields, reseller account, and exchange-rate service against the real account.
+3. Run the complete Manual Telegram order, admin fulfillment, delivery retrieval, and rejection/refund lifecycle against the configured durable Redis account without using real customer funds.
+4. Confirm the Vercel production target and verify the QStash token, both signing keys, exact worker URL, and an actual signed delivery. The initial QStash publish trigger from a newly reserved order is not wired in this branch.
+5. Obtain a documented BoomPay test product/account and complete a safe provider sandbox lifecycle test before any automatic activation.
+6. Obtain BoomPay's documented `AWAITING_ACTIVATION_INFO` follow-up endpoint and request schema; do not implement this state by guessing.
+7. Verify the reseller wallet is funded before any future Automatic activation. Automatic remains hard-locked to Manual.
+
+The 3% Hoot Pay API margin helper exists, but authenticated API customer checkout and its wallet/ledger integration are not implemented. Do not advertise the API-channel price as an available checkout path.
 
 ## Initial review conclusion
 
