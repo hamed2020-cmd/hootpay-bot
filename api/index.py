@@ -1520,6 +1520,10 @@ for i,v in ipairs(pending) do
  if tostring(v.oid)==ARGV[1] then idx,order=i,v break end
 end
 if not idx then return 0 end
+-- Bind the user balance key to the uid stored in the live pending order.
+-- The Python pre-read is only used to select the Redis key; it is not trusted
+-- as authority if the pending record changed before this Lua script ran.
+if tostring(order.uid or '')~=ARGV[6] then return -1 end
 local user_raw=redis.call('GET',KEYS[3])
 if not user_raw then return -1 end
 local user=cjson.decode(user_raw)
@@ -1735,8 +1739,11 @@ def settle_boompay_order_atomic(oid, action, reference="", delivery=""):
     if (action == "completed" and (len(reference) > 160 or not delivery or len(delivery) > 2000)) or (action == "rejected" and len(reference) > 300):
         return 0
     try:
-        order = next((x for x in get_boompay_pending() if str(x.get("oid")) == str(oid)), None)
-        if not order:
+        order = next((x for x in get_boompay_pending()
+                      if isinstance(x, dict) and str(x.get("oid")) == str(oid)), None)
+        # get_boompay_pending may switch to process-local fallback if its Redis
+        # read fails. Never continue a financial write after that transition.
+        if REDIS_DOWN or not isinstance(order, dict) or not str(order.get("uid", "")):
             return 0
         stored_delivery = ""
         if action == "completed":
@@ -1748,7 +1755,8 @@ def settle_boompay_order_atomic(oid, action, reference="", delivery=""):
             BOOMPAY_SETTLE_LUA,
             keys=[f"hootpay:boompay:settlement:{oid}", BOOMPAY_PENDING_KEY,
                   f"hootpay:user:{order['uid']}", BOOMPAY_HISTORY_KEY],
-            args=[str(oid), action, reference, stored_delivery, str(int(time.time()))]
+            args=[str(oid), action, reference, stored_delivery, str(int(time.time())),
+                  str(order["uid"])]
         ))
     except Exception:
         print("BOOMPAY SETTLEMENT FAILED")
