@@ -156,7 +156,7 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         self.assertIn("provider_status~='COMPLETED'", lua)
         self.assertIn("provider_status~='FAILED'", lua)
         self.assertIn("provider_status~='CANCELLED'", lua)
-        self.assertIn("provider_status~='SUPPORT_REQUIRED'", lua)
+        self.assertNotIn("provider_status~='SUPPORT_REQUIRED'", lua)
         self.assertIn("submission_state=='not_submitted'", lua)
         self.assertIn("order.status or '')~='awaiting_manual_fulfillment'", lua)
         self.assertRegex(lua, r"else\s+return -5")
@@ -574,6 +574,18 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
                 result = bot.poll_boompay_provider_orders()
             self.assertEqual(result[expected_key], 1)
             settle.assert_not_called()
+
+    def test_polling_keeps_support_required_unsettled_for_manual_review(self):
+        order = {"oid": "bp-support", "provider_submission_state": "accepted",
+                 "provider_order_code": "provider-support"}
+        class Client:
+            def get_order(self, code):
+                return {"order": {"code": code, "status": "SUPPORT_REQUIRED"}}
+        with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), patch.object(bot, "get_boompay_pending", return_value=[order]), patch.object(bot, "claim_boompay_poll_atomic", return_value=order), patch.object(bot, "build_boompay_client", return_value=Client()), patch.object(bot, "update_boompay_provider_status_atomic", return_value=True), patch.object(bot, "settle_boompay_order_atomic") as settle:
+            result = bot.poll_boompay_provider_orders()
+        self.assertEqual(result["unknown"], 1)
+        settle.assert_not_called()
+
 
     def test_polling_refunds_failed_provider_order_exactly_once(self):
         order = {"oid": "bp-4", "provider_submission_state": "accepted",
