@@ -1715,8 +1715,8 @@ def classify_boompay_product(item):
 
     # For services not in the known alias list, use the leading service name in
     # the provider's product title. Do not collapse unrelated services into "other".
-    cleaned = re.sub(r"^(?:حساب|اشتراك|كود|بطاقة|تفعيل)\\s+", "", name, flags=re.I).strip()
-    first = re.split(r"\\s*(?:[-|:：•()]|\\|)\\s*", cleaned, maxsplit=1)[0].strip()
+    cleaned = re.sub(r"^(?:حساب|اشتراك|كود|بطاقة|تفعيل)\s+", "", name, flags=re.I).strip()
+    first = re.split(r"\s*(?:[-|:：•()]|\|)\s*", cleaned, maxsplit=1)[0].strip()
     words = first.split()
     label = " ".join(words[:2]) if words else (name or "خدمات أخرى")
     return provider_category_key(label[:60])
