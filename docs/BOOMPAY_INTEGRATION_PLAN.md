@@ -160,7 +160,7 @@ The core Manual Telegram storefront, durable reservation/refund path, provider a
 1. Configure the reseller API credential securely in the private admin flow, confirm the provider's actual authentication scheme, and run the read-only connection test.
 2. Verify the live catalog schema, availability/stock fields, reseller account, and exchange-rate service against the real account.
 3. Run the complete Manual Telegram order, admin fulfillment, delivery retrieval, and rejection/refund lifecycle against the configured durable Redis account without using real customer funds.
-4. Confirm the Vercel production target and verify the QStash token, both signing keys, exact worker URL, and an actual signed delivery. The initial QStash publish trigger is wired after successful reservation with a stable per-order deduplication ID; it is intentionally a no-op while the effective mode remains hard-locked to Manual.
+4. The Vercel Preview deployment and a signed QStash delivery to `/internal/boompay/qstash-worker` were verified on 2026-12-20 (HTTP 200). The recurring five-minute QStash watchdog schedule remains to be created and verified externally. The initial per-order publish trigger is wired after successful reservation with a stable deduplication ID and is intentionally a no-op while the effective mode remains hard-locked to Manual.
 5. Obtain a documented BoomPay test product/account and complete a safe provider sandbox lifecycle test before any automatic activation.
 6. Obtain BoomPay's documented `AWAITING_ACTIVATION_INFO` follow-up endpoint and request schema; do not implement this state by guessing.
 7. Verify the reseller wallet is funded before any future Automatic activation. Automatic remains hard-locked to Manual.
@@ -213,7 +213,7 @@ Automatic means automatic submission and tracking; it does not guarantee instant
 - The feature branch includes a QStash-signature-protected POST /internal/boompay/qstash-worker endpoint; QStash schedules delayed follow-up calls while automatic provider orders remain active.
 - It polls only accepted provider orders with a stored provider order code, uses a per-order Redis claim with a minimum five-second interval, and never creates provider orders.
 - COMPLETED requires delivery data before settlement; FAILED/CANCELLED use the existing atomic refund path. SUPPORT_REQUIRED and unknown/pending states do not settle automatically and require manual review.
-- Checkout invokes the initial QStash trigger after a successful reservation, and the QStash endpoint invokes the existing guarded worker, verifies the signed raw body and exact destination, and deduplicates successor messages. The initial trigger has a stable per-order deduplication ID and is skipped in Manual mode. Automatic remains locked to Manual; QStash credentials and a live delivery still require configuration/verification.
+- Checkout invokes the initial QStash trigger after a successful reservation, and the QStash endpoint invokes the existing guarded worker, verifies the signed raw body and exact destination, and deduplicates successor messages. The initial trigger has a stable per-order deduplication ID and is skipped in Manual mode. A signed delivery to the deployed Preview route returned HTTP 200 on 2026-12-20. The recurring watchdog schedule has not yet been created or verified. Automatic remains locked to Manual.
 - AWAITING_ACTIVATION_INFO remains blocked until BoomPay supplies its follow-up endpoint and schema.
 ## Automatic submission dispatcher stage
 
@@ -227,11 +227,11 @@ Automatic means automatic submission and tracking; it does not guarantee instant
 - QStash request verification checks the HS256 signature against current and next signing keys, issuer, exact destination URL, expiration/not-before, and the raw request-body digest.
 - The worker schedules a deduplicated follow-up only while eligible automatic orders remain. The default delay is 10 seconds (configurable from 5 to 300 seconds); the chain stops when no eligible work remains or effective mode is Manual. Stale `submitting` reservations are revisited after the 90-second claim lease expires, reusing the same persisted provider idempotency key.
 - Removed the persistent worker script, Docker deployment files, and their CI tests/build step. CI now compiles the app and runs unit tests only.
-- Admin readiness checks the presence and shape of QStash configuration but cannot prove live QStash delivery. Automatic remains hard-locked to Manual.
+- Admin readiness checks the presence and shape of QStash environment configuration but cannot prove that the recurring watchdog schedule exists. A signed delivery to the Preview route was verified on 2026-12-20; the recurring schedule remains an external pending task. Automatic remains hard-locked to Manual.
 
 ## Protected worker trigger
 
 - Added POST /internal/boompay/qstash-worker, protected by QStash request signatures, to coordinate automatic submissions and provider polling.
 - The worker is an explicit no-op in Manual mode. When the global Automatic gate is open, it considers not_submitted, uncertain, stale submitting, and accepted orders; stale submitting reservations are eligible again after the 90-second claim lease expires.
 - In-flight submissions use atomic claims and a 90-second lease; uncertain retries are delayed at least 30 seconds and reuse the exact persisted idempotency key.
-- QStash credentials must be added to Vercel and a signed delivery verified. Automatic remains locked until the separate provider lifecycle and financial-safety gates are reviewed.
+- QStash credentials and the exact worker URL are configured, and a signed delivery to the Preview route returned HTTP 200 on 2026-12-20. The recurring watchdog schedule is not yet configured. Automatic remains locked until the separate provider lifecycle and financial-safety gates are reviewed.
