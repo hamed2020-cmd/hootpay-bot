@@ -151,9 +151,9 @@ class QStashWorkerLifecycleTests(unittest.TestCase):
             )
         self.assertEqual(response.status_code, 200)
         publish.assert_called_once()
-        dedupe, delay = publish.call_args.args
+        (dedupe,) = publish.call_args.args
         self.assertTrue(dedupe.startswith("hootpay-boomp-"))
-        self.assertEqual(delay, "17s")
+        self.assertEqual(publish.call_args.kwargs.get("delay"), "17s")
 
     def test_manual_mode_does_not_reschedule_worker_chain(self):
         from unittest.mock import patch
