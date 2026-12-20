@@ -1517,7 +1517,11 @@ local user=cjson.decode(user_raw)
 local action=ARGV[2]
 if ARGV[6]=='manual' then
  local submission_state=tostring(order.provider_submission_state or '')
- if submission_state=='submitting' or submission_state=='uncertain' or submission_state=='accepted' then
+ local provider_status=tostring(order.provider_order_status or ''):upper()
+ if submission_state=='submitting' or submission_state=='uncertain' then
+  return -4
+ end
+ if submission_state=='accepted' and (action~='completed' or provider_status~='COMPLETED') then
   return -4
  end
 end
@@ -2393,8 +2397,12 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         order=next((x for x in get_boompay_pending() if str(x.get("oid"))==oid),None)
         if not order:
             edit(chat_id,msg_id,"الطلب غير موجود أو اتعالج بالفعل."); return
-        if order.get("provider_submission_state") in ("submitting", "uncertain", "accepted"):
-            edit(chat_id,msg_id,"⚠️ نتيجة طلب المزود غير محسومة أو تم قبوله بالفعل. لا تسجل تسليمًا يدويًا ولا ترفض/تسترد المبلغ قبل مراجعة حالة الطلب لدى BoomPay.")
+        submission_state = order.get("provider_submission_state")
+        provider_status = str(order.get("provider_order_status") or "").strip().upper()
+        if submission_state in ("submitting", "uncertain") or (
+            submission_state == "accepted" and provider_status != "COMPLETED"
+        ):
+            edit(chat_id,msg_id,"⚠️ لا يمكن تسجيل التسليم يدويًا قبل تأكيد أن BoomPay أكمل الطلب. راجع حالة الطلب لدى المزود أولًا.")
             return
         save_state(uid,{"step":"boompay_fulfill","oid":oid})
         customer_data=decrypt_boompay_customer_data(order)
@@ -2416,7 +2424,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not order:
             edit(chat_id,msg_id,"الطلب غير موجود أو اتعالج بالفعل."); return
         if order.get("provider_submission_state") in ("submitting", "uncertain", "accepted"):
-            edit(chat_id,msg_id,"⚠️ نتيجة طلب المزود غير محسومة أو تم قبوله بالفعل. لا ترفض الطلب ولا تسترد المبلغ قبل مراجعة حالة الطلب لدى BoomPay.")
+            edit(chat_id,msg_id,"⚠️ لا يمكن رفض/استرداد طلب أُرسل إلى المزود أو كانت نتيجة إرساله غير محسومة. راجع حالة الطلب لدى BoomPay أولًا.")
             return
         save_state(uid,{"step":"boompay_reject_reason","oid":oid})
         edit(chat_id,msg_id,"ابعت سبب رفض الطلب. سيتم إرجاع المبلغ المحجوز للعميل بعد تسجيل السبب.")
