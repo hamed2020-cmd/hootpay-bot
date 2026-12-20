@@ -135,5 +135,22 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
         self.assertEqual(order["provider_status_checked_at"], 300)
 
 
+    def test_settlement_refuses_insufficient_held_balance_without_mutation(self):
+        self.reserve()
+        user = json.loads(self.client.get(self.user_key))
+        user["held"] = 0
+        self.client.set(self.user_key, json.dumps(user))
+
+        self.assertEqual(self.settle("order-1", "rejected"), -3)
+        user_after = json.loads(self.client.get(self.user_key))
+        pending_after = json.loads(self.client.get(self.pending_key))
+        self.assertEqual(user_after["topup"], 0)
+        self.assertEqual(user_after["earnings"], 30)
+        self.assertEqual(user_after["held"], 0)
+        self.assertEqual(len(pending_after), 1)
+        self.assertIsNone(self.client.get(self.marker_key))
+        self.assertIsNone(self.client.get(self.history_key))
+
+
 if __name__ == "__main__":
     unittest.main()
