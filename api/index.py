@@ -2258,59 +2258,40 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         item=products[index]
         stock = item.get("stock")
         stock_text = "غير محدد" if stock is None else str(stock)
-        status_text = "متاح" if item.get("available") is True else "غير متاح حاليًا"
+        status_text = "متاح الآن" if item.get("available") is True else "غير متاح حاليًا"
         detail_lines = [
-            f"🛍 <b>{esc(item.get('name') or item.get('provider_id'))}</b>",
+            f"💎 <b>{esc(item.get('name') or item.get('provider_id'))}</b>",
             "━━━━━━━━━━━━━━━━━━",
-            f"💰 <b>السعر:</b> {esc(item.get('customer_price_egp'))} جنيه",
+            f"💵 السعر: <b>{esc(item.get('customer_price_egp'))} ج.م</b>",
         ]
         if item.get("duration") is not None:
-            detail_lines.append(f"⏳ <b>المدة:</b> {esc(item.get('duration'))}")
+            detail_lines.append(f"⏳ مدة الاشتراك: {esc(item.get('duration'))}")
         if item.get("warranty") is not None:
-            detail_lines.append(f"🛡 <b>الضمان:</b> {esc(item.get('warranty'))}")
+            detail_lines.append(f"🛡️ الضمان: {esc(item.get('warranty'))}")
         detail_lines.extend([
-            f"📌 <b>الحالة:</b> {status_text}",
-            f"📦 <b>المخزون:</b> {esc(stock_text)}",
+            f"🟢 الحالة: <b>{status_text}</b>" if item.get("available") is True else f"🔴 الحالة: <b>{status_text}</b>",
+            f"📦 المتاح: {esc(stock_text)}",
             "━━━━━━━━━━━━━━━━━━",
         ])
 
-        # Keep the same customer-facing information sections as the provider
-        # product card, while omitting provider identity and wholesale USD cost.
-        detail_fields = [
-            ("description", "📝 الوصف"),
-            ("instructions", "📋 تعليمات الحصول على الخدمة / OTP"),
-            ("delivery_instructions", "📦 تعليمات التسليم"),
-            ("usage_instructions", "ℹ️ طريقة الاستخدام"),
-            ("how_to_use", "ℹ️ طريقة الاستخدام"),
-            ("notes", "📎 ملاحظات المنتج"),
-            ("terms", "⚠️ الشروط والتحذيرات"),
-        ]
-        shown_fields = set()
-        for field, label in detail_fields:
+        # Provider-supplied text is displayed verbatim (HTML-escaped only).
+        # Keep the provider's original description/instructions/notes intact.
+        description = item.get("description")
+        if isinstance(description, str) and description.strip():
+            detail_lines.extend(["📝 <b>الوصف</b>", esc(description)])
+        for field in ("instructions", "delivery_instructions", "usage_instructions", "how_to_use", "notes", "terms"):
             value = item.get(field)
-            if field in shown_fields:
-                continue
-            if isinstance(value, (str, int, float)) and str(value).strip():
-                detail_lines.extend(["", f"<b>{label}:</b>", esc(value)])
-                shown_fields.add(field)
-        required = item.get("required_fields") or []
-        if required:
-            detail_lines.extend([
-                "",
-                "🧾 <b>البيانات المطلوبة لإتمام الطلب:</b>",
-                esc("، ".join(str(value) for value in required)),
-            ])
-        input_key = item.get("input_key")
-        if input_key and not required:
-            detail_lines.extend(["", "🧾 <b>البيانات المطلوبة:</b>", esc(input_key)])
-        delivery_type = item.get("delivery_type") or item.get("fulfillment")
-        if delivery_type:
-            delivery_label = {"supplier": "تسليم إلكتروني", "local": "تنفيذ بواسطة المتجر"}.get(
-                str(delivery_type).lower(), str(delivery_type)
-            )
-            detail_lines.extend(["", f"🚚 <b>طريقة التسليم:</b> {esc(delivery_label)}"])
-        detail_lines.extend(["", "━━━━━━━━━━━━━━━━━━", "بعد إرسال الطلب، ستتم مراجعته من الإدارة وتنفيذه."])
-        edit(chat_id, msg_id, "\n".join(detail_lines), [
+            if isinstance(value, str) and value.strip() and value != description:
+                detail_lines.extend(["━━━━━━━━━━━━━━━━", esc(value)])
+
+        detail_lines.extend([
+            "",
+            "━━━━━━━━━━━━━━━━",
+            "⚠️ <b>مهم قبل الشراء:</b> اقرأ وصف المنتج جيدًا وتأكد أن المدة والضمان وطريقة التسليم مناسبة لك.",
+            "",
+            "⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة.",
+        ])
+        edit(chat_id, msg_id, "\\n".join(detail_lines), [
             [{"text":"🛒 شراء الآن","callback_data":f"bp_buy:{index}:{version}"}],
             [{"text":"⬅️ رجوع للقسم","callback_data":f"bp_cat_page:{page}:{version}:{category}" if category != "all" else "menu_shop"}],
         ])
