@@ -165,6 +165,36 @@ class QStashVerificationTests(unittest.TestCase):
             app.QSTASH_TOKEN = old_token
 
 
+    def test_signed_recovery_tick_runs_once_without_spawning_another_chain(self):
+        client = app.app.test_client()
+        old_token = app.QSTASH_TOKEN
+        app.QSTASH_TOKEN = "qstash-test-token"
+        body = b'{"task":"recovery"}'
+        try:
+            now = int(time.time())
+            token = signed_request(
+                app.QSTASH_CURRENT_SIGNING_KEY, body,
+                app.QSTASH_WORKER_URL, now
+            )
+            with patch.object(
+                app, "run_boompay_worker",
+                return_value={"ok": True, "mode": "automatic", "submitted": 1},
+            ) as worker, patch.object(
+                app, "_boompay_has_automatic_work", return_value=True
+            ) as has_work, patch.object(app, "publish_boompay_qstash_tick") as publish:
+                response = client.post(
+                    "/internal/boompay/qstash-worker",
+                    data=body,
+                    headers={"Upstash-Signature": token, "Upstash-Message-Id": "recovery-1"},
+                )
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.get_json()["submitted"], 1)
+            worker.assert_called_once_with(limit=5)
+            has_work.assert_not_called()
+            publish.assert_not_called()
+        finally:
+            app.QSTASH_TOKEN = old_token
+
     def test_initial_order_tick_is_skipped_while_fulfillment_is_manual(self):
         order = {"oid": "order-123"}
         with patch.object(app, "get_boompay_fulfillment_mode", return_value="manual"), \
