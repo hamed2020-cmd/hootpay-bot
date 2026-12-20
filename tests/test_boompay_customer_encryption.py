@@ -93,6 +93,48 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         self.assertEqual(client.key, "same-key")
         uncertain.assert_called_once_with("bp-uncertain")
 
+    def test_uncertain_retry_reuses_identical_payload_and_idempotency_key(self):
+        order = {
+            "oid": "bp-uncertain-retry", "provider_id": "product-12",
+            "provider_idempotency_key": "persisted-same-key",
+            "delivery_type": "supplier", "input_key": "email",
+            "required_fields": ["email"], "required_fields_json": "[\"email\"]",
+            "customer_data_enc": "encrypted",
+        }
+
+        class Client:
+            def __init__(self):
+                self.calls = []
+
+            def create_order(self, payload, key):
+                self.calls.append((payload.copy(), key))
+                if len(self.calls) == 1:
+                    raise bot.BoomPayUncertainResult("response timed out")
+                return {"order": {"code": "BP-RECOVERED", "status": "QUEUED"}}
+
+        client = Client()
+        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), \\
+             patch.object(bot, "claim_boompay_provider_submission_atomic", return_value=order), \\
+             patch.object(bot, "decrypt_boompay_customer_data", return_value={"email": "buyer@example.com"}), \\
+             patch.object(bot, "build_boompay_client", return_value=client), \\
+             patch.object(bot, "mark_boompay_submission_uncertain_atomic", return_value=True) as uncertain, \\
+             patch.object(bot, "mark_boompay_submission_accepted_atomic", return_value=True) as accepted:
+            first = bot.submit_boompay_provider_order("bp-uncertain-retry")
+            second = bot.submit_boompay_provider_order("bp-uncertain-retry")
+
+        self.assertEqual(first, {"status": "uncertain"})
+        self.assertEqual(second, {"status": "accepted", "provider_status": "QUEUED"})
+        self.assertEqual(len(client.calls), 2)
+        self.assertEqual(client.calls[0], client.calls[1])
+        self.assertEqual(client.calls[0], (
+            {"product_id": "product-12", "quantity": 1, "input": "buyer@example.com"},
+            "persisted-same-key",
+        ))
+        uncertain.assert_called_once_with("bp-uncertain-retry")
+        accepted.assert_called_once_with(
+            "bp-uncertain-retry", {"code": "BP-RECOVERED", "status": "QUEUED"}
+        )
+
     def test_submission_blocks_on_customer_data_decryption_failure_before_provider_call(self):
         order = {
             "oid": "bp-bad-data", "provider_id": "product-11",
