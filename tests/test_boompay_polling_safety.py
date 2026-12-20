@@ -66,10 +66,10 @@ class BoomPayPollingSafetyTests(unittest.TestCase):
             delivery='{"email":"customer@example.test","password":"opaque"}',
         )
 
-    def test_support_required_is_unknown_and_never_refunds(self):
+    def test_unknown_provider_status_never_refunds(self):
         result, client, update, settle = self.run_poll({
             "ok": True,
-            "order": {"code": "BP-123", "status": "SUPPORT_REQUIRED"},
+            "order": {"code": "BP-123", "status": "NEW_PROVIDER_STATE"},
         })
 
         self.assertEqual(result["unknown"], 1)
