@@ -696,5 +696,20 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         self.assertIn("if pending_before==missing then redis.call('DEL',KEYS[2])", lua)
         self.assertIn("else redis.call('SET',KEYS[2],pending_before) end", lua)
 
+
+    def test_checkout_does_not_publish_qstash_while_manual_mode_is_locked(self):
+        order = {"oid": "bp-manual"}
+        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="manual"), \\
+             patch.object(bot, "publish_boompay_qstash_tick") as publish:
+            self.assertTrue(bot.start_boompay_qstash_for_order(order))
+        publish.assert_not_called()
+
+    def test_checkout_publishes_initial_qstash_tick_only_for_automatic_mode(self):
+        order = {"oid": "bp-auto-123"}
+        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), \\
+             patch.object(bot, "publish_boompay_qstash_tick", return_value=True) as publish:
+            self.assertTrue(bot.start_boompay_qstash_for_order(order))
+        publish.assert_called_once_with("boompay-order-bp-auto-123-initial", delay="1s")
+
 if __name__ == "__main__":
     unittest.main()
