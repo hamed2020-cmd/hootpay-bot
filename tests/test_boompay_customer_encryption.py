@@ -62,6 +62,38 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         self.assertIsNone(order)
         self.assertEqual(error, "database")
 
+    def test_settlement_stops_if_pending_read_falls_back_to_memory(self):
+        class FakeRedis:
+            def eval(self, *args, **kwargs):
+                raise AssertionError("settlement Lua must not run after Redis fallback")
+        def failed_pending_read():
+            bot.REDIS_DOWN = True
+            return [{"oid": "bp-1", "uid": "42", "price": 10}]
+        with patch.object(bot, "redis", FakeRedis()), \
+             patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_boompay_pending", side_effect=failed_pending_read):
+            result = bot.settle_boompay_order_atomic("bp-1", "rejected", reference="reason")
+        self.assertEqual(result, 0)
+
+    def test_settlement_binds_balance_key_to_live_pending_order_owner(self):
+        class FakeRedis:
+            def __init__(self):
+                self.call = None
+            def eval(self, script, keys, args):
+                self.call = (script, keys, args)
+                return 1
+        fake = FakeRedis()
+        order = {"oid": "bp-2", "uid": "42", "price": 10,
+                 "use_top": 10, "use_earn": 0}
+        with patch.object(bot, "redis", fake), patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_boompay_pending", return_value=[order]):
+            result = bot.settle_boompay_order_atomic("bp-2", "rejected", reference="reason")
+        self.assertEqual(result, 1)
+        self.assertEqual(fake.call[1][2], "hootpay:user:42")
+        self.assertEqual(fake.call[2][0], "bp-2")
+        self.assertEqual(fake.call[2][5], "42")
+        self.assertIn("tostring(order.uid or '')~=ARGV[6]", fake.call[0])
+
     def test_customer_data_round_trip(self):
         cipher = Fernet(Fernet.generate_key())
         with patch.object(bot, "boompay_fernet", return_value=cipher):
