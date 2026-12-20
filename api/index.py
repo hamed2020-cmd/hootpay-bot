@@ -1511,12 +1511,9 @@ return cjson.encode(order)
 """
 
 BOOMPAY_SETTLE_LUA = """
-local marker=redis.call('GET',KEYS[1])
-if marker then return 2 end
-
--- A journal contains the complete post-settlement snapshots. If a Redis
--- write failed after the journal was saved, a retry replays these snapshots
--- instead of applying the refund/held-balance adjustment a second time.
+-- A journal takes precedence over the marker: the previous attempt may have
+-- committed all snapshots but failed while deleting the journal. Replaying is
+-- idempotent and lets the caller safely finish its customer notification.
 local journal_raw=redis.call('GET',KEYS[5])
 if journal_raw then
  local journal=cjson.decode(journal_raw)
@@ -1531,6 +1528,9 @@ if journal_raw then
  redis.call('DEL',KEYS[5])
  return 1
 end
+
+local marker=redis.call('GET',KEYS[1])
+if marker then return 2 end
 
 local pending_raw=redis.call('GET',KEYS[2])
 local pending=pending_raw and cjson.decode(pending_raw) or {}
