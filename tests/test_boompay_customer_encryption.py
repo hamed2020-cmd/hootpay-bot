@@ -158,6 +158,43 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
             delete_message.assert_not_called()
             country_prompt.assert_called_once_with("42")
 
+    def test_telegram_sender_reports_api_delivery_failure(self):
+        class Response:
+            ok = True
+            def __init__(self, payload):
+                self.payload = payload
+            def json(self):
+                return self.payload
+        with patch.object(bot.requests, "post", return_value=Response({"ok": True})):
+            self.assertTrue(bot.tg("sendMessage", {"chat_id": "42", "text": "ok"}))
+        with patch.object(bot.requests, "post", return_value=Response({"ok": False})):
+            self.assertFalse(bot.tg("sendMessage", {"chat_id": "42", "text": "no"}))
+        with patch.object(bot.requests, "post", side_effect=OSError("network")):
+            self.assertFalse(bot.tg("sendMessage", {"chat_id": "42", "text": "no"}))
+
+    def test_long_order_history_is_sent_as_plain_text_chunks(self):
+        sent = []
+        def fake_tg(method, payload):
+            sent.append((method, payload))
+            return True
+        content = ("بيانات طلب\n" + ("<credential>&" * 500))
+        with patch.object(bot, "tg", side_effect=fake_tg):
+            self.assertTrue(bot.send_long_plain("42", content, max_length=900))
+        self.assertGreater(len(sent), 1)
+        self.assertTrue(all(method == "sendMessage" for method, _ in sent))
+        self.assertTrue(all(len(payload["text"]) <= 900 for _, payload in sent))
+        self.assertTrue(all("parse_mode" not in payload for _, payload in sent))
+        self.assertEqual("".join(payload["text"] for _, payload in sent).replace("\\n", ""), content.replace("\\n", ""))
+
+    def test_order_history_is_not_served_from_memory_when_redis_is_unavailable(self):
+        with patch.object(bot, "is_country_confirmed", return_value=True), \
+             patch.object(bot, "redis", None), patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_user") as get_user, patch.object(bot, "send") as send:
+            bot.handle_text("42", "42", "طلباتي", "private", 10)
+        get_user.assert_not_called()
+        send.assert_called_once()
+        self.assertIn("غير متاح", send.call_args.args[1])
+
     def test_customer_data_round_trip(self):
         cipher = Fernet(Fernet.generate_key())
         with patch.object(bot, "boompay_fernet", return_value=cipher):
