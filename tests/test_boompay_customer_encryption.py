@@ -405,20 +405,26 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         submit.assert_called_once_with("due-submission")
 
     def test_worker_revisits_inflight_submission_after_possible_crash(self):
-        order = {"oid": "bp-inflight", "provider_submission_state": "submitting"}
+        order = {"oid": "bp-inflight", "provider_submission_state": "submitting",
+                 "submission_started_at": 900}
         with patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), \
+             patch.object(bot, "time") as clock, \
              patch.object(bot, "get_boompay_pending", return_value=[order]), \
              patch.object(bot, "submit_boompay_provider_order", return_value={"status": "not_claimed"}) as submit, \
              patch.object(bot, "poll_boompay_provider_orders", return_value={"ok": True}):
+            clock.time.return_value = 1000
             result = bot.run_boompay_worker()
         self.assertEqual(result["not_claimed"], 1)
         submit.assert_called_once_with("bp-inflight")
 
     def test_automatic_work_detection_keeps_worker_alive_for_inflight_submission(self):
-        order = {"oid": "bp-inflight", "provider_submission_state": "submitting"}
+        order = {"oid": "bp-inflight", "provider_submission_state": "submitting",
+                 "submission_started_at": 900}
         with patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), \
+             patch.object(bot, "time") as clock, \
              patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), \
              patch.object(bot, "get_boompay_pending", return_value=[order]):
+            clock.time.return_value = 1000
             self.assertTrue(bot._boompay_has_automatic_work())
 
     def test_provider_submission_dispatcher_is_locked_in_manual_mode(self):
