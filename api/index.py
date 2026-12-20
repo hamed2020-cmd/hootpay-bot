@@ -1682,10 +1682,15 @@ def settle_boompay_order_atomic(oid, action, reference="", delivery=""):
             return 0
         stored_delivery = ""
         if action == "completed":
+            delivery_text = str(delivery)
+            # Never mark an order completed after silently truncating its
+            # customer delivery payload. Leave oversized data unresolved.
+            if len(delivery_text) > 2000:
+                return 0
             cipher = boompay_fernet()
             if cipher is None:
                 return 0
-            stored_delivery = cipher.encrypt(str(delivery)[:2000].encode("utf-8")).decode("ascii")
+            stored_delivery = cipher.encrypt(delivery_text.encode("utf-8")).decode("ascii")
         return int(redis.eval(
             BOOMPAY_SETTLE_LUA,
             keys=[f"hootpay:boompay:settlement:{oid}", BOOMPAY_PENDING_KEY,
