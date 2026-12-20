@@ -92,6 +92,48 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
         self.assertEqual(user["held"], 120)
         self.assertEqual(len(json.loads(self.client.get(self.pending_key))), 1)
 
+    def test_poll_claim_requires_accepted_order_and_enforces_interval(self):
+        self.client.set(self.pending_key, json.dumps([
+            {"oid": "accepted-1", "provider_submission_state": "accepted",
+             "provider_order_code": "provider-1", "last_polled_at": 100},
+            {"oid": "not-accepted", "provider_submission_state": "not_submitted",
+             "provider_order_code": "provider-2"},
+            {"oid": "missing-code", "provider_submission_state": "accepted"},
+        ]))
+        keys = [self.pending_key]
+        first = self.client.eval(
+            bot.BOOMPAY_POLL_LUA, 1, *keys,
+            "accepted-1", "claim", "120", "10", ""
+        )
+        self.assertEqual(json.loads(first)["last_polled_at"], 120)
+        too_soon = self.client.eval(
+            bot.BOOMPAY_POLL_LUA, 1, *keys,
+            "accepted-1", "claim", "125", "10", ""
+        )
+        self.assertEqual(too_soon, 0)
+        self.assertEqual(self.client.eval(
+            bot.BOOMPAY_POLL_LUA, 1, *keys,
+            "not-accepted", "claim", "200", "10", ""
+        ), 0)
+        self.assertEqual(self.client.eval(
+            bot.BOOMPAY_POLL_LUA, 1, *keys,
+            "missing-code", "claim", "200", "10", ""
+        ), 0)
+
+    def test_poll_status_update_changes_only_matching_order(self):
+        self.client.set(self.pending_key, json.dumps([
+            {"oid": "accepted-2", "provider_submission_state": "accepted",
+             "provider_order_code": "provider-2"}
+        ]))
+        result = self.client.eval(
+            bot.BOOMPAY_POLL_LUA, 1, self.pending_key,
+            "accepted-2", "status", "300", "0", "PAID_PENDING_DELIVERY"
+        )
+        self.assertEqual(result, 1)
+        order = json.loads(self.client.get(self.pending_key))[0]
+        self.assertEqual(order["provider_order_status"], "PAID_PENDING_DELIVERY")
+        self.assertEqual(order["provider_status_checked_at"], 300)
+
 
 if __name__ == "__main__":
     unittest.main()
