@@ -2427,6 +2427,36 @@ def run_boompay_worker(limit=20):
     return counts
 
 
+@app.route("/internal/boompay/diagnostics", methods=["POST"])
+def boompay_diagnostics_endpoint():
+    """Authenticated, read-only provider connectivity check for Preview deployments."""
+    if not CRON_SECRET or len(CRON_SECRET) < 32:
+        return jsonify({"ok": False, "error": "diagnostics_not_configured"}), 503
+    expected = "Bearer " + CRON_SECRET
+    supplied = request.headers.get("Authorization", "")
+    if not hmac.compare_digest(supplied, expected):
+        return jsonify({"ok": False}), 403
+    try:
+        client = build_boompay_client()
+    except BoomPayNotConfigured:
+        return jsonify({"ok": False, "error": "boompay_not_configured"}), 503
+    checks = {}
+    for name, operation in (("balance", client.get_balance), ("products", client.get_products)):
+        try:
+            operation()
+            checks[name] = {"ok": True}
+        except BoomPayError as exc:
+            # Provider adapter diagnostics are sanitized; never return response bodies or credentials.
+            checks[name] = {"ok": False, "error": str(exc)[:120]}
+        except Exception:
+            checks[name] = {"ok": False, "error": "INTERNAL_ERROR"}
+    return jsonify({
+        "ok": all(item["ok"] for item in checks.values()),
+        "read_only": True,
+        "checks": checks,
+    }), 200
+
+
 @app.route("/internal/boompay/worker", methods=["POST"])
 def boompay_worker_endpoint():
     if not CRON_SECRET or len(CRON_SECRET) < 32:
