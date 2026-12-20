@@ -40,6 +40,11 @@ class QStashPublishOutcomeTests(unittest.TestCase):
                 "status_code": 503, "json": lambda self: {}
             })()):
                 self.assertEqual(app.publish_boompay_qstash_tick("initial-order"), "uncertain")
+            for status in (408, 409):
+                with patch.object(app.requests, "post", return_value=type("Response", (), {
+                    "status_code": status, "json": lambda self: {}
+                })()):
+                    self.assertEqual(app.publish_boompay_qstash_tick("initial-order"), "uncertain")
             with patch.object(app.requests, "post", return_value=type("Response", (), {
                 "status_code": 401, "json": lambda self: {}
             })()):
