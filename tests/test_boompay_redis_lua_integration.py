@@ -1,5 +1,7 @@
 """Integration tests for BoomPay Lua scripts against an isolated Redis service.
 
+# This suite runs only against the disposable Redis service configured in CI.
+
 These tests exercise the exact Lua strings used by the application. They never
 connect to production Redis and use a dedicated test database.
 """
@@ -91,6 +93,99 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
         user = json.loads(self.client.get(self.user_key))
         self.assertEqual(user["held"], 120)
         self.assertEqual(len(json.loads(self.client.get(self.pending_key))), 1)
+
+    def test_submission_claim_and_uncertain_retry_reuse_same_idempotency_key(self):
+        mode_key = "hootpay:settings:boompay_fulfillment_mode"
+        self.client.set(mode_key, "automatic")
+        self.addCleanup(self.client.delete, mode_key)
+        self.client.set(self.pending_key, json.dumps([{
+            "oid": "submit-1",
+            "provider_idempotency_key": "stable-provider-key-123",
+            "provider_submission_state": "not_submitted",
+            "provider_submission_attempts": 0,
+        }]))
+
+        first = self.client.eval(
+            bot.BOOMPAY_SUBMISSION_LUA, 2, self.pending_key, mode_key,
+            "submit-1", "claim", "1000", "", ""
+        )
+        first_order = json.loads(first)
+        self.assertEqual(first_order["provider_submission_state"], "submitting")
+        self.assertEqual(first_order["provider_idempotency_key"], "stable-provider-key-123")
+        self.assertEqual(first_order["provider_submission_attempts"], 1)
+
+        # A concurrent worker cannot claim while the first POST is still active.
+        self.assertEqual(self.client.eval(
+            bot.BOOMPAY_SUBMISSION_LUA, 2, self.pending_key, mode_key,
+            "submit-1", "claim", "1050", "", ""
+        ), -2)
+
+        self.assertEqual(self.client.eval(
+            bot.BOOMPAY_SUBMISSION_LUA, 2, self.pending_key, mode_key,
+            "submit-1", "uncertain", "1060", "", ""
+        ), 1)
+        # The uncertainty cooldown prevents an immediate duplicate POST.
+        self.assertEqual(self.client.eval(
+            bot.BOOMPAY_SUBMISSION_LUA, 2, self.pending_key, mode_key,
+            "submit-1", "claim", "1089", "", ""
+        ), -2)
+
+        # A later retry is allowed only with the original persisted key.
+        retry = self.client.eval(
+            bot.BOOMPAY_SUBMISSION_LUA, 2, self.pending_key, mode_key,
+            "submit-1", "claim", "1090", "", ""
+        )
+        retry_order = json.loads(retry)
+        self.assertEqual(retry_order["provider_submission_state"], "submitting")
+        self.assertEqual(retry_order["provider_idempotency_key"], "stable-provider-key-123")
+        self.assertEqual(retry_order["provider_submission_attempts"], 2)
+
+    def test_submission_claim_requires_automatic_mode_and_rejects_terminal_states(self):
+        mode_key = "hootpay:settings:boompay_fulfillment_mode"
+        self.client.set(mode_key, "manual")
+        self.addCleanup(self.client.delete, mode_key)
+        self.client.set(self.pending_key, json.dumps([
+            {"oid": "manual-order", "provider_idempotency_key": "stable-manual-key",
+             "provider_submission_state": "not_submitted"},
+            {"oid": "blocked-order", "provider_idempotency_key": "stable-blocked-key",
+             "provider_submission_state": "blocked"},
+        ]))
+        self.assertEqual(self.client.eval(
+            bot.BOOMPAY_SUBMISSION_LUA, 2, self.pending_key, mode_key,
+            "manual-order", "claim", "2000", "", ""
+        ), -4)
+
+        self.client.set(mode_key, "automatic")
+        self.assertEqual(self.client.eval(
+            bot.BOOMPAY_SUBMISSION_LUA, 2, self.pending_key, mode_key,
+            "blocked-order", "claim", "2000", "", ""
+        ), -3)
+
+    def test_submission_acceptance_is_idempotent_and_cannot_be_reverted_to_uncertain(self):
+        mode_key = "hootpay:settings:boompay_fulfillment_mode"
+        self.client.set(mode_key, "automatic")
+        self.addCleanup(self.client.delete, mode_key)
+        self.client.set(self.pending_key, json.dumps([{
+            "oid": "accepted-order",
+            "provider_idempotency_key": "stable-accepted-key",
+            "provider_submission_state": "submitting",
+        }]))
+        self.assertEqual(self.client.eval(
+            bot.BOOMPAY_SUBMISSION_LUA, 2, self.pending_key, mode_key,
+            "accepted-order", "accepted", "3000", "BP-123", "QUEUED"
+        ), 1)
+        self.assertEqual(self.client.eval(
+            bot.BOOMPAY_SUBMISSION_LUA, 2, self.pending_key, mode_key,
+            "accepted-order", "accepted", "3010", "BP-123", "QUEUED"
+        ), 2)
+        self.assertEqual(self.client.eval(
+            bot.BOOMPAY_SUBMISSION_LUA, 2, self.pending_key, mode_key,
+            "accepted-order", "uncertain", "3020", "", ""
+        ), 2)
+        order = json.loads(self.client.get(self.pending_key))[0]
+        self.assertEqual(order["provider_submission_state"], "accepted")
+        self.assertEqual(order["provider_order_code"], "BP-123")
+        self.assertEqual(order["provider_order_status"], "QUEUED")
 
     def test_poll_claim_requires_accepted_order_and_enforces_interval(self):
         self.client.set(self.pending_key, json.dumps([
