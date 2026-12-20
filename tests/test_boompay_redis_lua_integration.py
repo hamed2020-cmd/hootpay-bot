@@ -1,5 +1,7 @@
 """Integration tests for BoomPay Lua scripts against an isolated Redis service.
 
+# This suite runs only against the disposable Redis service configured in CI.
+
 These tests exercise the exact Lua strings used by the application. They never
 connect to production Redis and use a dedicated test database.
 """
