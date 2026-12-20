@@ -370,6 +370,23 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         submit.assert_not_called()
         poll.assert_not_called()
 
+    def test_worker_revisits_inflight_submission_after_possible_crash(self):
+        order = {"oid": "bp-inflight", "provider_submission_state": "submitting"}
+        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), \
+             patch.object(bot, "get_boompay_pending", return_value=[order]), \
+             patch.object(bot, "submit_boompay_provider_order", return_value={"status": "not_claimed"}) as submit, \
+             patch.object(bot, "poll_boompay_provider_orders", return_value={"ok": True}):
+            result = bot.run_boompay_worker()
+        self.assertEqual(result["not_claimed"], 1)
+        submit.assert_called_once_with("bp-inflight")
+
+    def test_automatic_work_detection_keeps_worker_alive_for_inflight_submission(self):
+        order = {"oid": "bp-inflight", "provider_submission_state": "submitting"}
+        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), \
+             patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_boompay_pending", return_value=[order]):
+            self.assertTrue(bot._boompay_has_automatic_work())
+
     def test_provider_submission_dispatcher_is_locked_in_manual_mode(self):
         with patch.object(bot, "get_boompay_fulfillment_mode", return_value="manual"), \
              patch.object(bot, "build_boompay_client") as build_client:
