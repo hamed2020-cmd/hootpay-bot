@@ -134,6 +134,30 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         self.assertLess(journal_write, lua.index("redis.call('SET',KEYS[2],pending_json)"))
         self.assertLess(lua.index("redis.call('SET',KEYS[1],action)"), lua.rindex("redis.call('DEL',KEYS[5])"))
 
+    def test_sensitive_boompay_input_is_deleted_before_country_gate(self):
+        sensitive_steps = (
+            "boompay_customer_data", "boompay_api_key",
+            "boompay_fulfill", "boompay_reject_reason",
+        )
+        for step in sensitive_steps:
+            with self.subTest(step=step), \
+                 patch.object(bot, "is_country_confirmed", return_value=False), \
+                 patch.object(bot, "get_state", return_value={"step": step}), \
+                 patch.object(bot, "telegram_delete_message") as delete_message, \
+                 patch.object(bot, "send_country_prompt") as country_prompt:
+                bot.handle_text("42", "42", "sensitive value", "private", 123)
+                delete_message.assert_called_once_with("42", 123)
+                country_prompt.assert_called_once_with("42")
+
+    def test_non_sensitive_input_is_not_deleted_by_country_gate(self):
+        with patch.object(bot, "is_country_confirmed", return_value=False), \
+             patch.object(bot, "get_state", return_value={"step": "market_commission"}), \
+             patch.object(bot, "telegram_delete_message") as delete_message, \
+             patch.object(bot, "send_country_prompt") as country_prompt:
+            bot.handle_text("42", "42", "10", "private", 124)
+            delete_message.assert_not_called()
+            country_prompt.assert_called_once_with("42")
+
     def test_customer_data_round_trip(self):
         cipher = Fernet(Fernet.generate_key())
         with patch.object(bot, "boompay_fernet", return_value=cipher):
