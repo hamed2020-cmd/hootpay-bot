@@ -2503,8 +2503,11 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             save_state(uid,{"step":"boompay_customer_data","product_index":index,"catalog_version":version,"fields":required_fields,"values":{},"field_index":0})
             edit(chat_id,msg_id,f"📝 المنتج يحتاج بيانات قبل تأكيد الحجز.\\nاكتب قيمة: <b>{esc(required_fields[0])}</b>\\nلن يتم خصم أي مبلغ إلا بعد استكمال البيانات.")
             return
-        order,error=reserve_boompay_order_atomic(uid,item,uuid.uuid4().hex[:16],version)
+        order_id=uuid.uuid4().hex[:16]
+        order,error=reserve_boompay_order_atomic(uid,item,order_id,version)
         if error:
+            if error=="scheduler_uncertain":
+                send(ADMIN_ID,f"⚠️ <b>مراجعة عاجلة لطلب BoomPay</b>\nنتيجة جدولة QStash غير مؤكدة؛ قد تكون المهمة قُبلت بالفعل. لا تنفذ الطلب يدويًا ولا ترد المبلغ قبل التحقق من سجل QStash.\nالعميل: <code>{esc(uid)}</code>\nرقم الطلب: <code>{esc(order_id)}</code>\nالمنتج: {esc(item.get('name','BoomPay'))}")
             messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ.","scheduler":"⚠️ تعذر تشغيل التنفيذ التلقائي، وتم إلغاء الحجز وإرجاع المبلغ.","scheduler_rollback_failed":"⚠️ تعذر تشغيل التنفيذ التلقائي أو تأكيد الاسترداد. طلبك يحتاج مراجعة الدعم؛ لا تعاود الشراء.", "scheduler_uncertain":"⏳ تعذر تأكيد استجابة نظام التنفيذ. تم الاحتفاظ بالحجز لحين التحقق؛ لا تعاود الشراء."}
             edit(chat_id,msg_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
         edit(chat_id,msg_id,f"✅ تم استلام طلبك وحجز {esc(order['price'])} ج.\n\n🛍 {esc(order['name'])}\n🆔 رقم الطلب: <code>{esc(order['oid'])}</code>\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.\nالطلب في انتظار مراجعة الإدارة وتنفيذه.")
