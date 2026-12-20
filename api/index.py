@@ -2010,8 +2010,9 @@ def boompay_category_labels(snapshot):
         "provider_hotmail": "Hotmail", "provider_udemy": "Udemy",
         "provider_coursera": "Coursera", "provider_picsart": "Picsart",
     }
+    overrides = get_boompay_category_overrides()
     for item in products:
-        key = boompay_product_category(item)
+        key = boompay_product_category(item, overrides)
         provider_name = provider_category_name(item)
         labels[key] = provider_name or display_names.get(key) or key.removeprefix("provider_").replace("_", " ").title()
     return labels
