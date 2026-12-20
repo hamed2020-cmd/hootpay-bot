@@ -472,6 +472,15 @@ def is_country_confirmed(uid):
     try: return get_user(uid).get('country_confirmed') is True
     except Exception: return False
 
+def is_egyptian_user(uid):
+    """Allow seller and withdrawal features only for country-confirmed Egyptian accounts."""
+    try:
+        user = get_user(uid)
+        return user.get('country_confirmed') is True and str(user.get('country_code', '')).upper() == 'EG'
+    except Exception:
+        return False
+
+
 def country_confirmation_page():
     return '''<!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark"><title>تأكيد دولة حسابك</title>
@@ -2986,8 +2995,11 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data in ("topup_vod","topup_ets"):
         method="فودافون كاش" if data=="topup_vod" else "اتصالات كاش"; num=VOD_NUMBER if data=="topup_vod" else ETS_NUMBER; save_state(uid, {"step":"topup_amount","method":method}); edit(chat_id, msg_id, f"حول على الرقم ده:\n{num}\n\nاكتب المبلغ اللي عايز تشحنه بـ {method}:")
     elif data=="menu_sell":
+        if not is_egyptian_user(uid): edit(chat_id, msg_id, "🇪🇬 خدمة بيع الحسابات متاحة حاليًا للمستخدمين المصريين فقط."); return
         save_state(uid, {"step":"sell_platform"}); edit(chat_id, msg_id, "💸 <b>بيع حساب</b>\n\n<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>\nمثال: TikTok / Canva / Netflix")
-    elif data=="menu_withdraw": save_state(uid, {"step":"withdraw_amount"}); edit(chat_id, msg_id, "🏧 اكتب المبلغ اللي عايز تسحبه:")
+    elif data=="menu_withdraw":
+        if not is_egyptian_user(uid): edit(chat_id, msg_id, "🇪🇬 السحب متاح للمستخدمين المصريين فقط حاليًا عبر فودافون كاش واتصالات كاش."); return
+        save_state(uid, {"step":"withdraw_amount"}); edit(chat_id, msg_id, "🏧 اكتب المبلغ اللي عايز تسحبه:")
     elif data=="admin_sell":
         if not redis or REDIS_DOWN:
             edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة، لا يمكن مراجعة طلبات البيع بأمان."); return
@@ -3130,11 +3142,18 @@ def handle_text(uid, chat_id, text, chat_type=""):
     if text in ("👤 حسابي","حسابي"):
         u=get_user(uid); send(chat_id, f"👤 <b>حسابك</b>\n🆔 {esc(uid)}\n🟣 {esc(u['topup'])} ج\n🟢 {esc(u['earnings'])} ج\n🔒 محجوز: {esc(u.get('held',0))} ج"); return
     if text in ("💸 بيع","بيع"):
+        if not is_egyptian_user(uid): send(chat_id, "🇪🇬 خدمة بيع الحسابات متاحة حاليًا للمستخدمين المصريين فقط."); return
         save_state(uid, {"step":"sell_platform"}); send(chat_id, "💸 <b>بيع حساب</b>\n\n<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>\nمثال: TikTok / Canva / Netflix"); return
     if text in ("➕ شحن","شحن"): send(chat_id, "➕ <b>شحن رصيد</b>", [[{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}]]); return
-    if text in ("🏧 سحب","سحب"): save_state(uid, {"step":"withdraw_amount"}); send(chat_id, "🏧 اكتب المبلغ:"); return
+    if text in ("🏧 سحب","سحب"):
+        if not is_egyptian_user(uid): send(chat_id, "🇪🇬 السحب متاح للمستخدمين المصريين فقط حاليًا عبر فودافون كاش واتصالات كاش."); return
+        save_state(uid, {"step":"withdraw_amount"}); send(chat_id, "🏧 اكتب المبلغ:"); return
     if text in ("🆘 الدعم","الدعم"): send(chat_id, f"🆘 الدعم: {SUPPORT}"); return
     st=get_state(uid); step=st.get("step")
+    if step and (step.startswith("withdraw_") or step.startswith("sell_")) and not is_egyptian_user(uid):
+        clear_state(uid)
+        send(chat_id, "🇪🇬 البيع والسحب متاحان للمستخدمين المصريين فقط حاليًا. الشراء متاح لجميع الدول.")
+        return
     if not step: send(chat_id, "استخدم القائمة بالأسفل."); return
     if step=="boompay_customer_data":
         if chat_type != "private":
@@ -3382,6 +3401,8 @@ def handle_text(uid, chat_id, text, chat_type=""):
         if price is None: send(chat_id, "اكتب رقم أكبر من صفر"); return
         st["price"]=price; st["step"]="sell_desc"; save_state(uid, st); send(chat_id, "✅ تمام.\n\n<b>6/6 - وصف الحساب؟</b>")
     elif step=="sell_desc":
+        if not is_egyptian_user(uid):
+            clear_state(uid); send(chat_id, "🇪🇬 بيع الحسابات متاح للمستخدمين المصريين فقط."); return
         st["desc"]=text.strip()[:300]
         item={"oid":uuid.uuid4().hex[:16],"uid":uid,"platform":st.get("platform",""),"username":st.get("username",""),"password":st.get("password",""),"recovery":st.get("recovery",""),"price":st.get("price",100),"desc":st.get("desc","")}
         sell_result=submit_pending_sell_atomic(item)
@@ -3410,6 +3431,8 @@ def handle_text(uid, chat_id, text, chat_type=""):
             return
         st["method"]=method; st["step"]="withdraw_number"; save_state(uid, st); send(chat_id, "ابعت رقم الكاش:")
     elif step=="withdraw_number":
+        if not is_egyptian_user(uid):
+            clear_state(uid); send(chat_id, "🇪🇬 السحب متاح للمستخدمين المصريين فقط."); return
         item={"oid":uuid.uuid4().hex[:16],"uid":uid,"amount":st["amount"],"method":st["method"],"number":text.strip()[:20]}
         ok,error=submit_withdraw_atomic(item)
         if not ok:
