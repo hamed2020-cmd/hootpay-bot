@@ -149,6 +149,16 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
         snapshot = {"products": [item]}
         self.assertEqual(bot.boompay_category_labels(snapshot)["provider_crunchyroll"], "Crunchyroll")
 
+    def test_admin_boompay_order_list_is_private_only(self):
+        with patch.object(bot, "is_admin", return_value=True), \
+             patch.object(bot, "redis", object()), \
+             patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_boompay_pending") as get_pending, \
+             patch.object(bot, "edit") as edit:
+            bot.handle_cb("42", -100123, 7, "admin_boompay_orders", chat_type="supergroup")
+        get_pending.assert_not_called()
+        self.assertIn("المحادثة الخاصة فقط", edit.call_args.args[2])
+
     def test_bottom_keyboard_does_not_reveal_provider_name(self):
         labels = [button["text"] for row in bot.BOTTOM_KB["keyboard"] for button in row]
         self.assertNotIn("🏪 BoomPay", labels)
