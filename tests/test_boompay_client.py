@@ -58,6 +58,16 @@ class BoomPayClientTests(unittest.TestCase):
             self.assertEqual(args[0], http_method)
             self.assertEqual(args[1], expected_url)
 
+        session = FakeSession(FakeResponse(200, {}))
+        client = BoomPayClient(api_key="secret", session=session)
+        client.get_orders(limit=25)
+        self.assertEqual(session.kwargs[0][1],
+                         "https://api.boompay.shop/v1/orders?limit=25")
+        for invalid_limit in (0, 101, True, "10"):
+            with self.subTest(limit=invalid_limit):
+                with self.assertRaises(ValueError):
+                    client.get_orders(limit=invalid_limit)
+
         session = FakeSession(FakeResponse(200, {"code": "BP/123"}))
         client = BoomPayClient(api_key="secret", session=session)
         client.get_order("BP/123")
@@ -87,6 +97,11 @@ class BoomPayClientTests(unittest.TestCase):
         client = BoomPayClient(api_key="secret", session=session)
         client.create_order({"product_id": "p1", "quantity": 1}, "stable-order-1")
         self.assertEqual(session.kwargs[1]["headers"]["Idempotency-Key"], "stable-order-1")
+        for invalid_key in ("short", "x" * 129, " " * 8):
+            with self.subTest(idempotency_key=invalid_key):
+                with self.assertRaises(ValueError):
+                    client.create_order({"product_id": "p1", "quantity": 1}, invalid_key)
+        client.create_order({"product_id": "p1", "quantity": 1}, "x" * 128)
 
     def test_create_order_validates_documented_payload(self):
         client = BoomPayClient(api_key="secret", session=FakeSession(FakeResponse(201, {"code": "BP-1"})))
@@ -201,6 +216,9 @@ class BoomPayClientTests(unittest.TestCase):
         normalized = normalize_product(products[0])
         self.assertEqual(normalized["provider_id"], "p1")
         self.assertFalse(normalized["available"])
+
+        cents_product = normalize_product({"id": "p-cents", "price_cents": 275})
+        self.assertEqual(cents_product["price_usd"], "2.75")
 
     def test_catalog_preserves_documented_supplier_input_metadata(self):
         normalized = normalize_product({
