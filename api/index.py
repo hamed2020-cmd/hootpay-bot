@@ -2258,48 +2258,62 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         item=products[index]
         stock = item.get("stock")
         stock_text = "غير محدد" if stock is None else str(stock)
-        status_text = "متاح الآن" if item.get("available") is True else "غير متاح حاليًا"
+        status_text = "متاح" if item.get("available") is True else "غير متاح حاليًا"
         detail_lines = [
-            f"💎 <b>{esc(item.get('name') or item.get('provider_id'))}</b>",
+            f"🛍 <b>{esc(item.get('name') or item.get('provider_id'))}</b>",
             "━━━━━━━━━━━━━━━━━━",
-            f"💵 <b>السعر:</b> {esc(item.get('customer_price_egp'))} ج.م",
+            f"💰 <b>السعر:</b> {esc(item.get('customer_price_egp'))} جنيه",
         ]
         if item.get("duration") is not None:
-            detail_lines.append(f"⏳ <b>مدة الاشتراك:</b> {esc(item.get('duration'))}")
+            detail_lines.append(f"⏳ <b>المدة:</b> {esc(item.get('duration'))}")
         if item.get("warranty") is not None:
-            detail_lines.append(f"🛡️ <b>الضمان:</b> {esc(item.get('warranty'))}")
+            detail_lines.append(f"🛡 <b>الضمان:</b> {esc(item.get('warranty'))}")
         detail_lines.extend([
-            f"🟢 <b>الحالة:</b> {status_text}",
-            f"📦 <b>المتاح:</b> {esc(stock_text)}",
+            f"📌 <b>الحالة:</b> {status_text}",
+            f"📦 <b>المخزون:</b> {esc(stock_text)}",
             "━━━━━━━━━━━━━━━━━━",
         ])
+
+        # Keep the same customer-facing information sections as the provider
+        # product card, while omitting provider identity and wholesale USD cost.
         detail_fields = [
             ("description", "📝 الوصف"),
-            ("duration", "⏳ المدة"),
-            ("warranty", "🛡 الضمان"),
-            ("instructions", "📋 التعليمات"),
+            ("instructions", "📋 تعليمات الحصول على الخدمة / OTP"),
             ("delivery_instructions", "📦 تعليمات التسليم"),
             ("usage_instructions", "ℹ️ طريقة الاستخدام"),
             ("how_to_use", "ℹ️ طريقة الاستخدام"),
-            ("terms", "📌 الشروط"),
-            ("notes", "📎 ملاحظات"),
+            ("notes", "📎 ملاحظات المنتج"),
+            ("terms", "⚠️ الشروط والتحذيرات"),
         ]
+        shown_fields = set()
         for field, label in detail_fields:
             value = item.get(field)
+            if field in shown_fields:
+                continue
             if isinstance(value, (str, int, float)) and str(value).strip():
                 detail_lines.extend(["", f"<b>{label}:</b>", esc(value)])
+                shown_fields.add(field)
         required = item.get("required_fields") or []
         if required:
-            detail_lines.extend(["", "<b>البيانات المطلوبة لإتمام الطلب:</b>",
-                                 esc("، ".join(str(value) for value in required))])
+            detail_lines.extend([
+                "",
+                "🧾 <b>البيانات المطلوبة لإتمام الطلب:</b>",
+                esc("، ".join(str(value) for value in required)),
+            ])
+        input_key = item.get("input_key")
+        if input_key and not required:
+            detail_lines.extend(["", "🧾 <b>البيانات المطلوبة:</b>", esc(input_key)])
         delivery_type = item.get("delivery_type") or item.get("fulfillment")
         if delivery_type:
             delivery_label = {"supplier": "تسليم إلكتروني", "local": "تنفيذ بواسطة المتجر"}.get(
                 str(delivery_type).lower(), str(delivery_type)
             )
             detail_lines.extend(["", f"🚚 <b>طريقة التسليم:</b> {esc(delivery_label)}"])
-        detail_lines.extend(["", "الطلب يخضع لمراجعة الإدارة قبل التنفيذ."])
-        edit(chat_id, msg_id, "\\n".join(detail_lines), [[{"text":"🛒 اطلب المنتج","callback_data":f"bp_buy:{index}:{version}"}],[{"text":"⬅️ رجوع للقسم","callback_data":f"bp_cat_page:{page}:{version}:{category}" if category != "all" else "menu_shop"}]])
+        detail_lines.extend(["", "━━━━━━━━━━━━━━━━━━", "بعد إرسال الطلب، ستتم مراجعته من الإدارة وتنفيذه."])
+        edit(chat_id, msg_id, "\n".join(detail_lines), [
+            [{"text":"🛒 شراء الآن","callback_data":f"bp_buy:{index}:{version}"}],
+            [{"text":"⬅️ رجوع للقسم","callback_data":f"bp_cat_page:{page}:{version}:{category}" if category != "all" else "menu_shop"}],
+        ])
     elif data.startswith("bp_buy:"):
         if chat_type != "private":
             edit(chat_id,msg_id,"⚠️ إتمام الطلب وإدخال البيانات متاحان في المحادثة الخاصة مع البوت فقط لحماية بياناتك."); return
