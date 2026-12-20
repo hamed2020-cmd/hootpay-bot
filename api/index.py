@@ -1612,7 +1612,7 @@ def boompay_category_labels(snapshot):
     for item in products:
         key = boompay_product_category(item)
         provider_name = provider_category_name(item)
-        labels[key] = provider_name if key.startswith("provider_") and provider_name else BOOMPAY_CATEGORIES.get(key, key)
+        labels[key] = provider_name if key.startswith("provider_") and provider_name else next((label for label, terms in [("ChatGPT", ("chatgpt",)), ("Gemini", ("gemini",)), ("Claude", ("claude",)), ("Grok", ("grok",)), ("Manus", ("manus",)), ("Gamma", ("gamma",)), ("Grammarly", ("grammarly",)), ("Turnitin", ("turnitin",)), ("Muse AI", ("muse ai",)), ("Kling AI", ("kling",)), ("ElevenLabs", ("elevenlabs",)), ("Suno", ("suno",)), ("Cursor", ("cursor",)), ("Lovable", ("lovable",)), ("Replit", ("replit",)), ("Warp", ("warp",)), ("JetBrains", ("jetbrains",)), ("API Token", ("api token",)), ("N8N", ("n8n",)), ("Miro", ("miro",)), ("Railway", ("railway",))] if provider_category_key(label)==key), key)
     return labels
 
 def get_boompay_category_overrides():
@@ -1637,24 +1637,79 @@ def save_boompay_category_overrides(value):
         return False
 
 def classify_boompay_product(item):
-    name = str(item.get("name") or "").lower()
-    groups = [
-        ("ai", ("chatgpt", "gemini", "claude", "grok", "manus", "copilot", "perplexity", "midjourney")),
-        ("design", ("figma", "canva", "adobe", "photoshop", "illustrator", "envato", "freepik", "gamma", "miro")),
-        ("development", ("cursor", "replit", "jetbrains", "github", "warp", "railway", "lovable", "api token", "n8n")),
-        ("video_audio", ("capcut", "kling", "runway", "elevenlabs", "suno", "veo", "invideo", "prime video", "spotify")),
-        ("security", ("vpn", "surfshark", "nord", "expressvpn", "cyberghost")),
-        ("productivity", ("notion", "office 365", "microsoft 365", "turnitin", "grammarly", "google workspace", "zoom")),
+    """Group each catalog item under its storefront service/brand, not a broad industry."""
+    raw = str(item.get("name") or "").strip()
+    name = re.sub(r"\\s+", " ", raw)
+    low = name.casefold()
+
+    # These aliases mirror the service names used as category buttons in the provider bot.
+    # More specific aliases must be checked before their shorter parent names.
+    aliases = [
+        ("ElevenLabs", ("elevenlabs", "eleven labs")),
+        ("Microsoft", ("microsoft 365", "office 365", "microsoft")),
+        ("Google", ("google workspace", "google one", "google")),
+        ("ChatGPT", ("chatgpt", "chat gpt", "codex")),
+        ("Gemini", ("gemini",)),
+        ("Claude", ("claude",)),
+        ("Grok", ("grok",)),
+        ("Manus", ("manus",)),
+        ("Gamma", ("gamma",)),
+        ("Grammarly", ("grammarly",)),
+        ("Turnitin", ("turnitin",)),
+        ("Muse AI", ("muse ai", "muse")),
+        ("Kling AI", ("kling ai", "kling")),
+        ("Suno", ("suno",)),
+        ("Cursor", ("cursor",)),
+        ("Lovable", ("lovable",)),
+        ("Replit", ("replit",)),
+        ("Warp", ("warp",)),
+        ("JetBrains", ("jetbrains", "jet brains")),
+        ("API Token", ("api token", "api key")),
+        ("N8N", ("n8n",)),
+        ("Miro", ("miro",)),
+        ("Railway", ("railway",)),
+        ("LinkedIn", ("linkedin", "linked in")),
+        ("Hotmail", ("hotmail", "outlook")),
+        ("Udemy", ("udemy",)),
+        ("جامعي", ("جامعي", "university")),
+        ("Coursera", ("coursera",)),
+        ("Picsart", ("picsart",)),
+        ("Canva", ("canva",)),
+        ("Figma", ("figma",)),
+        ("Adobe", ("adobe", "photoshop", "illustrator")),
+        ("Freepik", ("freepik",)),
+        ("Envato", ("envato",)),
+        ("Midjourney", ("midjourney",)),
+        ("Perplexity", ("perplexity",)),
+        ("Copilot", ("copilot",)),
+        ("GitHub", ("github",)),
+        ("Notion", ("notion",)),
+        ("Zoom", ("zoom",)),
+        ("CapCut", ("capcut",)),
+        ("Runway", ("runway",)),
+        ("Veo", ("veo",)),
+        ("InVideo", ("invideo",)),
+        ("Spotify", ("spotify",)),
+        ("Prime Video", ("prime video",)),
+        ("VPN", ("vpn", "surfshark", "nordvpn", "expressvpn", "cyberghost")),
+        ("N8N", ("n8n",)),
     ]
-    for category, keywords in groups:
-        if any(keyword in name for keyword in keywords):
-            return category
-    return "other"
+    for label, terms in aliases:
+        if any(re.search(r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])", low) for term in terms):
+            return provider_category_key(label)
+
+    # For services not in the known alias list, use the leading service name in
+    # the provider's product title. Do not collapse unrelated services into "other".
+    cleaned = re.sub(r"^(?:حساب|اشتراك|كود|بطاقة|تفعيل)\\s+", "", name, flags=re.I).strip()
+    first = re.split(r"\\s*(?:[-|:：•()]|\\|)\\s*", cleaned, maxsplit=1)[0].strip()
+    words = first.split()
+    label = " ".join(words[:2]) if words else (name or "خدمات أخرى")
+    return provider_category_key(label[:60])
 
 def boompay_product_category(item, overrides=None):
     overrides = overrides if isinstance(overrides, dict) else get_boompay_category_overrides()
     selected = overrides.get(str(item.get("provider_id") or ""))
-    if selected in BOOMPAY_CATEGORIES or (isinstance(selected, str) and selected.startswith("provider_")):
+    if isinstance(selected, str) and selected.startswith("provider_"):
         return selected
     provider_name = provider_category_name(item)
     if provider_name:
@@ -2116,7 +2171,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ الصفحة المطلوبة لم تعد متاحة.")
             return
         edit(chat_id, msg_id,
-             f"{BOOMPAY_CATEGORIES[category]}\\nالمنتجات المتاحة: {count}\\nالصفحة: {page + 1} من {page_count}",
+             f"{esc(boompay_category_labels(snapshot).get(category, category))}\\nالمنتجات المتاحة: {count}\\nالصفحة: {page + 1} من {page_count}",
              boompay_store_keyboard(snapshot, page, category))
     elif data.startswith("bp_cat:"):
         snapshot = get_boompay_catalog()
@@ -2132,7 +2187,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         page_count = max(1, (count + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
         edit(chat_id, msg_id,
-             f"{BOOMPAY_CATEGORIES[category]}\\nالمنتجات المتاحة: {count}\\nالصفحة: 1 من {page_count}",
+             f"{esc(boompay_category_labels(snapshot).get(category, category))}\\nالمنتجات المتاحة: {count}\\nالصفحة: 1 من {page_count}",
              boompay_store_keyboard(snapshot, 0, category))
     elif data.startswith("bp_page:"):
         snapshot = get_boompay_catalog()
