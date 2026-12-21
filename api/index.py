@@ -1316,6 +1316,8 @@ return 1
 def submit_pending_sell_atomic(item):
     if not redis or REDIS_DOWN: return 0
     try:
+        item = dict(item)
+        item["username_hash"] = hashlib.sha256((str(item.get("platform","")).strip().lower()+"\\0"+str(item.get("username","")).strip().lower()).encode("utf-8")).hexdigest()
         result=redis.eval(
             MARKETPLACE_SELL_SUBMIT_LUA,
             keys=["hootpay:pending_sell", "hootpay:products"],
@@ -2682,6 +2684,13 @@ def boompay_qstash_worker_endpoint():
     signature = request.headers.get("Upstash-Signature", "")
     if not verify_qstash_request(raw_body, signature, QSTASH_WORKER_URL):
         return jsonify({"ok": False}), 403
+    try:
+        worker_payload=json.loads(raw_body.decode("utf-8") or "{}")
+    except Exception:
+        return jsonify({"ok":False,"error":"invalid_worker_payload"}), 400
+    if isinstance(worker_payload,dict) and worker_payload.get("type")=="marketplace_account_escrow":
+        result=process_marketplace_account_escrow_order(str(worker_payload.get("oid","")))
+        return jsonify(result),(200 if result.get("ok") else 503)
     result = run_boompay_worker(limit=5)
     if not result.get("ok"):
         return jsonify(result), 503
