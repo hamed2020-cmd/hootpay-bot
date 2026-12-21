@@ -186,6 +186,21 @@ class AISupportTests(unittest.TestCase):
         self.assertEqual(int(self.redis.get(usage_key) or 0), 0)
         self.assertEqual(self.bot.requests.post.call_args.kwargs["headers"]["Authorization"], "Bearer test-key")
 
+    def test_catalog_matches_named_service_and_uses_exact_viewer_price(self):
+        self.redis.set("hootpay:products", j([
+            {"name": "ElevenLabs Creator", "cat": "Subscriptions", "price": 75, "price_currency": "EGP", "desc": "Creator subscription"}
+        ]))
+        self.redis.set("hootpay:boompay:catalog", j({"products": [
+            {"name": "Canva Pro", "category_name": "Design", "customer_price_egp": 100, "description": "Design service"}
+        ]}))
+        self.bot.product_price_label = lambda item, uid: "75.00 EGP"
+        self.bot.boompay_display_price = lambda item, uid: "100.00 EGP"
+        context = ai_support._public_help_context(self.bot, self.uid, self.redis, "Is ElevenLabs Creator available?")
+        facts = context["verified_public_facts"]
+        self.assertEqual(facts["store_products"][0]["name"], "ElevenLabs Creator")
+        self.assertEqual(facts["store_products"][0]["display_price"], "75.00 EGP")
+        self.assertEqual(facts["boompay_services"], [])
+
     def test_generic_groq_request_uses_public_context_only_and_no_tools(self):
         response = Mock()
         response.ok = True

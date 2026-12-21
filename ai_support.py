@@ -579,38 +579,60 @@ def _display_price(function, item, uid):
 
 def _public_catalog_context(bot, uid, client, text):
     value = str(text or "").lower()
-    catalog_terms = r"(سعر|أسعار|اسعار|منتج|خدمة|خدمات|قسم|كتالوج|price|prices|product|service|catalog|boompay|canva|netflix|spotify|tiktok|instagram|youtube|shahid|chat\s?gpt|gmail|notion|zoom|udemy|microsoft|facebook)"
-    if not re.search(catalog_terms, value):
-        return {}
+    catalog_terms = r"(سعر|أسعار|اسعار|منتج|خدمة|خدمات|قسم|كتالوج|price|prices|product|service|catalog|boompay|available|متاح|موجود)"
     regular = _read_json(client, "hootpay:products", [])
     boompay = _read_json(client, "hootpay:boompay:catalog", {})
+    regular_items = regular if isinstance(regular, list) else []
+    boompay_items = boompay.get("products", []) if isinstance(boompay, dict) and isinstance(boompay.get("products"), list) else []
+
+    def matches(item, category_key):
+        if not isinstance(item, dict):
+            return False
+        name = str(item.get("name") or "").strip().lower()
+        category = str(item.get(category_key) or item.get("category_name") or "").strip().lower()
+        return bool((len(name) > 2 and name in value) or (len(category) > 2 and category in value))
+
+    matched_regular = [item for item in regular_items if matches(item, "cat")]
+    matched_boompay = [item for item in boompay_items if matches(item, "category")]
+    requested = bool(re.search(catalog_terms, value))
+    if not requested and not matched_regular and not matched_boompay:
+        return {}
+    if matched_regular or matched_boompay:
+        regular_selected = matched_regular
+        boompay_selected = matched_boompay
+    else:
+        regular_selected = regular_items[:10]
+        boompay_selected = boompay_items[:10]
+
     safe_products = []
-    if isinstance(regular, list):
-        for item in regular:
-            if not isinstance(item, dict) or item.get("seller"):
-                continue
-            safe_products.append({
-                "name": str(item.get("name") or "")[:100],
-                "category": str(item.get("cat") or "")[:80],
-                "display_price": _display_price(getattr(bot, "product_price_label", None), item, uid),
-                "stock": item.get("stock"),
-                "description": str(item.get("desc") or "")[:240],
-            })
+    for item in regular_selected[:20]:
+        if not isinstance(item, dict) or item.get("seller"):
+            continue
+        safe_products.append({
+            "name": str(item.get("name") or "")[:100],
+            "category": str(item.get("cat") or "")[:80],
+            "display_price": _display_price(getattr(bot, "product_price_label", None), item, uid),
+            "stock": item.get("stock"),
+            "description": str(item.get("desc") or "")[:180],
+        })
     provider_products = []
-    if isinstance(boompay, dict) and isinstance(boompay.get("products"), list):
-        for item in boompay["products"]:
-            if not isinstance(item, dict):
-                continue
-            provider_products.append({
-                "name": str(item.get("name") or "")[:100],
-                "category": str(item.get("category_name") or item.get("category") or "")[:80],
-                "customer_price": _display_price(getattr(bot, "boompay_display_price", None), item, uid),
-                "duration": str(item.get("duration") or "")[:80] or None,
-                "warranty": str(item.get("warranty") or "")[:80] or None,
-                "stock": item.get("stock"),
-                "description": str(item.get("description") or "")[:240],
-            })
-    return {"store_products": safe_products[:40], "boompay_services": provider_products[:40]}
+    for item in boompay_selected[:20]:
+        if not isinstance(item, dict):
+            continue
+        provider_products.append({
+            "name": str(item.get("name") or "")[:100],
+            "category": str(item.get("category_name") or item.get("category") or "")[:80],
+            "customer_price": _display_price(getattr(bot, "boompay_display_price", None), item, uid),
+            "duration": str(item.get("duration") or "")[:80] or None,
+            "warranty": str(item.get("warranty") or "")[:80] or None,
+            "stock": item.get("stock"),
+            "description": str(item.get("description") or "")[:180],
+        })
+    return {
+        "catalog_counts": {"store_products": len(regular_items), "boompay_services": len(boompay_items)},
+        "store_products": safe_products,
+        "boompay_services": provider_products,
+    }
 
 def _public_help_context(bot, uid, client, text):
     language = language_for(bot, uid)
@@ -631,7 +653,9 @@ def _public_help_context(bot, uid, client, text):
     }
     if re.search(r"(سحب|withdraw|payout)", str(text or "").lower()):
         scope = _read_json(client, "hootpay:settings:withdrawal_scope", "egypt_only")
+        facts["selling_audience"] = "all" if str(scope).lower() == "all" else "egypt_only"
         facts["withdrawal_audience"] = "all" if str(scope).lower() == "all" else "egypt_only"
+        facts["withdrawal_policy_note"] = "Current withdrawal rails are Vodafone Cash and Etisalat Cash in EGP only. Even if the audience setting is all, do not promise withdrawals for non-EGP wallets until the payment rails support them."
     facts.update(_public_catalog_context(bot, uid, client, text))
     return {"language": language, "verified_public_facts": facts}
 
