@@ -2934,7 +2934,6 @@ def run_boompay_worker(limit=20):
     return counts
 
 
-@app.route("/internal/boompay/worker", methods=["POST"])
 def boompay_worker_endpoint():
     if not CRON_SECRET or len(CRON_SECRET) < 32:
         return jsonify({"ok": False, "error": "worker_not_configured"}), 503
@@ -2946,7 +2945,6 @@ def boompay_worker_endpoint():
     return jsonify(result), (200 if result.get("ok") else 503)
 
 
-@app.route("/internal/boompay/qstash-worker", methods=["POST"])
 def boompay_qstash_worker_endpoint():
     if not _qstash_configuration_ready():
         return jsonify({"ok": False, "error": "qstash_not_configured"}), 503
@@ -2984,7 +2982,6 @@ def boompay_qstash_worker_endpoint():
     return jsonify(result), 200
 
 
-@app.route("/internal/boompay/poll", methods=["POST"])
 def boompay_poll_endpoint():
     if not CRON_SECRET or len(CRON_SECRET) < 32:
         return jsonify({"ok": False, "error": "polling_not_configured"}), 503
@@ -2996,7 +2993,6 @@ def boompay_poll_endpoint():
     return jsonify(result), (200 if result.get("ok") else 503)
 
 
-@app.route('/country-confirmation', methods=['GET','POST'])
 def country_confirmation_route():
     if request.method == 'GET':
         return make_response(country_confirmation_page(), 200, {'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'})
@@ -3025,9 +3021,6 @@ def country_confirmation_route():
     return jsonify({'ok':True})
 
 
-@app.route("/", methods=["GET","POST"])
-@app.route("/webhook", methods=["GET","POST"])
-@app.route("/api/index", methods=["GET","POST"])
 def webhook():
     if request.method=="GET": return jsonify({"ok":True})
     if TELEGRAM_WEBHOOK_SECRET:
