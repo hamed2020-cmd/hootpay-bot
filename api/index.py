@@ -3879,6 +3879,8 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         po=[x for x in get_list("hootpay:pending_orders") if str(x.get("uid"))==str(uid)]
         bp_pending=[x for x in get_boompay_pending() if str(x.get("uid"))==str(uid)]
         bp_history=[x for x in get_list(BOOMPAY_HISTORY_KEY) if str(x.get("uid"))==str(uid)]
+        if chat_type!="private" and (any(x.get("account_sale") for x in po) or any(o.get("account_sale") for o in u.get("orders",[]))):
+            send(chat_id,"🔒 بيانات الحسابات المشتراة لا تظهر إلا في المحادثة الخاصة مع البوت. افتح البوت بشكل خاص ثم اضغط «📋 طلباتي»."); return
         txt=""
         report_buttons=[]
         if po:
