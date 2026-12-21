@@ -250,7 +250,7 @@ class AISupportTests(unittest.TestCase):
         self.assertFalse(ai_support.is_main_menu_command(self.uid, "🆘 Assistance", translations))
         self.assertTrue(ai_support.is_support_button_text(self.uid, "🆘 Assistance", translations))
         self.assertTrue(ai_support.is_main_menu_command(self.uid, "🔔 إشعاراتي (3)", {"🔔 إشعاراتي": {"en": "🔔 Notifications"}}))
-        self.assertTrue(ai_support.is_main_menu_command(self.uid, "🔔 Notifications (3)", {"🔔 إشعاراتي": {"en": "🔔 Notifications"}})
+        self.assertTrue(ai_support.is_main_menu_command(self.uid, "🔔 Notifications (3)", {"🔔 إشعاراتي": {"en": "🔔 Notifications"}}))
         self.assertEqual(ai_support.canonical_main_menu_text("🔔 Notifications (3)", {"🔔 إشعاراتي": {"en": "🔔 Notifications"}}), "🔔 إشعاراتي")
 
     def test_mutation_request_is_refused_without_groq_or_balance_change(self):
