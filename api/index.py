@@ -7434,7 +7434,8 @@ def show_user_notification(chat_id, uid, notification_id, page=0, message_id=Non
 
 def bottom_keyboard(uid):
     unread = unread_user_notification_count(uid)
-    notification_label = f"🔔 إشعاراتي ({unread})" if unread > 0 else "🔔 إشعاراتي"
+    notification_base = localize_telegram_payload(uid, "🔔 إشعاراتي")
+    notification_label = f"{notification_base} ({unread})" if unread > 0 else notification_base
     rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":notification_label}],[{"text":"👤 الحسابات"},{"text":"📦 منتجاتي"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"}]]
     rows.append([{"text":"💸 بيع"},{"text":"➕ شحن"}] if can_user_sell(uid) else [{"text":"➕ شحن"}])
     if can_access_withdrawal(uid):
