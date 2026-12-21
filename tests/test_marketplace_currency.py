@@ -621,8 +621,8 @@ class UserNotificationTests(unittest.TestCase):
 
     def test_qstash_worker_dispatches_restock_broadcast_payload(self):
         payload = {"type": "product_restock_broadcast", "job_id": "job123", "cursor": 25}
-        with patch.object(bot, "_qstash_configuration_ready", return_value=True), \\
-             patch.object(bot, "verify_qstash_request", return_value=True), \\
+        with patch.object(bot, "_qstash_configuration_ready", return_value=True), \
+             patch.object(bot, "verify_qstash_request", return_value=True), \
              patch.object(bot, "process_product_restock_broadcast", return_value={"ok": True, "completed": True}) as process:
             response = bot.app.test_client().post(
                 "/internal/boompay/qstash-worker",
