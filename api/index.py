@@ -1256,15 +1256,17 @@ local pending = pending_raw and cjson.decode(pending_raw) or {}
 local products_raw = redis.call('GET', KEYS[2])
 local products = products_raw and cjson.decode(products_raw) or {}
 local platform = string.lower(tostring(item.platform or ''))
-local username = string.lower(tostring(item.username or ''))
-if platform == '' or username == '' then return -2 end
+local username_hash = tostring(item.username_hash or '')
+if platform == '' or username_hash == '' then return -2 end
 for _, candidate in ipairs(pending) do
     if string.lower(tostring(candidate.platform or '')) == platform
-        and string.lower(tostring(candidate.username or '')) == username then return -1 end
+        and tostring(candidate.username_hash or '') == username_hash then return -1 end
 end
 for _, product in ipairs(products) do
-    if string.lower(tostring(product.seller_platform or '')) == platform
-        and string.lower(tostring(product.seller_username or '')) == username then return -1 end
+    if string.lower(tostring(product.seller_platform or '')) == platform then
+        if tostring(product.seller_username_hash or '') == username_hash then return -1 end
+        if string.lower(tostring(product.seller_username or '')) == string.lower(tostring(item.username or '')) and item.username then return -1 end
+    end
 end
 table.insert(pending, item)
 redis.call('SET', KEYS[1], cjson.encode(pending))
@@ -1294,7 +1296,7 @@ if action == 'accept' then
     local username = string.lower(tostring(product.seller_username or ''))
     for i, candidate in ipairs(pending) do
         if i ~= found and string.lower(tostring(candidate.platform or '')) == platform
-            and string.lower(tostring(candidate.username or '')) == username then return -2 end
+            and username_hash ~= '' and tostring(candidate.username_hash or '') == username_hash then return -2 end
     end
     local products_raw = redis.call('GET', KEYS[3])
     local products = products_raw and cjson.decode(products_raw) or {}
@@ -1317,7 +1319,11 @@ def submit_pending_sell_atomic(item):
     if not redis or REDIS_DOWN: return 0
     try:
         item = dict(item)
+        encrypted=encrypt_account_credentials(item.get("username",""),item.get("password",""),item.get("recovery",""))
+        if not encrypted: return 0
+        item["credentials_enc"]=encrypted
         item["username_hash"] = hashlib.sha256((str(item.get("platform","")).strip().lower()+"\\0"+str(item.get("username","")).strip().lower()).encode("utf-8")).hexdigest()
+        item.pop("username",None); item.pop("password",None); item.pop("recovery",None)
         result=redis.eval(
             MARKETPLACE_SELL_SUBMIT_LUA,
             keys=["hootpay:pending_sell", "hootpay:products"],
@@ -3678,7 +3684,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             kb.append([{"text":f"✅ قبول {esc(item.get('platform',''))} - {esc(format_currency_amount(item.get('price',0),item.get('price_currency','EGP')))}","callback_data":f"as_ok:{oid}"},{"text":"❌ رفض","callback_data":f"as_no:{oid}"}])
         edit(chat_id, msg_id, "⏳ <b>بيع معلق:</b>", kb)
         for item in lst:
-            send(ADMIN_ID, f"📦 <b>طلب بيع {esc(item.get('oid',''))}</b>\n\n🖥 <b>المنصة:</b> {esc(item.get('platform',''))}\n👤 <b>اليوزر:</b> {esc(item.get('username',''))}\n🔑 <b>الباسورد:</b> {esc(item.get('password',''))}\n📧 <b>الريكفري:</b> {esc(item.get('recovery',''))}\n💰 <b>السعر:</b> {esc(format_currency_amount(item.get('price',0),item.get('price_currency','EGP')))}\n📝 <b>الوصف:</b> {esc(item.get('desc',''))}\n🆔 <b>من:</b> {esc(item.get('uid',''))}")
+            credentials=decrypt_account_credentials(item.get("credentials_enc")) or {}
+            send(ADMIN_ID, f"📦 <b>طلب بيع {esc(item.get('oid',''))}</b>\n\n🖥 <b>المنصة:</b> {esc(item.get('platform',''))}\n👤 <b>اليوزر:</b> {esc(credentials.get('username','تعذر فك التشفير'))}\n🔑 <b>الباسورد:</b> {esc(credentials.get('password','غير متاح'))}\n📧 <b>الريكفري:</b> {esc(credentials.get('recovery','غير متاح'))}\n💰 <b>السعر:</b> {esc(format_currency_amount(item.get('price',0),item.get('price_currency','EGP')))}\n📝 <b>الوصف:</b> {esc(item.get('desc',''))}\n🆔 <b>من:</b> {esc(item.get('uid',''))}")
     elif data.startswith("as_ok:") or data.startswith("as_no:"):
         if not redis or REDIS_DOWN:
             edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم تغيير طلب البيع."); return
@@ -3691,10 +3698,10 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if action=="accept":
             cat=find_cat(pending.get("platform",""), include_hidden=True) or pending.get("platform","TikTok")
             product_id="u"+uuid.uuid4().hex[:12]
-            credentials_enc=encrypt_account_credentials(pending.get("username",""),pending.get("password",""),pending.get("recovery",""))
-            if not credentials_enc:
-                edit(chat_id,msg_id,"⚠️ إعداد التشفير غير جاهز. لم يتم قبول الحساب أو نشره."); return
-            username_hash=hashlib.sha256((str(pending.get("platform","")).strip().lower()+"\\0"+str(pending.get("username","")).strip().lower()).encode("utf-8")).hexdigest()
+            credentials_enc=pending.get("credentials_enc")
+            if not credentials_enc or decrypt_account_credentials(credentials_enc) is None:
+                edit(chat_id,msg_id,"⚠️ تعذر فك تشفير بيانات الحساب. لم يتم قبول الحساب أو نشره."); return
+            username_hash=str(pending.get("username_hash") or "")
             product={"id":product_id,"account_code":"ACC-"+uuid.uuid4().hex[:12].upper(),"name":f"{cat} - {pending.get('desc','حساب')[:25]}","cat":cat,"price":float(pending.get("price",100)),"price_currency":pending.get("price_currency") or "EGP","stock":1,"desc":pending.get("desc",""),"emoji":cat_emoji(cat),"seller":str(pending["uid"]),"seller_platform":pending.get("platform",""),"seller_username_hash":username_hash,"account_credentials_enc":credentials_enc}
         result=review_pending_sell_atomic(oid, action, product)
         if result==1:
