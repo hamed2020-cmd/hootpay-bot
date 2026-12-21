@@ -209,6 +209,7 @@ class AISupportTests(unittest.TestCase):
 
     def test_support_session_does_not_start_in_group_chat(self):
         other_bot = BotStub(self.redis)
+        ai_support.end_session(self.redis, self.uid)
         self.assertFalse(ai_support.start_session(other_bot, self.uid, -100, "group"))
         self.assertFalse(ai_support.session_active(self.redis, self.uid))
 

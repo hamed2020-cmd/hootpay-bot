@@ -357,7 +357,7 @@ def _private_intent(text):
         return "withdraw_status"
     if re.search(r"(رصيد|balance|wallet|available\s+funds)", value):
         return "balance"
-    if re.search(r"(طلباتي|آخر\s*طلب|الطلب\s*(?:رقم|رقمه)|حالة\s*الطلب|اوردر|أوردر|my\s+orders?|last\s+order|order\s*(?:status|number|#)|track\s+my\s+order)", value):
+    if re.search(r"(طلباتي|آخر\s*طلب|الطلب\s*(?:رقم|رقمه)|حالة\s*الطلب|متأخر|متأخره|اوردر|أوردر|my\s+orders?|last\s+order|order\s*(?:status|number|#|delayed|late)|delayed\s+order|late\s+order|track\s+my\s+order)", value):
         return "orders"
     return None
 
@@ -375,20 +375,20 @@ def _format_balance(bot, uid, user):
     available = topup + earnings
     if language_for(bot, uid) == "ar":
         return (
-            "💰 <b>بيانات رصيدك من حسابك في Hoot Pay</b>\n"
-            f"عملة المحفظة: <b>{currency}</b>\n"
-            f"🟣 رصيد الشحن المتاح: <b>{_money(topup, currency)}</b>\n"
-            f"🟢 الأرباح المتاحة: <b>{_money(earnings, currency)}</b>\n"
-            f"🛒 إجمالي المتاح للشراء: <b>{_money(available, currency)}</b>\n"
-            f"🔒 المبالغ المحجوزة: <b>{_money(held, currency)}</b>\n\n"
+            "💰 بيانات رصيدك من حسابك في Hoot Pay\n"
+            f"عملة المحفظة: {currency}\n"
+            f"🟣 رصيد الشحن المتاح: {_money(topup, currency)}\n"
+            f"🟢 الأرباح المتاحة: {_money(earnings, currency)}\n"
+            f"🛒 إجمالي المتاح للشراء: {_money(available, currency)}\n"
+            f"🔒 المبالغ المحجوزة: {_money(held, currency)}\n\n"
             "الأموال المحجوزة ليست متاحة للشراء أو السحب حتى تسوية الطلب."
         )
     return (
-        f"💰 <b>Your Hoot Pay balance</b> ({currency})\n"
-        f"Top-up balance: <b>{_money(topup, currency)}</b>\n"
-        f"Available earnings: <b>{_money(earnings, currency)}</b>\n"
-        f"Total available for purchases: <b>{_money(available, currency)}</b>\n"
-        f"Funds held for pending orders: <b>{_money(held, currency)}</b>\n\n"
+        f"💰 Your Hoot Pay balance ({currency})\n"
+        f"Top-up balance: {_money(topup, currency)}\n"
+        f"Available earnings: {_money(earnings, currency)}\n"
+        f"Total available for purchases: {_money(available, currency)}\n"
+        f"Funds held for pending orders: {_money(held, currency)}\n\n"
         "Held funds are not available for purchases or withdrawals until the order is settled."
     )
 
@@ -436,11 +436,11 @@ def _format_orders(bot, uid, client, user):
     entries = list(unique.values())[-10:]
     if not entries:
         return "📦 لا توجد طلبات مسجلة في حسابك حتى الآن." if language_for(bot, uid) == "ar" else "📦 No orders are recorded on your account yet."
-    lines = ["📋 <b>آخر الطلبات المسجلة على حسابك:</b>" if language_for(bot, uid) == "ar" else "📋 <b>Your latest recorded orders:</b>"]
+    lines = ["📋 آخر الطلبات المسجلة على حسابك:" if language_for(bot, uid) == "ar" else "📋 Your latest recorded orders:"]
     for item in reversed(entries):
         line = f"• {item['name']} — {item['amount']} — {item['status']}"
         if item.get("id"):
-            line += f" — ID: <code>{item['id']}</code>"
+            line += f" — ID: {item['id']}"
         if item.get("date"):
             line += f" — {item['date']}"
         lines.append(line)
@@ -465,7 +465,7 @@ def _format_financial_status(bot, uid, client, kind):
             continue
         line = f"• {safe.get('amount')} — {safe.get('status')}"
         if safe.get("id"):
-            line += f" — ID: <code>{safe['id']}</code>"
+            line += f" — ID: {safe['id']}"
         if safe.get("method"):
             line += f" — {safe['method']}"
         if safe.get("date"):
@@ -506,7 +506,7 @@ def _public_catalog_context(client, text):
             safe_products.append({
                 "name": str(item.get("name") or "")[:100],
                 "category": str(item.get("cat") or "")[:80],
-                "price": _money(item.get("price", 0), str(item.get("price_currency") or "EGP").upper()),
+                "price": _money(item.get("price"), str(item.get("price_currency") or "EGP").upper()) if item.get("price") is not None else None,
                 "stock": item.get("stock"),
                 "description": str(item.get("desc") or "")[:240],
             })
@@ -518,7 +518,7 @@ def _public_catalog_context(client, text):
             provider_products.append({
                 "name": str(item.get("name") or "")[:100],
                 "category": str(item.get("category_name") or item.get("category") or "")[:80],
-                "customer_price": _money(item.get("customer_price_egp", 0), "EGP") if item.get("customer_price_egp") is not None else None,
+                "customer_price": _money(item.get("customer_price_egp"), "EGP") if item.get("customer_price_egp") is not None else None,
                 "duration": str(item.get("duration") or "")[:80] or None,
                 "warranty": str(item.get("warranty") or "")[:80] or None,
                 "stock": item.get("stock"),
