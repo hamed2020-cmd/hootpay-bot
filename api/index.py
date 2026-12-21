@@ -712,8 +712,27 @@ def get_user(uid):
 def save_user(u): db_set(f"hootpay:user:{u['id']}", u)
 def get_state(uid):
     s = db_get(f"hootpay:state:{uid}", {})
-    return s if isinstance(s, dict) else {}
-def save_state(uid,s): db_set(f"hootpay:state:{uid}", s)
+    if not isinstance(s, dict): return {}
+    if str(s.get("step","")).startswith("sell_") and s.get("seller_credentials_enc"):
+        credentials=decrypt_account_credentials(s.get("seller_credentials_enc"))
+        if not credentials:
+            s["_seller_credentials_error"]=True
+        else:
+            s.update(credentials)
+    return s
+
+def save_state(uid,s):
+    value=dict(s) if isinstance(s,dict) else {}
+    if str(value.get("step","")).startswith("sell_") and any(k in value for k in ("username","password","recovery")):
+        encrypted=encrypt_account_credentials(value.get("username",""),value.get("password",""),value.get("recovery",""))
+        value.pop("username",None); value.pop("password",None); value.pop("recovery",None)
+        if encrypted:
+            value["seller_credentials_enc"]=encrypted
+            value.pop("_seller_credentials_error",None)
+        else:
+            value.pop("seller_credentials_enc",None)
+            value["_seller_credentials_error"]=True
+    db_set(f"hootpay:state:{uid}", value)
 def clear_state(uid): db_set(f"hootpay:state:{uid}", {})
 def get_list(k):
     v = db_get(k, [])
@@ -2823,7 +2842,7 @@ def handle(upd):
         elif text.startswith("/admin"):
             if is_admin(uid): admin_panel(chat_id)
             else: send(chat_id, "❌ انت مش أدمن.")
-        else: handle_text(uid, chat_id, text, m.get("chat", {}).get("type", ""))
+        else: handle_text(uid, chat_id, text, m.get("chat", {}).get("type", ""), m.get("message_id"))
 
 def boompay_admin_order_actions(order):
     """Return safe admin actions for a pending provider order."""
@@ -3816,7 +3835,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if removed < 0: edit(chat_id, msg_id, "⚠️ لا يمكن حذف المنتج لوجود طلب شراء معلق عليه. عالج الطلب أولاً."); return
         edit(chat_id, msg_id, "✅ اتحذفت." if removed else "المنتج مش موجود أو اتحذف بالفعل.")
 
-def handle_text(uid, chat_id, text, chat_type=""):
+def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     if not is_country_confirmed(uid): send_country_prompt(chat_id); return
     if text in ("🏪 BoomPay","BoomPay","/boompay"):
         send(chat_id, "افتح 🏠 القائمة لاختيار القسم والمنتج."); return
@@ -3902,6 +3921,14 @@ def handle_text(uid, chat_id, text, chat_type=""):
         save_state(uid, {"step":"withdraw_amount"}); send(chat_id, "🏧 اكتب المبلغ:"); return
     if text in ("🆘 الدعم","الدعم"): send(chat_id, f"🆘 الدعم: {SUPPORT}"); return
     st=get_state(uid); step=st.get("step")
+    if step and step.startswith("sell_") and st.get("_seller_credentials_error"):
+        clear_state(uid); send(chat_id,"⚠️ تعذر استعادة بيانات البيع المشفرة. ألغينا الخطوة لحماية بياناتك؛ ابدأ من جديد بعد التأكد من إعداد التشفير."); return
+    if step and step.startswith("sell_") and chat_type!="private":
+        clear_state(uid)
+        if message_id: telegram_delete_message(chat_id,message_id)
+        send(chat_id,"🔒 تم إلغاء إدخال الحساب لأن بيانات البيع لا تُرسل إلا في المحادثة الخاصة."); return
+    if step in ("sell_username","sell_password","sell_recovery") and message_id:
+        telegram_delete_message(chat_id,message_id)
     if step and step.startswith("withdraw_") and (not can_access_withdrawal(uid) or get_user_currency(uid) != "EGP"):
         clear_state(uid)
         send(chat_id, "⚠️ لم يعد حسابك مؤهلًا للسحب أو أن وسيلة السحب بعملتك غير متاحة حاليًا.")
