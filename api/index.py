@@ -2303,8 +2303,14 @@ def seller_label(p):
 def get_all_account_products():
     return [p for p in get_products() if p.get("seller")]
 
+def account_listing_in_stock(product):
+    try:
+        return int(product.get("stock", 0) or 0) > 0
+    except (TypeError, ValueError, OverflowError):
+        return False
+
 def get_account_products(category=None):
-    products = [p for p in get_all_account_products() if int(p.get("stock", 0) or 0) > 0]
+    products = [p for p in get_all_account_products() if account_listing_in_stock(p)]
     if category is not None:
         products = [p for p in products if str(p.get("cat", "")).strip() == str(category).strip()]
     return products
@@ -3566,11 +3572,6 @@ def handle_text(uid, chat_id, text, chat_type=""):
             code=str(product.get("account_code") or ("ACC-"+str(product.get("id",""))[-10:].upper()))
             keyboard.append([{"text":f"👤 {str(product.get('cat','حساب')).strip()} — {product_price_label(product,uid)} — {code}","callback_data":f"myacc_prod:{product['id']}"}])
         send(chat_id,f"📦 <b>منتجاتي</b>\\nالحسابات التي عرضتها للبيع ({len(products)}):",keyboard); return
-    if text in ("👤 الحسابات","الحسابات"):
-        kb = accounts_categories_kb()
-        if len(kb) == 1:
-            send(chat_id, "👤 <b>قسم الحسابات</b>\\nلا توجد حسابات معروضة للبيع حاليًا.", kb); return
-        send(chat_id, "👤 <b>سوق الحسابات</b>\\nاختر المنصة التي تريد تصفح حساباتها:", kb); return
     if text in ("👤 الحسابات","الحسابات"):
         kb = accounts_categories_kb()
         if len(kb) == 1:
