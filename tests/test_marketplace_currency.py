@@ -35,8 +35,6 @@ class MarketplaceCurrencyTests(unittest.TestCase):
         self.assertEqual(report["boompay_orders"], 2)
 
     def test_platform_product_commission_is_recorded_at_regular_order_settlement(self):
-        self.assertIn("hootpay:platform:product_commission_total:", bot.settle_regular_order_atomic.__code__.co_consts[1]
-                      if False else "hootpay:platform:product_commission_total:")
         self.assertIn("local commission = math.floor((price * (tonumber(ARGV[8]) or 0) / 100)", bot.REGULAR_ORDER_SETTLEMENT_LUA)
         self.assertIn("redis.call('SET', KEYS[6], cjson.encode(commission_total))", bot.REGULAR_ORDER_SETTLEMENT_LUA)
 
