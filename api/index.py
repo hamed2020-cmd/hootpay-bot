@@ -1169,7 +1169,39 @@ UI_TRANSLATIONS = {
 "🚨 الإبلاغ عن مشكلة في الحساب": {"en":"🚨 Report an account issue","fr":"🚨 Signaler un problème de compte","de":"🚨 Kontoproblem melden","es":"🚨 Informar de un problema con la cuenta","tr":"🚨 Hesap sorunu bildir","pt":"🚨 Relatar um problema na conta","ru":"🚨 Сообщить о проблеме с аккаунтом"},
 "تعذر فك تشفير بيانات تسليم": {"en":"Could not decrypt delivery details","fr":"Impossible de déchiffrer les données de livraison","de":"Lieferdaten konnten nicht entschlüsselt werden","es":"No se pudieron descifrar los datos de entrega","tr":"Teslimat bilgileri çözülemedi","pt":"Não foi possível descriptografar os dados de entrega","ru":"Не удалось расшифровать данные доставки"},
 "البيانات لم تُعرض لحماية حسابك.": {"en":"The data was not displayed to protect your account.","fr":"Les données n’ont pas été affichées afin de protéger votre compte.","de":"Die Daten wurden zum Schutz deines Kontos nicht angezeigt.","es":"Los datos no se mostraron para proteger tu cuenta.","tr":"Hesabınızı korumak için veriler gösterilmedi.","pt":"Os dados não foram exibidos para proteger sua conta.","ru":"Данные не показаны для защиты вашего аккаунта."},
-"بيانات تسليم": {"en":"Delivery details","fr":"Données de livraison","de":"Lieferdaten","es":"Datos de entrega","tr":"Teslimat bilgileri","pt":"Dados de entrega","ru":"Данные доставки"}
+"بيانات تسليم": {"en":"Delivery details","fr":"Données de livraison","de":"Lieferdaten","es":"Datos de entrega","tr":"Teslimat bilgileri","pt":"Dados de entrega","ru":"Данные доставки"},
+"🛠 <b>لوحة الأدمن</b>": {"en":"🛠 <b>Admin panel</b>","fr":"🛠 <b>Panneau d’administration</b>","de":"🛠 <b>Adminbereich</b>","es":"🛠 <b>Panel de administración</b>","tr":"🛠 <b>Yönetici paneli</b>","pt":"🛠 <b>Painel administrativo</b>","ru":"🛠 <b>Панель администратора</b>"},
+"📦 طلبات شراء معلقة: ": {"en":"📦 Pending purchase orders: ","fr":"📦 Commandes d’achat en attente : ","de":"📦 Ausstehende Kaufbestellungen: ","es":"📦 Pedidos de compra pendientes: ","tr":"📦 Bekleyen satın alma siparişleri: ","pt":"📦 Pedidos de compra pendentes: ","ru":"📦 Ожидающие заказы на покупку: "},
+"🔐 حسابات تحت ضمان 24 ساعة: ": {"en":"🔐 Accounts under 24-hour warranty: ","fr":"🔐 Comptes sous garantie de 24 heures : ","de":"🔐 Konten mit 24-Stunden-Garantie: ","es":"🔐 Cuentas con garantía de 24 horas: ","tr":"🔐 24 saat garantili hesaplar: ","pt":"🔐 Contas com garantia de 24 horas: ","ru":"🔐 Аккаунты на гарантии 24 часа: "},
+"🚨 بلاغات الحسابات: ": {"en":"🚨 Account disputes: ","fr":"🚨 Litiges sur les comptes : ","de":"🚨 Kontobeschwerden: ","es":"🚨 Disputas de cuentas: ","tr":"🚨 Hesap itirazları: ","pt":"🚨 Disputas de contas: ","ru":"🚨 Жалобы на аккаунты: "},
+"🛍 طلبات BoomPay معلقة: ": {"en":"🛍 Pending BoomPay orders: ","fr":"🛍 Commandes BoomPay en attente : ","de":"🛍 Ausstehende BoomPay-Bestellungen: ","es":"🛍 Pedidos de BoomPay pendientes: ","tr":"🛍 Bekleyen BoomPay siparişleri: ","pt":"🛍 Pedidos BoomPay pendentes: ","ru":"🛍 Ожидающие заказы BoomPay: "},
+"⏳ بيع معلق: ": {"en":"⏳ Pending sales: ","fr":"⏳ Ventes en attente : ","de":"⏳ Ausstehende Verkäufe: ","es":"⏳ Ventas pendientes: ","tr":"⏳ Bekleyen satışlar: ","pt":"⏳ Vendas pendentes: ","ru":"⏳ Ожидающие продажи: "},
+"⏳ شحن معلق: ": {"en":"⏳ Pending top-ups: ","fr":"⏳ Recharges en attente : ","de":"⏳ Ausstehende Aufladungen: ","es":"⏳ Recargas pendientes: ","tr":"⏳ Bekleyen yüklemeler: ","pt":"⏳ Recargas pendentes: ","ru":"⏳ Ожидающие пополнения: "},
+"⏳ سحب معلق: ": {"en":"⏳ Pending withdrawals: ","fr":"⏳ Retraits en attente : ","de":"⏳ Ausstehende Auszahlungen: ","es":"⏳ Retiros pendientes: ","tr":"⏳ Bekleyen çekimler: ","pt":"⏳ Saques pendentes: ","ru":"⏳ Ожидающие выводы: "},
+"📦 إجمالي المنتجات: ": {"en":"📦 Total products: ","fr":"📦 Nombre total de produits : ","de":"📦 Produkte insgesamt: ","es":"📦 Productos en total: ","tr":"📦 Toplam ürün: ","pt":"📦 Total de produtos: ","ru":"📦 Всего товаров: "},
+"💰 أرباح المنصة": {"en":"💰 Platform earnings","fr":"💰 Revenus de la plateforme","de":"Plattformeinnahmen","es":"💰 Ganancias de la plataforma","tr":"💰 Platform kazancı","pt":"💰 Ganhos da plataforma","ru":"💰 Доход платформы"},
+"📦 طلبات الشراء": {"en":"📦 Purchase orders","fr":"📦 Commandes d’achat","de":"📦 Kaufbestellungen","es":"📦 Pedidos de compra","tr":"📦 Satın alma siparişleri","pt":"📦 Pedidos de compra","ru":"📦 Заказы на покупку"},
+"🚨 بلاغات الحسابات": {"en":"🚨 Account disputes","fr":"🚨 Litiges sur les comptes","de":"🚨 Kontobeschwerden","es":"🚨 Disputas de cuentas","tr":"🚨 Hesap itirazları","pt":"🚨 Disputas de contas","ru":"🚨 Жалобы на аккаунты"},
+"🔐 حسابات تحت الضمان": {"en":"🔐 Accounts under warranty","fr":"🔐 Comptes sous garantie","de":"Konten unter Garantie","es":"🔐 Cuentas en garantía","tr":"🔐 Garantili hesaplar","pt":"🔐 Contas sob garantia","ru":"🔐 Аккаунты на гарантии"},
+"📂 إدارة الأقسام": {"en":"📂 Manage categories","fr":"📂 Gérer les catégories","de":"📂 Kategorien verwalten","es":"📂 Gestionar categorías","tr":"📂 Kategorileri yönet","pt":"📂 Gerenciar categorias","ru":"📂 Управление категориями"},
+"🛠 إدارة المنتجات": {"en":"🛠 Manage products","fr":"🛠 Gérer les produits","de":"🛠 Produkte verwalten","es":"🛠 Gestionar productos","tr":"🛠 Ürünleri yönet","pt":"🛠 Gerenciar produtos","ru":"🛠 Управление товарами"},
+"بيع معلق": {"en":"Pending sales","fr":"Ventes en attente","de":"Ausstehende Verkäufe","es":"Ventas pendientes","tr":"Bekleyen satışlar","pt":"Vendas pendentes","ru":"Ожидающие продажи"},
+"شحن معلق": {"en":"Pending top-ups","fr":"Recharges en attente","de":"Ausstehende Aufladungen","es":"Recargas pendientes","tr":"Bekleyen yüklemeler","pt":"Recargas pendentes","ru":"Ожидающие пополнения"},
+"سحب معلق": {"en":"Pending withdrawals","fr":"Retraits en attente","de":"Ausstehende Auszahlungen","es":"Retiros pendientes","tr":"Bekleyen çekimler","pt":"Saques pendentes","ru":"Ожидающие выводы"},
+"➕ إضافة خدمة": {"en":"➕ Add a service","fr":"➕ Ajouter un service","de":"➕ Dienst hinzufügen","es":"➕ Añadir un servicio","tr":"➕ Hizmet ekle","pt":"➕ Adicionar serviço","ru":"➕ Добавить услугу"},
+"💸 عمولة السوق: ": {"en":"💸 Marketplace commission: ","fr":"💸 Commission du marché : ","de":"💸 Marktplatzprovision: ","es":"💸 Comisión del mercado: ","tr":"💸 Pazar komisyonu: ","pt":"💸 Comissão do marketplace: ","ru":"💸 Комиссия маркетплейса: "},
+"💳 الحد الأدنى للشحن": {"en":"💳 Minimum top-up","fr":"💳 Recharge minimale","de":"Mindestaufladung","es":"💳 Recarga mínima","tr":"💳 Minimum yükleme","pt":"💳 Recarga mínima","ru":"💳 Минимальное пополнение"},
+"🌍 البيع: ": {"en":"🌍 Selling: ","fr":"🌍 Vente : ","de":"🌍 Verkauf: ","es":"🌍 Venta: ","tr":"🌍 Satış: ","pt":"🌍 Venda: ","ru":"🌍 Продажа: "},
+"🏧 نطاق السحب: ": {"en":"🏧 Withdrawal scope: ","fr":"🏧 Portée des retraits : ","de":"🏧 Auszahlungsbereich: ","es":"🏧 Alcance de los retiros: ","tr":"🏧 Para çekme kapsamı: ","pt":"🏧 Escopo de saque: ","ru":"🏧 Область вывода: "},
+"لجميع الدول": {"en":"All countries","fr":"Tous les pays","de":"Alle Länder","es":"Todos los países","tr":"Tüm ülkeler","pt":"Todos os países","ru":"Все страны"},
+" — تغيير": {"en":" — Change","fr":" — Modifier","de":" — Ändern","es":" — Cambiar","tr":" — Değiştir","pt":" — Alterar","ru":" — Изменить"},
+"👤 إدارة حسابات المستخدمين": {"en":"👤 Manage user accounts","fr":"👤 Gérer les comptes utilisateurs","de":"👤 Benutzerkonten verwalten","es":"👤 Gestionar cuentas de usuario","tr":"👤 Kullanıcı hesaplarını yönet","pt":"👤 Gerenciar contas de usuários","ru":"👤 Управление аккаунтами пользователей"},
+"🗂 تصنيف منتجات المتجر": {"en":"🗂 Store product categories","fr":"🗂 Catégories de la boutique","de":"🗂 Shop-Produktkategorien","es":"🗂 Categorías de la tienda","tr":"🗂 Mağaza ürün kategorileri","pt":"🗂 Categorias de produtos da loja","ru":"🗂 Категории товаров магазина"},
+"🔐 إعدادات مزود BoomPay": {"en":"🔐 BoomPay provider settings","fr":"🔐 Paramètres du fournisseur BoomPay","de":"BoomPay-Anbietereinstellungen","es":"🔐 Configuración del proveedor BoomPay","tr":"🔐 BoomPay sağlayıcı ayarları","pt":"🔐 Configurações do provedor BoomPay","ru":"🔐 Настройки поставщика BoomPay"},
+"🔍 بحث ب ID مستخدم": {"en":"🔍 Search by user ID","fr":"🔍 Rechercher par ID utilisateur","de":"🔍 Nach Benutzer-ID suchen","es":"🔍 Buscar por ID de usuario","tr":"🔍 Kullanıcı ID'si ile ara","pt":"🔍 Buscar por ID de usuário","ru":"🔍 Поиск по ID пользователя"},
+"🔔 إرسال إشعار لمستخدم": {"en":"🔔 Send a user notification","fr":"🔔 Envoyer une notification à un utilisateur","de":"🔔 Benachrichtigung an Nutzer senden","es":"🔔 Enviar notificación a un usuario","tr":"🔔 Kullanıcıya bildirim gönder","pt":"🔔 Enviar notificação a um usuário","ru":"🔔 Отправить уведомление пользователю"},
+"📣 إعلان منتج متاح من جديد": {"en":"📣 Announce a restocked product","fr":"📣 Annoncer le réapprovisionnement d’un produit","de":"📣 Wieder verfügbares Produkt ankündigen","es":"📣 Anunciar producto disponible de nuevo","tr":"📣 Yeniden stoklanan ürünü duyur","pt":"📣 Anunciar produto novamente disponível","ru":"📣 Объявить о поступлении товара"},
+"🗑 مسح كل المنتجات": {"en":"🗑 Clear all products","fr":"🗑 Supprimer tous les produits","de":"🗑 Alle Produkte löschen","es":"🗑 Eliminar todos los productos","tr":"🗑 Tüm ürünleri temizle","pt":"🗑 Limpar todos os produtos","ru":"🗑 Очистить все товары"}
 }
 def telegram_language(uid):
     if uid is None or str(uid).strip() == "":
@@ -8065,30 +8097,45 @@ def boompay_admin_order_status_label(order):
 
 
 def admin_panel(chat_id):
+    uid=str(chat_id)
+    tr=lambda phrase: localize_telegram_payload(uid, phrase)
     ps=get_list("hootpay:pending_sell"); pt=get_list("hootpay:pending_topup"); pw=get_list("hootpay:pending_withdraw"); po=get_list("hootpay:pending_orders"); bp=get_boompay_pending()
     account_disputes=[x for x in po if x.get("account_sale") and x.get("escrow_status")=="disputed"]
     held_accounts=[x for x in po if x.get("account_sale") and x.get("escrow_status")=="held"]
-    send(chat_id, f"🛠 <b>لوحة الأدمن</b>\n\n📦 طلبات شراء معلقة: {len(po)}\n🔐 حسابات تحت ضمان 24 ساعة: {len(held_accounts)}\n🚨 بلاغات الحسابات: {len(account_disputes)}\n🛍 طلبات BoomPay معلقة: {len(bp)}\n⏳ بيع معلق: {len(ps)}\n⏳ شحن معلق: {len(pt)}\n⏳ سحب معلق: {len(pw)}\n📦 إجمالي المنتجات: {len(get_products())}", [
-        [{"text":"💰 أرباح المنصة","callback_data":"admin_profit"}],
-        [{"text":f"📦 طلبات الشراء ({len(po)})","callback_data":"admin_orders"}],
-        [{"text":f"🚨 بلاغات الحسابات ({len(account_disputes)})","callback_data":"admin_account_disputes"}],
-        [{"text":f"🔐 حسابات تحت الضمان ({len(held_accounts)})","callback_data":"admin_account_escrows"}],
-        [{"text":"📂 إدارة الأقسام","callback_data":"admin_cats"}],
-        [{"text":"🛠 إدارة المنتجات","callback_data":"admin_manage"}],
-        [{"text":f"بيع معلق ({len(ps)})","callback_data":"admin_sell"},{"text":f"شحن معلق ({len(pt)})","callback_data":"admin_topup"}],
-        [{"text":f"سحب معلق ({len(pw)})","callback_data":"admin_withdraw"},{"text":"➕ إضافة خدمة","callback_data":"admin_add"}],
-        [{"text":f"💸 عمولة السوق: {get_marketplace_commission_rate():g}%","callback_data":"admin_commission"}],
-        [{"text":"💳 الحد الأدنى للشحن","callback_data":"admin_topup_limits"}],
-        [{"text":f"🌍 البيع: {'لجميع الدول' if get_marketplace_selling_scope() == 'all' else 'للمصريين فقط'} — تغيير","callback_data":"admin_sell_scope_toggle"}],
-        [{"text":f"🏧 نطاق السحب: {'جميع المستخدمين' if get_withdrawal_scope() == 'all' else 'المصريون فقط'} — تغيير","callback_data":"admin_withdraw_scope_toggle"}],
-        [{"text":"👤 إدارة حسابات المستخدمين","callback_data":"admin_account_manage"}],
-        [{"text":"🗂 تصنيف منتجات المتجر","callback_data":"admin_boompay_categories"}],
-        [{"text":"🔐 إعدادات مزود BoomPay","callback_data":"admin_boompay"}],
-        [{"text":"🔍 بحث ب ID مستخدم","callback_data":"admin_search"}],
-        [{"text":"🔔 إرسال إشعار لمستخدم","callback_data":"admin_notify_user"}],
-        [{"text":"📣 إعلان منتج متاح من جديد","callback_data":"admin_manage"}],
-        [{"text":"🗑 مسح كل المنتجات","callback_data":"admin_wipe"}],
-    ])
+    body=(tr("🛠 <b>لوحة الأدمن</b>")+"\\n\\n"
+          +tr("📦 طلبات شراء معلقة: ")+str(len(po))+"\\n"
+          +tr("🔐 حسابات تحت ضمان 24 ساعة: ")+str(len(held_accounts))+"\\n"
+          +tr("🚨 بلاغات الحسابات: ")+str(len(account_disputes))+"\\n"
+          +tr("🛍 طلبات BoomPay معلقة: ")+str(len(bp))+"\\n"
+          +tr("⏳ بيع معلق: ")+str(len(ps))+"\\n"
+          +tr("⏳ شحن معلق: ")+str(len(pt))+"\\n"
+          +tr("⏳ سحب معلق: ")+str(len(pw))+"\\n"
+          +tr("📦 إجمالي المنتجات: ")+str(len(get_products())))
+    selling_scope=tr("لجميع الدول") if get_marketplace_selling_scope()=="all" else tr("للمصريين فقط")
+    withdrawal_scope=tr("لجميع المستخدمين") if get_withdrawal_scope()=="all" else tr("للمصريين فقط")
+    kb=[
+        [{"text":tr("💰 أرباح المنصة"),"callback_data":"admin_profit"}],
+        [{"text":tr("📦 طلبات الشراء")+f" ({len(po)})","callback_data":"admin_orders"}],
+        [{"text":tr("🚨 بلاغات الحسابات")+f" ({len(account_disputes)})","callback_data":"admin_account_disputes"}],
+        [{"text":tr("🔐 حسابات تحت الضمان")+f" ({len(held_accounts)})","callback_data":"admin_account_escrows"}],
+        [{"text":tr("📂 إدارة الأقسام"),"callback_data":"admin_cats"}],
+        [{"text":tr("🛠 إدارة المنتجات"),"callback_data":"admin_manage"}],
+        [{"text":tr("بيع معلق")+f" ({len(ps)})","callback_data":"admin_sell"},{"text":tr("شحن معلق")+f" ({len(pt)})","callback_data":"admin_topup"}],
+        [{"text":tr("سحب معلق")+f" ({len(pw)})","callback_data":"admin_withdraw"},{"text":tr("➕ إضافة خدمة"),"callback_data":"admin_add"}],
+        [{"text":tr("💸 عمولة السوق: ")+f"{get_marketplace_commission_rate():g}%","callback_data":"admin_commission"}],
+        [{"text":tr("💳 الحد الأدنى للشحن"),"callback_data":"admin_topup_limits"}],
+        [{"text":tr("🌍 البيع: ")+selling_scope+tr(" — تغيير"),"callback_data":"admin_sell_scope_toggle"}],
+        [{"text":tr("🏧 نطاق السحب: ")+withdrawal_scope+tr(" — تغيير"),"callback_data":"admin_withdraw_scope_toggle"}],
+        [{"text":tr("👤 إدارة حسابات المستخدمين"),"callback_data":"admin_account_manage"}],
+        [{"text":tr("🗂 تصنيف منتجات المتجر"),"callback_data":"admin_boompay_categories"}],
+        [{"text":tr("🔐 إعدادات مزود BoomPay"),"callback_data":"admin_boompay"}],
+        [{"text":tr("🔍 بحث ب ID مستخدم"),"callback_data":"admin_search"}],
+        [{"text":tr("🔔 إرسال إشعار لمستخدم"),"callback_data":"admin_notify_user"}],
+        [{"text":tr("📣 إعلان منتج متاح من جديد"),"callback_data":"admin_manage"}],
+        [{"text":tr("🗑 مسح كل المنتجات"),"callback_data":"admin_wipe"}],
+    ]
+    send(chat_id, body, kb)
+
 
 def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     admin_prefixes = ("admin_","mrestock:","mrestock_confirm:","mrestock_status:","bp_restock:","bp_restock_confirm:","adisp_release:","adisp_refund:","adisp_view:","aescrow_view:","aescrow_retry:","account_edit:","account_delete_confirm:","account_delete:","bp_admin_","bp_admin_done:","bp_admin_no:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
