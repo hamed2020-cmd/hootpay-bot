@@ -60,7 +60,8 @@ Changing selling eligibility does not change the buyer currency model, top-up ra
 
 ## Account delivery and 24-hour buyer protection
 
-- Seller credentials are encrypted before a sale request is stored for admin review. Approved listings keep only encrypted credential payloads; public account cards continue to show description and price only.
+- Seller credentials are encrypted in the conversation state as each field is entered, encrypted again before a sale request is stored for admin review, and remain encrypted in approved listings. The bot attempts to delete the username/password/recovery messages from the seller's private Telegram chat. Admin review decrypts the credentials only for the administrator; public account cards continue to show description and price only.
+- The encryption key is `BOOMPAY_ENCRYPTION_SECRET`; rotating it without a migration makes seller state, pending sale credentials, and approved account credentials unreadable.
 - Account checkout is disabled unless credential decryption and the signed QStash escrow worker are configured. No buyer balance is reserved if either prerequisite is unavailable.
 - On account purchase, the buyer amount is moved into the buyer's held balance atomically and the order receives a fixed 24-hour escrow deadline. The buyer can view the full account credentials only in their private **My Orders** conversation.
 - A delayed, signed QStash job releases the seller's net earnings after the deadline, retaining the existing 10% marketplace commission. The settlement Lua script independently checks the deadline and escrow state to prevent early or duplicate release.
