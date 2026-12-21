@@ -140,6 +140,17 @@ class MarketplaceCurrencyTests(unittest.TestCase):
         self.assertTrue(any("TikTok (0)" in label for label in labels))
         self.assertTrue(any("Instagram (0)" in label for label in labels))
 
+    def test_malformed_stock_is_hidden_from_public_account_marketplace(self):
+        products = [
+            {"id": "valid", "seller": "seller-1", "cat": "Facebook", "stock": 1},
+            {"id": "bad", "seller": "seller-1", "cat": "Facebook", "stock": "not-a-number"},
+            {"id": "missing", "seller": "seller-1", "cat": "Facebook"},
+        ]
+        with patch.object(bot, "get_products", return_value=products):
+            self.assertEqual([p["id"] for p in bot.get_account_products()], ["valid"])
+            self.assertEqual([p["id"] for p in bot.get_seller_account_products("seller-1")],
+                             ["valid", "bad", "missing"])
+
     def test_my_products_lists_all_authenticated_seller_accounts_including_sold_out(self):
         products = [
             {"id": "mine-1", "seller": "seller-1", "cat": "Facebook", "stock": 1},
