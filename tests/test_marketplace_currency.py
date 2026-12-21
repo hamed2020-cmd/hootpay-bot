@@ -93,7 +93,7 @@ class MarketplaceCurrencyTests(unittest.TestCase):
             order, error = bot.purchase_product_atomic("buyer", "p1", "order-1")
         self.assertIsNone(error)
         self.assertEqual(order["buyer_currency"], "USD")
-        self.assertEqual(fake.args[4:], ["USD", "50.0", "2026-12-21", "EGP"])
+        self.assertEqual(fake.args[4:], ["USD", "50.0", "2026-12-21", "EGP", ""])
 
     def test_settlement_uses_seller_currency_commission_bucket(self):
         class FakeRedis:
