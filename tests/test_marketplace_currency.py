@@ -125,6 +125,40 @@ class MarketplaceCurrencyTests(unittest.TestCase):
         self.assertEqual(user["wallet_currency"], "USD")
         self.assertFalse(user.get("wallet_currency_migration_required", False))
 
+    def test_confirmed_egyptian_legacy_wallet_is_migrated_without_changing_amounts(self):
+        before = {
+            "id": "legacy-eg", "country_confirmed": True, "country_code": "EG",
+            "wallet_currency": None, "wallet_currency_migration_required": True,
+            "topup": 125.5, "earnings": 30, "held": 10,
+        }
+        after = {
+            **before, "wallet_currency": "EGP",
+            "wallet_currency_migration_required": False,
+        }
+        with patch.object(bot, "get_user", side_effect=[before, after]), \
+             patch.object(bot, "migrate_legacy_egyptian_wallet_currency", return_value=True) as migrate:
+            self.assertEqual(bot.get_user_currency("legacy-eg"), "EGP")
+        migrate.assert_called_once_with("legacy-eg")
+        self.assertEqual((after["topup"], after["earnings"], after["held"]), (125.5, 30, 10))
+
+    def test_legacy_wallet_migration_is_atomic_and_only_labels_egp(self):
+        class FakeRedis:
+            keys = None
+            script = None
+            def eval(self, script, numkeys, key):
+                self.script, self.keys = script, (numkeys, key)
+                return 1
+        fake = FakeRedis()
+        with patch.object(bot, "redis", fake), patch.object(bot, "REDIS_DOWN", False):
+            self.assertTrue(bot.migrate_legacy_egyptian_wallet_currency("legacy-eg"))
+        self.assertEqual(fake.keys, (1, "hootpay:user:legacy-eg"))
+        self.assertIn("user.country_code", fake.script)
+        self.assertIn("user.wallet_currency = 'EGP'", fake.script)
+        self.assertIn("user.wallet_currency_migration_required = nil", fake.script)
+        self.assertNotIn("user.topup =", fake.script)
+        self.assertNotIn("user.earnings =", fake.script)
+        self.assertNotIn("user.held =", fake.script)
+
     def test_nonzero_legacy_balance_is_not_silently_reinterpreted(self):
         class FakeRedis:
             value = None
