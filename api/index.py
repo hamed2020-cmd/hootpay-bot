@@ -461,19 +461,19 @@ def find_cat(raw, include_hidden=False):
     low=t.lower()
     mapping={
         "tiktok":"TikTok","tik tok":"TikTok","تيك توك":"TikTok","تك توك":"TikTok",
-        " 【entity-canva¦canonical_name=Canva】":" 【entity-Canva¦canonical_name=Canva】","كانفا":" 【entity-Canva¦canonical_name=Canva】",
-        " 【entity-netflix¦canonical_name=Netflix】":" 【entity-Netflix¦canonical_name=Netflix】","نتفليكس":" 【entity-Netflix¦canonical_name=Netflix】",
+        "canva":" 【entity-Canva¦canonical_name=Canva】","كانفا":" 【entity-Canva¦canonical_name=Canva】",
+        "netflix":" 【entity-Netflix¦canonical_name=Netflix】","نتفليكس":" 【entity-Netflix¦canonical_name=Netflix】",
         "shahid":"Shahid VIP","shahid vip":"Shahid VIP","شاهد":"Shahid VIP",
         "youtube":"YouTube","يوتيوب":"YouTube",
-        " spotify":" Spotify","سبوتيفاي":" Spotify",
-        " instagram":" Instagram","انستا":" Instagram","انستجرام":" Instagram","insta":" Instagram",
+        "spotify":" Spotify","سبوتيفاي":" Spotify",
+        "instagram":" Instagram","insta":" Instagram","انستا":" Instagram","انستجرام":" Instagram",
         "gmail":"Gmail","جيميل":"Gmail",
-        " microsoft":" Microsoft","مايكروسوفت":" Microsoft",
-        " notion":" Notion","نوشن":" Notion",
-        " zoom":" Zoom","زوم":" Zoom",
-        " udemy":" Udemy","يودمي":" Udemy",
+        "microsoft":" Microsoft","مايكروسوفت":" Microsoft",
+        "notion":" Notion","نوشن":" Notion",
+        "zoom":" Zoom","زوم":" Zoom",
+        "udemy":" Udemy","يودمي":" Udemy",
         "chatgpt":"ChatGPT","chat gpt":"ChatGPT",
-        " facebook":" Facebook","فيسبوك":" Facebook",
+        "facebook":" Facebook","فيسبوك":" Facebook",
     }
     canonical=mapping.get(low, t)
     hidden=get_hidden_cats() if not include_hidden else []
@@ -3784,7 +3784,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id,msg_id,"🔒 بيع الحسابات متاح في المحادثة الخاصة فقط."); return
         if account_credentials_fernet() is None:
             edit(chat_id,msg_id,"⚠️ تشفير بيانات الحساب غير مضبوط. لم نبدأ جمع بياناتك؛ تواصل مع الدعم."); return
-        save_state(uid, {"step":"sell_platform"}); edit(chat_id, msg_id, "💸 <b>بيع حساب</b>\n\n<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>\nمثال: TikTok / Canva / Netflix")
+        save_state(uid, {"step":"sell_platform"}); edit(chat_id, msg_id, "💸 <b>بيع حساب</b>\n\n<b>1/6 - الحساب تابع لأي منصة؟</b>\nاكتب اسم المنصة عشان الحساب ينزل في قسمها الصحيح.\nمثال: Facebook أو Instagram أو Gmail أو TikTok.")
     elif data=="menu_withdraw":
         if not can_access_withdrawal(uid): edit(chat_id, msg_id, "🇪🇬 السحب متاح للمصريين فقط حسب إعدادات الإدارة الحالية."); return
         if get_user_currency(uid) != "EGP": edit(chat_id, msg_id, "🌍 زر السحب متاح حسب إعدادات الإدارة، لكن السحب بالدولار غير مدعوم حاليًا. وسائل السحب المتاحة حاليًا فودافون كاش واتصالات كاش بالجنيه المصري."); return
@@ -4284,9 +4284,9 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     elif step=="sell_platform":
         found=find_cat(text, include_hidden=False)
         if not found:
-            cats=get_all_cats()
-            send(chat_id, f"❌ مفيش قسم اسمه كدا.\n\nاكتب اسم قسم موجود بالظبط.\nالأقسام المتاحة: {esc(', '.join(cats))}\n\n<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>\nمثال: TikTok / Canva / Netflix"); return
-        st["platform"]=found; st["step"]="sell_username"; save_state(uid, st); send(chat_id, "✅ تمام.\n\n<b>2/6 - اليوزر أو الإيميل؟</b>")
+            cats=[str(category).strip() for category in get_all_cats()]
+            send(chat_id, f"❌ مش لاقي قسم للمنصة دي.\n\nاكتب اسم منصة موجودة من الأقسام المتاحة: {esc(', '.join(cats))}\n\n<b>1/6 - الحساب تابع لأي منصة؟</b>"); return
+        st["platform"]=found; st["step"]="sell_username"; save_state(uid, st); send(chat_id, "✅ تمام، الحساب هيتضاف لقسم المنصة دي.\n\n<b>2/6 - اليوزر أو الإيميل؟</b>")
     elif step=="sell_username":
         username=text.strip()
         if not username:
