@@ -256,7 +256,7 @@ class MarketplaceCurrencyTests(unittest.TestCase):
         self.assertEqual(error, "escrow_not_configured")
         self.assertFalse(fake.called)
 
-    def test_withdrawal_submission_accepts_any_whole_pound_amount_from_100_before_redis(self):
+    def test_withdrawal_submission_accepts_only_hundred_multiples_before_redis(self):
         class FakeRedis:
             def __init__(self):
                 self.calls = []
@@ -268,15 +268,15 @@ class MarketplaceCurrencyTests(unittest.TestCase):
         item = {"uid": "withdraw-user", "amount": 100,
                 "method": "vodafone", "number": "01000000000"}
         with patch.object(bot, "redis", fake), patch.object(bot, "REDIS_DOWN", False):
-            for invalid in (99, 100.5, 0, float("nan"), float("inf")):
+            for invalid in (99, 150, 175, 199, 201, 250, 299, 100.5, 0, float("nan"), float("inf")):
                 item["amount"] = invalid
                 self.assertEqual(bot.submit_withdraw_atomic(item), (False, "amount"))
             self.assertEqual(fake.calls, [])
-            for valid in (100, 150, 175, 199, 200, 250, 299, 300):
+            for valid in (100, 200, 300, 400):
                 item["amount"] = valid
                 self.assertEqual(bot.submit_withdraw_atomic(item), (True, None))
-            self.assertEqual(len(fake.calls), 8)
-            self.assertEqual([call[1]["args"][1] for call in fake.calls], ["100", "150", "175", "199", "200", "250", "299", "300"])
+            self.assertEqual(len(fake.calls), 4)
+            self.assertEqual([call[1]["args"][1] for call in fake.calls], ["100", "200", "300", "400"])
 
     def test_withdrawal_keyboard_respects_admin_scope(self):
         with patch.object(bot, "get_withdrawal_scope", return_value="egypt_only"), \
