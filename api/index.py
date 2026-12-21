@@ -335,6 +335,7 @@ end
 local value = cjson.decode(ARGV[3])
 for _, product in ipairs(products) do
     if tostring(product.id) == ARGV[1] then
+        if ARGV[4] and ARGV[4] ~= '' and tostring(product.seller or '') ~= ARGV[4] then return -4 end
         product[field] = value
         redis.call('SET', KEYS[1], cjson.encode(products))
         return 1
@@ -355,6 +356,20 @@ def update_product_field_atomic(pid, field, value):
         return int(result)
     except Exception:
         print("PRODUCT UPDATE FAILED")
+        return None
+
+def update_seller_product_description_atomic(seller_uid, pid, description):
+    if not redis or REDIS_DOWN:
+        return None
+    try:
+        result = redis.eval(
+            PRODUCT_FIELD_UPDATE_LUA,
+            keys=["hootpay:products", "hootpay:pending_orders"],
+            args=[str(pid), "desc", json.dumps(description, ensure_ascii=False), str(seller_uid)]
+        )
+        return int(result)
+    except Exception:
+        print("SELLER PRODUCT UPDATE FAILED")
         return None
 
 PRODUCT_ADD_LUA = """
@@ -3832,9 +3847,11 @@ def handle_text(uid, chat_id, text, chat_type=""):
         product=next((p for p in get_seller_account_products(uid) if str(p.get("id"))==pid),None)
         if not product:
             clear_state(uid); send(chat_id,"❌ الحساب لم يعد ضمن منتجاتك. لم يتم تعديل أي شيء."); return
-        result=update_product_field_atomic(pid,"desc",description)
+        result=update_seller_product_description_atomic(uid,pid,description)
         if result is None:
             send(chat_id,"⚠️ قاعدة البيانات غير متاحة. لم يتم تعديل الوصف."); return
+        if result == -4:
+            clear_state(uid); send(chat_id,"❌ لا تملك صلاحية تعديل هذا الحساب."); return
         if result < 0:
             clear_state(uid); send(chat_id,"❌ تعذر تعديل الوصف. ربما تم حذف الحساب."); return
         clear_state(uid); send(chat_id,"✅ تم تعديل وصف حسابك بنجاح. كود الحساب لم يتغير.",[[{"text":"📦 منتجاتي","callback_data":"menu_my_products"}]]); return
