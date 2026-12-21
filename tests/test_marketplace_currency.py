@@ -555,6 +555,7 @@ class MarketplaceCurrencyTests(unittest.TestCase):
                  patch.object(bot, "is_country_confirmed", return_value=True), \
                  patch.object(bot, "can_user_sell", return_value=True), \
                  patch.object(bot, "get_state", return_value={"step": step}), \
+                 patch.object(bot, "get_user", return_value={"telegram_language_code": "ar"}), \
                  patch.object(bot, "save_state") as save_state, \
                  patch.object(bot, "send") as send_message, \
                  patch.object(bot, "telegram_delete_message"):
