@@ -3963,7 +3963,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         for p in [x for x in get_products() if x["cat"]==cat]:
             st="🟢" if p["stock"]>0 else "🔴"
             kb.append([{"text":f"{st} {p['emoji']} {esc(p['name'])} - {esc(product_price_label(p, uid))}","callback_data":f"prod:{p['id']}","style":"primary"}])
-        kb.append([{"text":"⬅ الأقسام","callback_data":"menu_shop"}])
+        kb.append([{"text":"⬅ الأقسام","callback_data":"menu_shop","style":"primary"}])
         edit(chat_id, msg_id, f"📂 <b>{CAT_EMOJI.get(cat,'📦')} {esc(cat)}</b>", kb)
     elif data.startswith("prod:"):
         pid=data[5:]; p=next((x for x in get_products() if x["id"]==pid), None)
@@ -8150,7 +8150,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "لا توجد حسابات متاحة في هذا القسم حاليًا.", [[{"text":"⬅ أقسام الحسابات","callback_data":"menu_accounts"}]]); return
         keyboard = []
         for product in products:
-            keyboard.append([{"text": f"👤 {category} — {product_price_label(product, uid)}", "callback_data": f"acc_prod:{product['id']}"}])
+            keyboard.append([{"text": f"👤 {category} — {product_price_label(product, uid)}", "callback_data": f"acc_prod:{product['id']}", "style":"primary"}])
         keyboard.append([{"text":"⬅ أقسام الحسابات","callback_data":"menu_accounts"}])
         edit(chat_id, msg_id, f"👤 <b>حسابات {esc(category)}</b>\\nاختر حسابًا لعرض وصفه وسعره:", keyboard)
     elif data.startswith("acc_prod:"):
