@@ -821,7 +821,8 @@ if (product_currency ~= 'EGP' and product_currency ~= 'USD')
     or buyer_currency ~= ARGV[5]
     or product_currency ~= ARGV[8] then return -7 end
 if seller ~= nil and seller ~= cjson.null and tostring(seller) ~= '' then
-    local seller_raw = redis.call('GET', 'hootpay:user:' .. tostring(seller))
+    if tostring(seller) ~= ARGV[9] then return -7 end
+    local seller_raw = redis.call('GET', KEYS[4])
     if not seller_raw then return -7 end
     local seller_user = cjson.decode(seller_raw)
     if tostring(seller_user.wallet_currency or '') ~= product_currency then return -7 end
@@ -889,8 +890,9 @@ def purchase_product_atomic(uid, pid, oid):
         rate=get_marketplace_commission_rate()
         result=redis.eval(
             MARKETPLACE_PURCHASE_LUA,
-            keys=[f"hootpay:user:{uid}", "hootpay:products", "hootpay:pending_orders"],
-            args=[str(uid), str(pid), str(oid), str(rate), buyer_currency, str(fx_rate), str(fx_date), product_currency]
+            keys=[f"hootpay:user:{uid}", "hootpay:products", "hootpay:pending_orders",
+                  f"hootpay:user:{product.get('seller')}" if product.get("seller") else "hootpay:user:__admin__"],
+            args=[str(uid), str(pid), str(oid), str(rate), buyer_currency, str(fx_rate), str(fx_date), product_currency, str(product.get("seller") or "")]
         )
         if isinstance(result, bytes): result=result.decode()
         if isinstance(result, str):
