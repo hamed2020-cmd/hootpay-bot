@@ -17,16 +17,17 @@ class UserNotificationBadgeTests(unittest.TestCase):
             self.assertEqual(bot.unread_user_notification_count("12345"), 3)
 
     def test_keyboard_displays_unread_count_and_keeps_plain_label_at_zero(self):
-        with patch.object(bot, "can_access_withdrawal", return_value=False):
-            with patch.object(bot, "get_user", return_value={"telegram_language_code": "ar"}):
+        with patch.object(bot, "can_access_withdrawal", return_value=False), \
+             patch.object(bot, "get_user", return_value={"telegram_language_code": "ar"}):
             with patch.object(bot, "unread_user_notification_count", return_value=3):
                 keyboard = bot.bottom_keyboard("12345")
         self.assertEqual(keyboard["keyboard"][1][0]["text"], "🔔 إشعاراتي (3)")
-        with patch.object(bot, "can_access_withdrawal", return_value=False):
-            with patch.object(bot, "get_user", return_value={"telegram_language_code": "ar"}):
+        with patch.object(bot, "can_access_withdrawal", return_value=False), \
+             patch.object(bot, "get_user", return_value={"telegram_language_code": "ar"}):
             with patch.object(bot, "unread_user_notification_count", return_value=0):
                 keyboard = bot.bottom_keyboard("12345")
         self.assertEqual(keyboard["keyboard"][1][0]["text"], "🔔 إشعاراتي")
+
 
     def test_selling_button_is_hidden_when_admin_scope_excludes_user(self):
         with patch.object(bot, "can_user_sell", return_value=False), \
