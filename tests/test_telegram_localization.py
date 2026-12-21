@@ -116,9 +116,9 @@ class TelegramLocalizationTests(unittest.TestCase):
                 "chat_id": 123,
                 "text": "🔔 <b>رسالة من إدارة Hoot Pay</b>\\n" + custom_message,
             })
+            header = bot.localize_telegram_payload("123", "🔔 <b>رسالة من إدارة Hoot Pay</b>")
         self.assertIn(custom_message, payload["text"])
         self.assertIn("رسالة من إدارة Hoot Pay", payload["text"])
-            header = bot.localize_telegram_payload("123", "🔔 <b>رسالة من إدارة Hoot Pay</b>")
         self.assertEqual(header, "🔔 <b>Mensaje de la administración de Hoot Pay</b>")
         self.assertEqual(bot.localize_telegram_payload("123", custom_message), custom_message)
 
