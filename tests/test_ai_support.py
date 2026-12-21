@@ -304,6 +304,15 @@ class AISupportTests(unittest.TestCase):
         }
         self.assertEqual(ai_support.canonical_main_menu_text("🏠 Home", translations), "🏠 القائمة")
         self.assertEqual(ai_support.canonical_main_menu_text("💰 Solde", translations), "💰 الرصيد")
+        with patch.object(bot_app, "UI_TRANSLATIONS", translations):
+            self.assertEqual(bot_app.canonicalize_bottom_menu_text(self.uid, "🏠 Home"), "🏠 القائمة")
+            self.assertEqual(bot_app.canonicalize_bottom_menu_text(self.uid, "💰 Solde"), "💰 الرصيد")
+            self.assertEqual(
+                bot_app.canonicalize_bottom_menu_text(
+                    self.uid, "🔔 Notifications (3)"
+                ),
+                "🔔 إشعاراتي",
+            )
 
     def test_main_menu_command_detection_in_supported_locales(self):
         translations = {
