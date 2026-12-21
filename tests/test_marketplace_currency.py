@@ -609,6 +609,22 @@ class UserNotificationTests(unittest.TestCase):
         self.assertFalse(item["read"])
         self.assertIn("while #items > 50", script)
 
+    def test_notification_controls_are_visible_in_user_and_admin_menus(self):
+        keyboard = bot.bottom_keyboard("123456")
+        labels = [button["text"] for row in keyboard["keyboard"] for button in row]
+        self.assertIn("🔔 إشعاراتي", labels)
+        with patch.object(bot, "get_list", return_value=[]), \
+             patch.object(bot, "get_boompay_pending", return_value=[]), \
+             patch.object(bot, "get_products", return_value=[]), \
+             patch.object(bot, "get_marketplace_commission_rate", return_value=10), \
+             patch.object(bot, "get_marketplace_selling_scope", return_value="egypt_only"), \
+             patch.object(bot, "get_withdrawal_scope", return_value="egypt_only"), \
+             patch.object(bot, "send") as send_message:
+            bot.admin_panel("99999")
+        admin_keyboard = send_message.call_args.args[2]
+        admin_labels = [button["text"] for row in admin_keyboard for button in row]
+        self.assertIn("🔔 إرسال إشعار لمستخدم", admin_labels)
+
     def test_notification_save_fails_closed_without_redis(self):
         with patch.object(bot, "redis", None), patch.object(bot, "REDIS_DOWN", False):
             self.assertFalse(bot.add_user_notification("123456", "Do not lose this message"))
