@@ -151,6 +151,20 @@ class MarketplaceCurrencyTests(unittest.TestCase):
             self.assertEqual([p["id"] for p in bot.get_seller_account_products("seller-1")], ["mine-1"])
             self.assertEqual([p["id"] for p in bot.get_seller_account_products("seller-2")], ["other-1"])
 
+    def test_seller_description_update_passes_owner_to_atomic_lua(self):
+        class FakeRedis:
+            keys = None
+            args = None
+            def eval(self, script, keys, args):
+                self.keys, self.args = keys, args
+                return 1
+        fake = FakeRedis()
+        with patch.object(bot, "redis", fake), patch.object(bot, "REDIS_DOWN", False):
+            self.assertEqual(bot.update_seller_product_description_atomic("seller-1", "a1", "new description"), 1)
+        self.assertEqual(fake.args[0:2], ["a1", "desc"])
+        self.assertEqual(fake.args[3], "seller-1")
+        self.assertEqual(json.loads(fake.args[2]), "new description")
+
     def test_my_products_menu_and_owner_checks_are_wired(self):
         source = bot.handle_cb.__code__.co_consts
         self.assertIn("myacc_prod:", str(source))
