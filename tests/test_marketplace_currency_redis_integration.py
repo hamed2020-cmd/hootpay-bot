@@ -203,6 +203,20 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
         self.assertEqual(buyer["earnings"], 5)
         self.assertEqual(product["stock"], 0)
 
+    def test_seller_delete_lua_rejects_another_sellers_account(self):
+        self.client.set(self.products_key, json.dumps([{
+            "id": "seller-account", "seller": "seller", "cat": "Facebook", "stock": 1
+        }]))
+        result = self.client.eval(
+            bot.PRODUCT_DELETE_LUA, 2,
+            self.products_key, self.pending_key,
+            "id", "seller-account", "not-the-owner",
+        )
+        self.assertEqual(result, -2)
+        products = json.loads(self.client.get(self.products_key))
+        self.assertEqual(len(products), 1)
+        self.assertEqual(products[0]["seller"], "seller")
+
     def test_withdrawal_lua_enforces_admin_scope_and_currency(self):
         user_key = self.prefix + ":withdraw-user"
         pending_key = self.prefix + ":withdraw-pending"
