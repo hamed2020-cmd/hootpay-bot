@@ -186,6 +186,13 @@ class AISupportTests(unittest.TestCase):
         self.assertEqual(int(self.redis.get(usage_key) or 0), 0)
         self.assertEqual(self.bot.requests.post.call_args.kwargs["headers"]["Authorization"], "Bearer test-key")
 
+    def test_selling_and_withdrawal_audience_uses_current_admin_policy(self):
+        self.redis.set("hootpay:settings:withdrawal_scope", j("egypt_only"))
+        context = ai_support._public_help_context(self.bot, self.uid, self.redis, "Can I sell an account?")
+        facts = context["verified_public_facts"]
+        self.assertEqual(facts["selling_audience"], "egypt_only")
+        self.assertIn("EGP only", facts["withdrawal_policy_note"])
+
     def test_catalog_matches_named_service_and_uses_exact_viewer_price(self):
         self.redis.set("hootpay:products", j([
             {"name": "ElevenLabs Creator", "cat": "Subscriptions", "price": 75, "price_currency": "EGP", "desc": "Creator subscription"}

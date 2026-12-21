@@ -651,7 +651,7 @@ def _public_help_context(bot, uid, client, text):
         "marketplace_account_flow": "Listings are reviewed by administration before publication. Purchased account details are delivered in the buyer's private My Orders area. Seller proceeds are held for a 24-hour warranty period unless a dispute is opened.",
         "permissions": "This assistant is read-only. It cannot create, cancel, refund, or modify transactions or account data.",
     }
-    if re.search(r"(سحب|withdraw|payout)", str(text or "").lower()):
+    if re.search(r"(سحب|withdraw|payout|بيع|sell|selling)", str(text or "").lower()):
         scope = _read_json(client, "hootpay:settings:withdrawal_scope", "egypt_only")
         facts["selling_audience"] = "all" if str(scope).lower() == "all" else "egypt_only"
         facts["withdrawal_audience"] = "all" if str(scope).lower() == "all" else "egypt_only"
