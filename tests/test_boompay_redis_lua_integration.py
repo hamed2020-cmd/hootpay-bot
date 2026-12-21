@@ -32,7 +32,9 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
         self.history_key = self.prefix + ":history"
         self.marker_key = self.prefix + ":settlement"
         self.client.set(self.user_key, json.dumps({
-            "topup": 100, "earnings": 50, "held": 0, "orders": []
+            "topup": 100, "earnings": 50, "held": 0, "orders": [],
+                    "wallet_currency": "EGP",
+            "wallet_currency": "EGP"
         }))
         self.client.set(self.pending_key, "[]")
         self.client.set(self.catalog_key, json.dumps({"version": "v1"}))
@@ -51,6 +53,7 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
             self.user_key, self.pending_key, self.catalog_key,
             "user-1", json.dumps(product), oid, "1000", "v1",
             "idempotency-" + oid, "encrypted-customer-data", "[]",
+            "EGP", "1", "",
         )
 
     def settle(self, oid, action, reference="provider-ref", delivery="secret"):
@@ -323,7 +326,8 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
                 self.assertIsNone(self.client.get(self.history_key))
                 self.client.set(self.pending_key, "[]")
                 self.client.set(self.user_key, json.dumps({
-                    "topup": 100, "earnings": 50, "held": 0, "orders": []
+                    "topup": 100, "earnings": 50, "held": 0, "orders": [],
+                    "wallet_currency": "EGP"
                 }))
 
     def test_manual_refund_is_allowed_only_after_provider_confirms_failed_or_cancelled(self):
@@ -350,7 +354,8 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
                 self.assertEqual(history[0]["reason"], "manual-confirmed-" + status)
                 self.client.set(self.pending_key, "[]")
                 self.client.set(self.user_key, json.dumps({
-                    "topup": 100, "earnings": 50, "held": 0, "orders": []
+                    "topup": 100, "earnings": 50, "held": 0, "orders": [],
+                    "wallet_currency": "EGP"
                 }))
                 self.client.delete(self.marker_key, self.history_key)
 
