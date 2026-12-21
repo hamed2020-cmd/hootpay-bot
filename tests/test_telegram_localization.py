@@ -123,5 +123,19 @@ class TelegramLocalizationTests(unittest.TestCase):
         self.assertEqual(bot.localize_telegram_payload("123", custom_message), custom_message)
 
 
+    def test_customer_text_is_not_changed_by_matching_ui_words(self):
+        description = "This is a customer description containing 💰 الرصيد and مكتمل."
+        with patch.object(bot, "get_user", return_value={"telegram_language_code": "en"}):
+            self.assertEqual(bot.localize_telegram_payload("123", description), description)
+
+    def test_country_confirmation_webapp_contains_supported_locales(self):
+        page = bot.country_confirmation_page()
+        self.assertIn('id="pageTitle"', page)
+        self.assertIn("Confirm your country", page)
+        self.assertIn("Confirmez votre pays", page)
+        self.assertIn("Land bestätigen", page)
+        self.assertIn("Подтвердите страну", page)
+
+
 if __name__ == "__main__":
     unittest.main()
