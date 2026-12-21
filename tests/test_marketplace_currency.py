@@ -720,6 +720,7 @@ class UserNotificationTests(unittest.TestCase):
         labels = [button["text"] for row in keyboard["keyboard"] for button in row]
         self.assertIn("🔔 إشعاراتي", labels)
         with patch.object(bot, "get_list", return_value=[]), \
+             patch.object(bot, "get_user", return_value={"telegram_language_code": "ar"}), \
              patch.object(bot, "get_boompay_pending", return_value=[]), \
              patch.object(bot, "get_products", return_value=[]), \
              patch.object(bot, "get_marketplace_commission_rate", return_value=10), \
