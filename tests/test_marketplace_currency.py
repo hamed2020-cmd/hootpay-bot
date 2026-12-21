@@ -472,7 +472,8 @@ class MarketplaceCurrencyTests(unittest.TestCase):
             "password": "super-secret-password",
             "recovery": "private-recovery@example.com",
         }
-        with patch.object(bot, "product_price_label", return_value="100 ج.م"):
+        with patch.object(bot, "get_user", return_value={"telegram_language_code": "ar"}), \
+             patch.object(bot, "product_price_label", return_value="100 ج.م"):
             card = bot.account_product_card(product, "buyer")
         self.assertIn("حساب Facebook", card)
         self.assertIn("كود الحساب", card)
@@ -714,7 +715,8 @@ class UserNotificationTests(unittest.TestCase):
             self.assertEqual(bot.localized_product_action_labels("123456", product), (None, None))
 
     def test_notification_controls_are_visible_in_user_and_admin_menus(self):
-        keyboard = bot.bottom_keyboard("123456")
+        with patch.object(bot, "get_user", return_value={"telegram_language_code": "ar"}):
+            keyboard = bot.bottom_keyboard("123456")
         labels = [button["text"] for row in keyboard["keyboard"] for button in row]
         self.assertIn("🔔 إشعاراتي", labels)
         with patch.object(bot, "get_list", return_value=[]), \
