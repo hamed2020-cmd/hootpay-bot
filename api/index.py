@@ -2886,7 +2886,8 @@ def boompay_admin_order_status_label(order):
 def admin_panel(chat_id):
     ps=get_list("hootpay:pending_sell"); pt=get_list("hootpay:pending_topup"); pw=get_list("hootpay:pending_withdraw"); po=get_list("hootpay:pending_orders"); bp=get_boompay_pending()
     account_disputes=[x for x in po if x.get("account_sale") and x.get("escrow_status")=="disputed"]
-    send(chat_id, f"🛠 <b>لوحة الأدمن</b>\n\n📦 طلبات شراء معلقة: {len(po)}\n🚨 بلاغات الحسابات: {len(account_disputes)}\n🛍 طلبات BoomPay معلقة: {len(bp)}\n⏳ بيع معلق: {len(ps)}\n⏳ شحن معلق: {len(pt)}\n⏳ سحب معلق: {len(pw)}\n📦 إجمالي المنتجات: {len(get_products())}", [
+    held_accounts=[x for x in po if x.get("account_sale") and x.get("escrow_status")=="held"]
+    send(chat_id, f"🛠 <b>لوحة الأدمن</b>\n\n📦 طلبات شراء معلقة: {len(po)}\n🔐 حسابات تحت ضمان 24 ساعة: {len(held_accounts)}\n🚨 بلاغات الحسابات: {len(account_disputes)}\n🛍 طلبات BoomPay معلقة: {len(bp)}\n⏳ بيع معلق: {len(ps)}\n⏳ شحن معلق: {len(pt)}\n⏳ سحب معلق: {len(pw)}\n📦 إجمالي المنتجات: {len(get_products())}", [
         [{"text":f"📦 طلبات الشراء ({len(po)})","callback_data":"admin_orders"}],
         [{"text":f"🚨 بلاغات الحسابات ({len(account_disputes)})","callback_data":"admin_account_disputes"}],
         [{"text":"📂 إدارة الأقسام","callback_data":"admin_cats"}],
@@ -3376,16 +3377,16 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             oid=str(order.get("oid",""))
             kb.append([{"text":f"🚨 {esc(order.get('name','حساب'))} — {esc(order.get('uid'))}","callback_data":f"adisp_view:{oid}"}])
         kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
-        edit(chat_id,msg_id,f"🚨 <b>بلاغات الحسابات المعلقة: {len(disputes)}</b>\\nاختر بلاغًا لمراجعته:",kb)
+        edit(chat_id,msg_id,f"🚨 <b>بلاغات الحسابات المعلقة: {len(disputes)}</b>\nاختر بلاغًا لمراجعته:",kb)
     elif data.startswith("adisp_view:"):
         order_id=data.split(":",1)[1]
         order=next((x for x in get_list("hootpay:pending_orders") if str(x.get("oid"))==order_id and x.get("account_sale") and x.get("escrow_status")=="disputed"),None)
         if not order:
             edit(chat_id,msg_id,"البلاغ غير موجود أو تمت معالجته بالفعل."); return
-        details=(f"🚨 <b>بلاغ حساب</b>\\nالحساب: {esc(order.get('name'))}\\nالكود: <code>{esc(order.get('account_code'))}</code>"
-                 f"\\nالمشتري: {esc(order.get('uid'))}\\nالبائع: {esc(order.get('seller'))}"
-                 f"\\nالمبلغ: {esc(format_currency_amount(order.get('price',0),order.get('buyer_currency','EGP')))}"
-                 f"\\nوقت البلاغ: {esc(order.get('dispute_at','غير متاح'))}")
+        details=(f"🚨 <b>بلاغ حساب</b>\nالحساب: {esc(order.get('name'))}\nالكود: <code>{esc(order.get('account_code'))}</code>"
+                 f"\nالمشتري: {esc(order.get('uid'))}\nالبائع: {esc(order.get('seller'))}"
+                 f"\nالمبلغ: {esc(format_currency_amount(order.get('price',0),order.get('buyer_currency','EGP')))}"
+                 f"\nوقت البلاغ: {esc(order.get('dispute_at','غير متاح'))}")
         edit(chat_id,msg_id,details,[[{"text":"✅ اعتماد البيع وصرف المستحقات","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id}"}],[{"text":"⬅ البلاغات","callback_data":"admin_account_disputes"}]])
     elif data=="admin_orders":
         lst=get_list("hootpay:pending_orders")
