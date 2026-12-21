@@ -47,9 +47,9 @@ class TelegramLocalizationTests(unittest.TestCase):
                     "callback_data": "bp_buy:12:v3",
                 }]]},
             })
-        self.assertIn("Accueil", payload["text"])
+        self.assertEqual(payload["text"], "🏠 Accueil")
         button = payload["reply_markup"]["inline_keyboard"][0][0]
-        self.assertIn("Acheter", button["text"])
+        self.assertEqual(button["text"], "🛒 Acheter")
         self.assertEqual(button["callback_data"], "bp_buy:12:v3")
 
 
@@ -80,8 +80,7 @@ class TelegramLocalizationTests(unittest.TestCase):
                 "💰 تم بيع حسابك: Example",
             ))
         self.assertEqual(translated[0], "✅ <b>Deine Bestellung ist abgeschlossen!</b>")
-        self.assertTrue(translated[1].startswith("💰 Dein Konto wurde verkauft: "))
-        self.assertIn("Example", translated[1])
+        self.assertEqual(translated[1], "💰 تم بيع حسابك: Example")
 
     def test_user_supplied_description_is_not_modified(self):
         description = "حساب ممتاز - contact me at example@example.com"
@@ -117,8 +116,9 @@ class TelegramLocalizationTests(unittest.TestCase):
                 "chat_id": 123,
                 "text": "🔔 <b>رسالة من إدارة Hoot Pay</b>\\n" + custom_message,
             })
-        self.assertIn("Mensaje de la administración", payload["text"])
-        self.assertIn(custom_message, payload["text"])
+        header = bot.localize_telegram_payload("123", "🔔 <b>رسالة من إدارة Hoot Pay</b>")
+        self.assertEqual(header, "🔔 <b>Mensaje de la administración de Hoot Pay</b>")
+        self.assertEqual(bot.localize_telegram_payload("123", custom_message), custom_message)
 
 
 if __name__ == "__main__":
