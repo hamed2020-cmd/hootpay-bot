@@ -168,7 +168,13 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(reported, 1)
         self.assertEqual(self.settle_account(order, now=90000), -8)
-        self.assertEqual(self.settle_account(order, now=90000, force="1"), 1)
+        resolved = self.client.eval(
+            bot.MARKETPLACE_ACCOUNT_DISPUTE_RESOLVE_LUA, 1, self.pending_key,
+            order["oid"],
+        )
+        self.assertEqual(resolved, 1)
+        self.assertEqual(self.settle_account(order, now=87400 - 1), -9)
+        self.assertEqual(self.settle_account(order, now=87400), 1)
         buyer = json.loads(self.client.get(self.buyer_key))
         seller = json.loads(self.client.get(self.seller_key))
         self.assertEqual(buyer["held"], 0)
