@@ -1011,7 +1011,11 @@ if seller_price <= 0 then return -6 end
 local product_currency = tostring(product.price_currency or 'EGP')
 local buyer_currency = tostring(user.wallet_currency or '')
 local buyer_country = string.upper(tostring(user.country_code or ''))
-if not string.match(buyer_country, '^[A-Z][A-Z]
+if not string.match(buyer_country, '^[A-Z][A-Z]$') then return -7 end
+if (buyer_currency == 'EGP' and buyer_country ~= 'EG')
+    or (buyer_currency == 'USD' and buyer_country == 'EG') then return -7 end
+if (product_currency ~= 'EGP' and product_currency ~= 'USD')
+    or (buyer_currency ~= 'EGP' and buyer_currency ~= 'USD')
     or buyer_currency ~= ARGV[5]
     or product_currency ~= ARGV[8]
     or user.country_confirmed ~= true
@@ -1024,8 +1028,12 @@ if actual_seller ~= '' then
     if not seller_raw then return -7 end
     local seller_user = cjson.decode(seller_raw)
     local seller_country = string.upper(tostring(seller_user.country_code or ''))
-    if not string.match(seller_country, '^[A-Z][A-Z]
-end
+    if not string.match(seller_country, '^[A-Z][A-Z]$')
+        or (product_currency == 'EGP' and seller_country ~= 'EG')
+        or (product_currency == 'USD' and seller_country == 'EG')
+        or tostring(seller_user.wallet_currency or '') ~= product_currency
+        or seller_user.country_confirmed ~= true
+        or seller_user.wallet_currency_migration_required == true then return -7 end
 if seller_price ~= tonumber(ARGV[10]) then return -9 end
 local fx_rate = tonumber(ARGV[6]) or 0
 local buyer_price = seller_price
