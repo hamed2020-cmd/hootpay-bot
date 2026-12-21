@@ -3,7 +3,7 @@ from urllib.parse import urlsplit, quote, parse_qsl
 import ipaddress
 from flask import Flask, request, jsonify, make_response
 from cryptography.fernet import Fernet, InvalidToken
-from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured, BoomPayUncertainResult, BoomPayConflict, extract_product_list, normalize_product, extract_balance_usd, provider_idempotency_key, customer_input_fields, extract_order, classify_order_status, build_order_payload
+from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured, BoomPayUncertainResult, BoomPayConflict, extract_product_list, normalize_product, extract_balance_usd, provider_idempotency_key, customer_input_fields, extract_order, classify_order_status, build_order_payload, fetch_usd_egp_rate
 app = Flask(__name__)
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMIN_ID = os.environ.get("ADMIN_ID", "")
@@ -459,6 +459,17 @@ def save_confirmed_country(uid, country):
     try:
         user = get_user(uid); user['country_code'] = code; user['country_name'] = name; user['currency'] = currency
         user['country_confirmed'] = True; user['country_confirmed_at'] = int(time.time())
+        # Hoot Pay wallet currency is EGP for Egypt and USD elsewhere.
+        # Never reinterpret a non-zero legacy balance without an explicit migration.
+        expected_wallet_currency = 'EGP' if code == 'EG' else 'USD'
+        if not user.get('wallet_currency'):
+            balances = [user.get('topup', 0), user.get('earnings', 0), user.get('held', 0)]
+            if all(isinstance(value, (int, float)) and float(value) == 0 for value in balances):
+                user['wallet_currency'] = expected_wallet_currency
+            else:
+                user['wallet_currency_migration_required'] = True
+        elif user.get('wallet_currency') != expected_wallet_currency:
+            return False
         key = f'hootpay:user:{uid}'
         redis.set(key, json.dumps(user, ensure_ascii=False))
         stored = redis.get(key)
@@ -471,6 +482,72 @@ def save_confirmed_country(uid, country):
 def is_country_confirmed(uid):
     try: return get_user(uid).get('country_confirmed') is True
     except Exception: return False
+
+def account_currency_for_country(country_code):
+    """Hoot Pay uses EGP for Egyptian accounts and USD for all other countries."""
+    return 'EGP' if str(country_code or '').upper() == 'EG' else 'USD'
+
+
+def get_user_currency(uid):
+    """Return the confirmed wallet currency; legacy mismatches fail closed."""
+    try:
+        user = get_user(uid)
+        if user.get('country_confirmed') is not True:
+            return None
+        expected = account_currency_for_country(user.get('country_code'))
+        if user.get('wallet_currency') != expected or user.get('wallet_currency_migration_required'):
+            return None
+        return expected
+    except Exception:
+        return None
+
+
+def get_usd_egp_rate_cached(max_age_seconds=21600):
+    """Return a recent USD/EGP reference quote, cached to avoid per-view FX calls."""
+    if not redis or REDIS_DOWN:
+        return None
+    key = 'hootpay:fx:usd_egp_reference'
+    try:
+        cached = db_get(key, None)
+        now = int(time.time())
+        if isinstance(cached, dict):
+            rate = float(cached.get('rate', 0))
+            fetched_at = int(cached.get('fetched_at', 0))
+            if rate > 0 and 0 <= now - fetched_at <= max_age_seconds:
+                return {'rate': rate, 'date': str(cached.get('date', '')), 'fetched_at': fetched_at}
+        rate, observed_date = fetch_usd_egp_rate()
+        quote = {'rate': float(rate), 'date': str(observed_date), 'fetched_at': now}
+        if quote['rate'] <= 0:
+            return None
+        db_set(key, quote)
+        stored = db_get(key, None)
+        if not isinstance(stored, dict) or float(stored.get('rate', 0)) != quote['rate']:
+            return None
+        return quote
+    except Exception:
+        return None
+
+
+def convert_marketplace_amount(amount, from_currency, to_currency, rate):
+    """Convert only between EGP and USD using one positive, explicit FX snapshot."""
+    try:
+        value = round(float(amount), 2)
+        source = str(from_currency or '').upper()
+        target = str(to_currency or '').upper()
+        fx = float(rate)
+        if value < 0 or source not in ('EGP', 'USD') or target not in ('EGP', 'USD') or fx <= 0:
+            return None
+        if source == target:
+            return value
+        return round(value * fx, 2) if source == 'USD' else round(value / fx, 2)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def format_currency_amount(amount, currency):
+    symbol = 'ج.م' if currency == 'EGP' else '$'
+    return f"{float(amount):,.2f} {symbol}"
+
 
 def is_egyptian_user(uid):
     """Allow withdrawal features only for country-confirmed Egyptian accounts."""
@@ -539,13 +616,14 @@ def process_country_webapp_message(uid, chat_id, message):
 def get_user(uid):
     u = db_get(f"hootpay:user:{uid}", None)
     if not isinstance(u, dict):
-        u = {"id":str(uid),"topup":0,"earnings":0,"held":0,"orders":[]}
+        u = {"id":str(uid),"topup":0,"earnings":0,"held":0,"orders":[],"wallet_currency":None}
         db_set(f"hootpay:user:{uid}", u)
         return u
     if "held" not in u or not isinstance(u.get("held"), (int,float)): u["held"] = 0
     if "topup" not in u or not isinstance(u.get("topup"), (int,float)): u["topup"] = 0
     if "earnings" not in u or not isinstance(u.get("earnings"), (int,float)): u["earnings"] = 0
     if "orders" not in u or not isinstance(u.get("orders"), list): u["orders"] = []
+    if "wallet_currency" not in u: u["wallet_currency"] = None
     return u
 def save_user(u): db_set(f"hootpay:user:{u['id']}", u)
 def get_state(uid):
@@ -3029,8 +3107,13 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\n\n🛒 {esc(order['name'])}\n💰 {esc(order['price'])} ج\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
         send(ADMIN_ID, f"📦 <b>طلب شراء جديد</b>\n\n🛒 {esc(order['name'])}\n💰 {esc(order['price'])} ج\n🆔 ID العميل: {esc(uid)}\n📦 ID المنتج: {esc(pid)}")
-    elif data=="menu_topup": edit(chat_id, msg_id, "➕ <b>شحن رصيد</b>", [[{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}]])
+    elif data=="menu_topup":
+        if get_user_currency(uid) != "EGP":
+            edit(chat_id, msg_id, "🌍 شحن المحافظ بالدولار غير متاح حاليًا؛ لم يتم عرض وسائل شحن مصرية على حسابك."); return
+        edit(chat_id, msg_id, "➕ <b>شحن رصيد بالجنيه المصري</b>", [[{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}]])
     elif data in ("topup_vod","topup_ets"):
+        if get_user_currency(uid) != "EGP":
+            edit(chat_id, msg_id, "⚠️ وسائل الشحن دي متاحة لمحافظ الجنيه المصري فقط."); return
         method="فودافون كاش" if data=="topup_vod" else "اتصالات كاش"; num=VOD_NUMBER if data=="topup_vod" else ETS_NUMBER; save_state(uid, {"step":"topup_amount","method":method}); edit(chat_id, msg_id, f"حول على الرقم ده:\n{num}\n\nاكتب المبلغ اللي عايز تشحنه بـ {method}:")
     elif data=="menu_sell":
         if not can_user_sell(uid):
