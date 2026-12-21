@@ -3296,7 +3296,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         product=next((p for p in get_all_account_products() if str(p.get("id"))==pid),None)
         if not product: edit(chat_id,msg_id,"الحساب غير موجود أو لم يعد متاحًا."); return
         save_state(uid,{"step":"account_edit_desc","pid":pid})
-        edit(chat_id,msg_id,f"📝 الوصف الحالي:\\n{esc(product.get('desc',''))}\\n\\nابعت الوصف الجديد (حتى 300 حرف):")
+        edit(chat_id,msg_id,f"📝 الوصف الحالي:\\n{esc(product.get('desc',''))}\\n\\nابعت الوصف الجديد (حتى 300 حرف). لا تضع اسم المستخدم أو كلمة المرور أو بيانات الاسترداد؛ الوصف ظاهر للمشترين:")
     elif data.startswith("account_delete_confirm:"):
         pid=data.split(":",1)[1]
         product=next((p for p in get_all_account_products() if str(p.get("id"))==pid),None)
@@ -3354,7 +3354,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not product:
             edit(chat_id,msg_id,"لا يمكنك تعديل هذا الحساب أو أنه لم يعد متاحًا."); return
         save_state(uid,{"step":"my_account_edit_desc","pid":pid})
-        edit(chat_id,msg_id,f"📝 <b>تعديل وصف الحساب</b>\\nالكود: <code>{esc(product.get('account_code') or ('ACC-'+str(pid)[-10:].upper()))}</code>\\nالوصف الحالي:\\n{esc(product.get('desc',''))}\\n\\nابعت الوصف الجديد (حتى 300 حرف):")
+        edit(chat_id,msg_id,f"📝 <b>تعديل وصف الحساب</b>\\nالكود: <code>{esc(product.get('account_code') or ('ACC-'+str(pid)[-10:].upper()))}</code>\\nالوصف الحالي:\\n{esc(product.get('desc',''))}\\n\\nابعت الوصف الجديد (حتى 300 حرف). لا تضع اسم المستخدم أو كلمة المرور أو بيانات الاسترداد؛ الوصف ظاهر للمشترين:")
     elif data.startswith("myacc_delete_confirm:"):
         pid=data.split(":",1)[1]
         product=next((p for p in get_seller_account_products(uid) if str(p.get("id"))==pid),None)
@@ -3922,7 +3922,7 @@ def handle_text(uid, chat_id, text, chat_type=""):
     elif step=="sell_price":
         price=valid_amount(text)
         if price is None: send(chat_id, "اكتب رقم أكبر من صفر"); return
-        st["price"]=price; st["step"]="sell_desc"; save_state(uid, st); send(chat_id, f"✅ تمام.\n\nالسعر بعملة محفظتك: {esc(get_user_currency(uid) or 'غير متاحة')}\n<b>6/6 - وصف الحساب؟</b>")
+        st["price"]=price; st["step"]="sell_desc"; save_state(uid, st); send(chat_id, f"✅ تمام.\n\nالسعر بعملة محفظتك: {esc(get_user_currency(uid) or 'غير متاحة')}\n<b>6/6 - وصف الحساب؟</b>\\n⚠️ اكتب وصفًا عامًا فقط، ولا تضع أي بيانات دخول أو استرداد لأنها ستظهر للمشترين.")
     elif step=="sell_desc":
         if not can_user_sell(uid) or not get_user_currency(uid):
             clear_state(uid); send(chat_id, "⚠️ لم يعد حسابك مؤهلًا للبيع أو تعذر تحديد عملة محفظتك."); return
