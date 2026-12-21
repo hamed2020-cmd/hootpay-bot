@@ -7584,7 +7584,7 @@ def admin_panel(chat_id):
     ])
 
 def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
-    admin_prefixes = ("admin_","mrestock:","mrestock_confirm:","mrestock_status:","adisp_release:","adisp_refund:","adisp_view:","aescrow_view:","aescrow_retry:","account_edit:","account_delete_confirm:","account_delete:","bp_admin_","bp_admin_done:","bp_admin_no:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
+    admin_prefixes = ("admin_","mrestock:","mrestock_confirm:","mrestock_status:","bp_restock:","bp_restock_confirm:","adisp_release:","adisp_refund:","adisp_view:","aescrow_view:","aescrow_retry:","account_edit:","account_delete_confirm:","account_delete:","bp_admin_","bp_admin_done:","bp_admin_no:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
     if data.startswith(admin_prefixes) and not is_admin(uid):
         edit(chat_id, msg_id, "❌ انت مش أدمن.")
         return
@@ -7896,7 +7896,36 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             [{"text": buy_label, "callback_data": f"bp_buy:{index}:{version}", "style": "success"}],
             [{"text": back_label, "callback_data": f"bp_cat_page:{page}:{version}:{category}" if category != "all" else "menu_shop", "style": "primary"}],
         ]
+        if is_admin(uid) and item.get("available") is True:
+            product_keyboard.append([{"text": "📣 إعلان المنتج متاح من جديد", "callback_data": f"bp_restock:{index}:{version}", "style": "primary"}])
         edit(chat_id, msg_id, "\n".join(detail_lines), product_keyboard)
+    elif data.startswith("bp_restock:"):
+        parts = data.split(":")
+        try: index = int(parts[1])
+        except (TypeError, ValueError): index = -1
+        version = parts[2] if len(parts) > 2 else ""
+        snapshot = get_boompay_catalog()
+        products = snapshot.get("products", []) if snapshot else []
+        if str(version) != str(snapshot.get("version", "") if snapshot else "") or index < 0 or index >= len(products) or products[index].get("available") is not True:
+            edit(chat_id, msg_id, "⚠️ المنتج غير متاح أو الكتالوج تغيّر. لم يبدأ الإعلان.")
+            return
+        edit(chat_id, msg_id,
+             "📣 <b>تأكيد إعلان منتج BoomPay</b>\\n\\n" + esc(products[index].get("name") or products[index].get("provider_id"))
+             + "\\n\\nسيصل الإعلان لكل مستخدمي Hoot Pay، بلغة تيليجرام المسجلة لكل مستخدم وبسعر عملة محفظته. هل تريد المتابعة؟",
+             [[{"text": "✅ إرسال للجميع", "callback_data": f"bp_restock_confirm:{index}:{version}"}],
+              [{"text": "❌ إلغاء", "callback_data": f"bp_item:{index}:{version}:0:all"}]])
+    elif data.startswith("bp_restock_confirm:"):
+        parts = data.split(":")
+        try: index = int(parts[1])
+        except (TypeError, ValueError): index = -1
+        version = parts[2] if len(parts) > 2 else ""
+        ok, result = start_boompay_restock_broadcast(index, version, uid)
+        if not ok:
+            edit(chat_id, msg_id, result, [[{"text": "⬅ رجوع للمنتج", "callback_data": f"bp_item:{index}:{version}:0:all"}]])
+            return
+        edit(chat_id, msg_id, "✅ <b>تمت جدولة إعلان BoomPay الجماعي.</b>\\n\\nرقم المهمة: <code>" + esc(result) + "</code>",
+             [[{"text": "📊 متابعة الإعلان", "callback_data": f"mrestock_status:{result}"}],
+              [{"text": "⬅ لوحة الأدمن", "callback_data": "admin_back"}]])
     elif data.startswith("bp_buy:"):
         if chat_type != "private":
             edit(chat_id,msg_id,"⚠️ إتمام الطلب وإدخال البيانات متاحان في المحادثة الخاصة مع البوت فقط لحماية بياناتك."); return
