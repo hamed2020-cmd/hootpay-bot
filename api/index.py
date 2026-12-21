@@ -3404,7 +3404,7 @@ def handle_text(uid, chat_id, text, chat_type=""):
         u=get_user(uid); currency=get_user_currency(uid) or "غير محددة"
         if currency not in ("EGP", "USD"):
             send(chat_id, "⚠️ عملة محفظتك غير مؤكدة. تواصل مع الدعم قبل أي عملية مالية."); return
-        send(chat_id, f"💰 <b>رصيدك</b> — العملة: <b>{currency}</b>\n\n🟣 شحن متاح: {format_currency_amount(u['topup'], currency)}\n🟢 أرباح متاحة: {format_currency_amount(u['earnings'], currency)}\n🔒 محجوز لطلبات معلقة: {format_currency_amount(u.get('held',0), currency)}\n\n🛒 المتاح للشراء = شحن + أرباح\n🏧 السحب: {("لجميع المستخدمين" if get_withdrawal_scope() == "all" else "للمصريين فقط")}. وسائل السحب الحالية بالجنيه المصري فقط."); return
+        send(chat_id, f"💰 <b>رصيدك</b> — العملة: <b>{currency}</b>\n\n🟣 شحن متاح: {format_currency_amount(u['topup'], currency)}\n🟢 أرباح متاحة: {format_currency_amount(u['earnings'], currency)}\n🔒 محجوز لطلبات معلقة: {format_currency_amount(u.get('held',0), currency)}\n\n🛒 المتاح للشراء = شحن + أرباح\n🏧 السحب: {('لجميع المستخدمين' if get_withdrawal_scope() == 'all' else 'للمصريين فقط')}. وسائل السحب الحالية بالجنيه المصري فقط."); return
     if text in ("📋 طلباتي","طلباتي"):
         u=get_user(uid)
         po=[x for x in get_list("hootpay:pending_orders") if str(x.get("uid"))==str(uid)]
