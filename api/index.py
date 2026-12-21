@@ -6843,7 +6843,7 @@ def show_user_notification(chat_id, uid, notification_id, page=0, message_id=Non
         send(chat_id, body, keyboard)
 
 def bottom_keyboard(uid):
-    rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":"👤 الحسابات"},{"text":"📦 منتجاتي"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"}],[{"text":"💸 بيع"},{"text":"➕ شحن"}]]
+    rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":"🔔 إشعاراتي"}],[{"text":"👤 الحسابات"},{"text":"📦 منتجاتي"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"}],[{"text":"💸 بيع"},{"text":"➕ شحن"}]]
     if can_access_withdrawal(uid):
         rows[-1].append({"text":"🏧 سحب"})
     rows[-1].append({"text":"🆘 الدعم"})
@@ -7315,6 +7315,7 @@ def admin_panel(chat_id):
         [{"text":"🗂 تصنيف منتجات المتجر","callback_data":"admin_boompay_categories"}],
         [{"text":"🔐 إعدادات مزود BoomPay","callback_data":"admin_boompay"}],
         [{"text":"🔍 بحث ب ID مستخدم","callback_data":"admin_search"}],
+        [{"text":"🔔 إرسال إشعار لمستخدم","callback_data":"admin_notify_user"}],
         [{"text":"🗑 مسح كل المنتجات","callback_data":"admin_wipe"}],
     ])
 
