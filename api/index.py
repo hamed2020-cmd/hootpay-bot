@@ -9291,6 +9291,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             send(chat_id, ai_support.text_for(sys.modules[__name__], uid, "already"))
             return
         if ai_support.is_main_menu_command(uid, text, UI_TRANSLATIONS):
+            text = ai_support.canonical_main_menu_text(text, UI_TRANSLATIONS)
             ai_support.end_session(redis, uid)
         else:
             ai_support.handle_message(sys.modules[__name__], uid, chat_id, text, chat_type)

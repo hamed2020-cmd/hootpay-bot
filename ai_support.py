@@ -243,6 +243,17 @@ def is_support_button_text(uid, text, translations=None):
 def is_end_button_text(uid, text):
     return str(text or "").strip() in END_BUTTONS
 
+def canonical_main_menu_text(text, translations=None):
+    """Map a localized reply-keyboard label back to its canonical bot label."""
+    value = str(text or "").strip()
+    if isinstance(translations, dict):
+        for source, localized in translations.items():
+            if value == source:
+                return source
+            if isinstance(localized, dict) and value in localized.values():
+                return source
+    return value
+
 def is_main_menu_command(uid, text, translations=None):
     value = str(text or "").strip()
     if value in MAIN_MENU_FALLBACKS or value.startswith(("/start", "/admin")):

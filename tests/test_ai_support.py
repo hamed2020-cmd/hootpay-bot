@@ -212,6 +212,14 @@ class AISupportTests(unittest.TestCase):
         self.assertFalse(ai_support.start_session(other_bot, self.uid, -100, "group"))
         self.assertFalse(ai_support.session_active(self.redis, self.uid))
 
+    def test_localized_main_menu_buttons_map_back_to_existing_bot_actions(self):
+        translations = {
+            "🏠 القائمة": {"en": "🏠 Home", "fr": "🏠 Accueil"},
+            "💰 الرصيد": {"en": "💰 Balance", "fr": "💰 Solde"},
+        }
+        self.assertEqual(ai_support.canonical_main_menu_text("🏠 Home", translations), "🏠 القائمة")
+        self.assertEqual(ai_support.canonical_main_menu_text("💰 Solde", translations), "💰 الرصيد")
+
     def test_main_menu_command_detection_in_supported_locales(self):
         translations = {
             "🏠 القائمة": {"en": "🏠 Home", "fr": "🏠 Accueil"},
