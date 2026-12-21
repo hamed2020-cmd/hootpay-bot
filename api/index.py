@@ -872,6 +872,34 @@ return -1
 """
 
 
+MARKETPLACE_ACCOUNT_DISPUTE_RESOLVE_LUA = """
+local raw=redis.call('GET',KEYS[1])
+if not raw then return -1 end
+local orders=cjson.decode(raw)
+for i,order in ipairs(orders) do
+    if tostring(order.oid or '') == ARGV[1] then
+        if order.account_sale ~= true then return -3 end
+        if order.escrow_status ~= 'disputed' then return -4 end
+        order.escrow_status='held'
+        order.dispute_at=nil
+        orders[i]=order
+        redis.call('SET',KEYS[1],cjson.encode(orders))
+        return 1
+    end
+end
+return -1
+"""
+
+
+def resolve_marketplace_account_dispute(order_id):
+    if not redis or REDIS_DOWN: return None
+    try:
+        return int(redis.eval(MARKETPLACE_ACCOUNT_DISPUTE_RESOLVE_LUA,keys=["hootpay:pending_orders"],args=[str(order_id)]))
+    except Exception:
+        print("MARKETPLACE ACCOUNT DISPUTE RESOLUTION FAILED")
+        return None
+
+
 def report_marketplace_account_issue(uid, order_id, now=None):
     if not redis or REDIS_DOWN: return None
     try:
@@ -3411,7 +3439,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                  f"\nالمشتري: {esc(order.get('uid'))}\nالبائع: {esc(order.get('seller'))}"
                  f"\nالمبلغ: {esc(format_currency_amount(order.get('price',0),order.get('buyer_currency','EGP')))}"
                  f"\nوقت البلاغ: {esc(order.get('dispute_at','غير متاح'))}")
-        edit(chat_id,msg_id,details,[[{"text":"✅ اعتماد البيع وصرف المستحقات","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id}"}],[{"text":"⬅ البلاغات","callback_data":"admin_account_disputes"}]])
+        edit(chat_id,msg_id,details,[[{"text":"✅ إغلاق البلاغ واستكمال الضمان","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id}"}],[{"text":"⬅ البلاغات","callback_data":"admin_account_disputes"}]])
     elif data=="admin_orders":
         lst=get_list("hootpay:pending_orders")
         regular_orders=[x for x in lst if not x.get("account_sale")]
@@ -3488,7 +3516,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         result=report_marketplace_account_issue(uid,order_id)
         if result==1:
             order=next((x for x in get_list("hootpay:pending_orders") if str(x.get("oid"))==order_id),{})
-            send(ADMIN_ID,f"🚨 <b>بلاغ على حساب مباع</b>\nالحساب: {esc(order.get('name'))}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالطلب: <code>{esc(order_id)}</code>\nتم إيقاف التسوية التلقائية لحين مراجعة البلاغ.",[[{"text":"✅ اعتماد البيع وصرف المستحقات","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id}"}]])
+            send(ADMIN_ID,f"🚨 <b>بلاغ على حساب مباع</b>\nالحساب: {esc(order.get('name'))}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالطلب: <code>{esc(order_id)}</code>\nتم إيقاف التسوية التلقائية لحين مراجعة البلاغ.",[[{"text":"✅ إغلاق البلاغ واستكمال الضمان","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id}"}]])
             edit(chat_id,msg_id,"🚨 تم تسجيل بلاغك وإيقاف صرف مستحقات البائع. الإدارة ستراجع المشكلة وتتواصل معك.")
         elif result==2: edit(chat_id,msg_id,"تم تسجيل بلاغك بالفعل، ومستحقات البائع ما زالت موقوفة لحين المراجعة.")
         elif result==-5: edit(chat_id,msg_id,"انتهت مدة الضمان؛ تواصل مع الدعم إذا ظهرت مشكلة.")
@@ -3507,17 +3535,22 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         order=next((x for x in get_list("hootpay:pending_orders") if str(x.get("oid"))==order_id),None)
         if not order or not order.get("account_sale") or order.get("escrow_status")!="disputed":
             edit(chat_id,msg_id,"البلاغ غير موجود أو تمت معالجته بالفعل."); return
-        action="done" if data.startswith("adisp_release:") else "rejected"
-        settled=settle_marketplace_order_atomic(order,action,True)
-        if settled==2: edit(chat_id,msg_id,"الطلب اتعالج بالفعل."); return
-        if settled!=1: edit(chat_id,msg_id,"⚠️ تعذرت التسوية الآمنة. لم تتغير الأرصدة؛ حاول بعد التأكد من قاعدة البيانات."); return
-        if action=="done":
-            gross=round(float(order.get("seller_gross",order.get("price",0))),2); currency=str(order.get("seller_currency") or "EGP")
-            rate=float(order.get("commission_rate",10)); fee=round(gross*rate/100,2); net=round(gross-fee,2)
-            send(str(order["seller"]),f"💰 تمت مراجعة البلاغ واعتماد البيع. صافي مستحقاتك: {esc(format_currency_amount(net,currency))}.")
-            send(str(order["uid"]),"✅ راجعت الإدارة البلاغ وقررت اعتماد البيع وصرف مستحقات البائع.")
-            edit(chat_id,msg_id,"✅ تم اعتماد البيع وصرف مستحقات البائع.")
+        if data.startswith("adisp_release:"):
+            resolved=resolve_marketplace_account_dispute(order_id)
+            if resolved!=1:
+                edit(chat_id,msg_id,"⚠️ تعذر إغلاق البلاغ بأمان. الأموال ما زالت محجوزة."); return
+            remaining=max(1,int(order.get("escrow_until") or 0)-int(time.time()))
+            scheduled=publish_marketplace_account_escrow_release(order_id,remaining)
+            send(str(order["uid"]),"✅ راجعت الإدارة بلاغك وأغلقت البلاغ. يستمر ضمان الحساب حتى اكتمال 24 ساعة من وقت الشراء.")
+            send(str(order["seller"]),"✅ تمت مراجعة بلاغ المشتري وإغلاقه. مستحقاتك ستُحرر بعد اكتمال مدة الضمان الأصلية البالغة 24 ساعة.")
+            if scheduled=="accepted":
+                edit(chat_id,msg_id,"✅ تم إغلاق البلاغ. سيظل المبلغ محجوزًا حتى نهاية الـ24 ساعة الأصلية.")
+            else:
+                edit(chat_id,msg_id,"⚠️ تم إغلاق البلاغ لكن لم نتأكد من إعادة جدولة QStash. المبلغ ما زال محجوزًا؛ استخدم زر إعادة الجدولة من حسابات تحت الضمان.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order_id}"}]])
         else:
+            settled=settle_marketplace_order_atomic(order,"rejected",True)
+            if settled==2: edit(chat_id,msg_id,"الطلب اتعالج بالفعل."); return
+            if settled!=1: edit(chat_id,msg_id,"⚠️ تعذرت إعادة المبلغ بأمان. لم تتغير الأرصدة؛ حاول بعد التأكد من قاعدة البيانات."); return
             send(str(order["uid"]),f"↩️ قررت الإدارة رد مبلغ الحساب {esc(format_currency_amount(order['price'],order.get('buyer_currency','EGP')))} إلى رصيدك.")
             send(str(order["seller"]),"⚠️ قررت الإدارة إلغاء البيع ورد المبلغ للمشتري. الحساب لن يعود تلقائيًا للمخزون لأن بياناته تم تسليمها.")
             edit(chat_id,msg_id,"↩️ تم رد المبلغ للمشتري دون إعادة الحساب للمخزون.")
