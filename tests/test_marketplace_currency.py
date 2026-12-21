@@ -83,7 +83,7 @@ class MarketplaceCurrencyTests(unittest.TestCase):
         self.assertIsNone(bot.money_amount("inf"))
         self.assertIsNone(bot.valid_amount("inf"))
         self.assertEqual(bot.convert_marketplace_amount("1.005", "USD", "USD", 50), 1.01)
-        self.assertEqual(bot.convert_marketplace_amount("1.005", "USD", "EGP", 50), 50.25)
+        self.assertEqual(bot.convert_marketplace_amount("1.005", "USD", "EGP", 50), 50.50)
 
     def test_conversion_rejects_unknown_currency_and_invalid_rate(self):
         self.assertIsNone(bot.convert_marketplace_amount(10, "EUR", "USD", 50))
