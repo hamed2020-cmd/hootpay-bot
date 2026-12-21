@@ -2504,7 +2504,7 @@ def accounts_categories_kb():
     products = get_account_products()
     counts = {}
     # Keep the main account platforms visible even before the first listing arrives.
-    categories = [" Facebook", " Gmail", "TikTok", " Instagram"]
+    categories = ["Facebook", "Gmail", "TikTok", "Instagram"]
     for product in products:
         category = str(product.get("cat", "")).strip()
         if category:
