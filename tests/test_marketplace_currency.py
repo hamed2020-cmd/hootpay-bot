@@ -151,6 +151,18 @@ class MarketplaceCurrencyTests(unittest.TestCase):
             "recovery": "seller-recovery"
         })
 
+    def test_my_orders_never_delivers_account_credentials_in_group_chats(self):
+        user = {"orders": [{"account_sale": True}]}
+        pending = [{"oid": "account-order", "uid": "buyer", "account_sale": True}]
+        with patch.object(bot, "is_country_confirmed", return_value=True), \
+             patch.object(bot, "get_user", return_value=user), \
+             patch.object(bot, "get_list", side_effect=lambda key: pending if key == "hootpay:pending_orders" else []), \
+             patch.object(bot, "get_boompay_pending", return_value=[]), \
+             patch.object(bot, "send") as send_message:
+            bot.handle_text("buyer", 123, "📋 طلباتي", "group")
+        self.assertTrue(send_message.called)
+        self.assertIn("المحادثة الخاصة", send_message.call_args.args[1])
+
     def test_account_purchase_requires_qstash_escrow_configuration_before_reserving(self):
         product = {"id": "acc-1", "price": 100, "price_currency": "EGP",
                    "stock": 1, "seller": "seller", "seller_platform": "Facebook",
