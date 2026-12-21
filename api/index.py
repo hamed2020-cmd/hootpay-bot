@@ -4676,7 +4676,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     if text in ("📦 منتجاتي","منتجاتي"):
         products=get_seller_account_products(uid)
         if not products:
-            send(chat_id,"📦 <b>منتجاتي</b>\\nلم تعرض أي حساب للبيع حتى الآن."); return
+            send(chat_id, localize_telegram_payload(uid, "📦 <b>منتجاتي</b>") + "\\n" + localize_telegram_payload(uid, "لم تعرض أي حساب للبيع حتى الآن.")); return
         keyboard=[]
         for product in products:
             code=str(product.get("account_code") or ("ACC-"+str(product.get("id",""))[-10:].upper()))
@@ -9353,7 +9353,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         if not can_access_withdrawal(uid): send(chat_id, "🇪🇬 السحب متاح للمصريين فقط حسب إعدادات الإدارة الحالية."); return
         if get_user_currency(uid) != "EGP": send(chat_id, "🌍 زر السحب متاح حسب إعدادات الإدارة، لكن السحب بالدولار غير مدعوم حاليًا. وسائل السحب المتاحة حاليًا فودافون كاش واتصالات كاش بالجنيه المصري."); return
         save_state(uid, {"step":"withdraw_amount"}); send(chat_id, "🏧 اكتب المبلغ:"); return
-    if text in ("🆘 الدعم","الدعم"): send(chat_id, f"🆘 الدعم: {SUPPORT}"); return
+    if text in ("🆘 الدعم","الدعم"): send(chat_id, localize_telegram_payload(uid, "🆘 الدعم: ") + SUPPORT); return
     st=get_state(uid); step=st.get("step")
     if step in ("sell_username","sell_password","sell_recovery") and message_id:
         telegram_delete_message(chat_id,message_id)
@@ -9646,7 +9646,9 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         if amt is None: send(chat_id, "اكتب مبلغًا صحيحًا أكبر من صفر."); return
         if amt < minimum:
             send(chat_id, f"❌ الحد الأدنى للشحن حاليًا {format_currency_amount(minimum, 'EGP')}. اكتب مبلغًا مساويًا له أو أكبر."); return
-        st["amount"]=amt; st["currency"]="EGP"; st["step"]="topup_proof"; save_state(uid, st); num=VOD_NUMBER if st['method']=="فودافون كاش" else ETS_NUMBER; send(chat_id, f"حول {esc(amt)} ج على الرقم ده:\n{num}\n\nبعد ما تحول، هتجيلك رسالة فيها رقم العملية، انسخه وابعته هنا:")
+            st["amount"]=amt; st["currency"]="EGP"; st["step"]="topup_proof"; save_state(uid, st)
+            num=VOD_NUMBER if st["method"]=="فودافون كاش" else ETS_NUMBER
+            send(chat_id, localize_telegram_payload(uid, "🟣 حول ") + esc(amt) + localize_telegram_payload(uid, " ج على الرقم ده:") + "\\n" + num + "\\n\\n" + localize_telegram_payload(uid, "بعد ما تحول، هتجيلك رسالة فيها رقم العملية، انسخه وابعته هنا:"))
     elif step=="topup_proof":
         if get_user_currency(uid) != "EGP":
             clear_state(uid); send(chat_id, "⚠️ وسائل الشحن الحالية متاحة لمحافظ الجنيه المصري فقط."); return
@@ -9661,32 +9663,42 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             send(chat_id,"⚠️ طلب الشحن ده موجود بالفعل وفي انتظار المراجعة، أو تعذر الاتصال بقاعدة البيانات. راجع طلباتك قبل إعادة الإرسال.")
             return
         clear_state(uid)
-        send(chat_id, f"⏳ اتبعت للأدمن وفي انتظار التأكيد.\n\nلو مستعجل تواصل مع الدعم: {SUPPORT}")
+        send(chat_id, localize_telegram_payload(uid, "⏳ اتبعت للأدمن وفي انتظار التأكيد.") + "\\n\\n" + localize_telegram_payload(uid, "لو مستعجل تواصل مع الدعم: ") + SUPPORT)
         send(ADMIN_ID, f"💰 شحن جديد\n🆔 <b>ID المستخدم:</b> <code>{esc(uid)}</code>\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nإثبات: {esc(text[:100])}")
     elif step=="sell_platform":
         found=find_cat(text, include_hidden=False)
         if not found:
             cats=[str(category).strip() for category in get_all_cats()]
-            send(chat_id, f"❌ مش لاقي قسم للمنصة دي.\n\nاكتب اسم منصة موجودة من الأقسام المتاحة: {esc(', '.join(cats))}\n\n<b>1/6 - الحساب تابع لأي منصة؟</b>"); return
-        st["platform"]=found; st["step"]="sell_username"; save_state(uid, st); send(chat_id, "✅ تمام، الحساب هيتضاف لقسم المنصة دي.\n\n<b>2/6 - اليوزر أو الإيميل؟</b>")
+            send(chat_id, localize_telegram_payload(uid, "❌ مش لاقي قسم للمنصة دي.") + "\\n\\n"
+                 + localize_telegram_payload(uid, "اكتب اسم منصة موجودة من الأقسام المتاحة:") + " "
+                 + esc(", ".join(cats)) + "\\n\\n"
+                 + localize_telegram_payload(uid, "<b>1/6 - الحساب تابع لأي منصة؟</b>")); return
+            st["platform"]=found; st["step"]="sell_username"; save_state(uid, st)
+            send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n" + localize_telegram_payload(uid, "<b>2/6 - اليوزر أو الإيميل؟</b>"))
     elif step=="sell_username":
         username=text.strip()
         if not username:
             send(chat_id, "❌ اسم المستخدم أو الإيميل مطلوب. ابعته مرة تانية.")
             return
-        st["username"]=username[:100]; st["step"]="sell_password"; save_state(uid, st); send(chat_id, "✅ تمام.\n\n<b>3/6 - الباسورد؟</b>")
+            st["username"]=username[:100]; st["step"]="sell_password"; save_state(uid, st); send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n" + localize_telegram_payload(uid, "<b>3/6 - الباسورد؟</b>"))
     elif step=="sell_password":
         password=text.strip()
         if not password:
             send(chat_id, "❌ كلمة المرور مطلوبة. ابعتها مرة تانية.")
             return
-        st["password"]=password[:100]; st["step"]="sell_recovery"; save_state(uid, st); send(chat_id, "✅ تمام.\n\n<b>4/6 - إيميل الريكفري أو 2FA؟</b>\nلو مفيش اكتب: مفيش")
+            st["password"]=password[:100]; st["step"]="sell_recovery"; save_state(uid, st)
+            send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n" + localize_telegram_payload(uid, "<b>4/6 - إيميل الريكفري أو 2FA؟</b>") + "\\n" + localize_telegram_payload(uid, "لو مفيش اكتب: مفيش"))
     elif step=="sell_recovery":
-        st["recovery"]=text.strip()[:100]; st["step"]="sell_price"; save_state(uid, st); send(chat_id, f"✅ تمام.\n\n<b>5/6 - السعر بعملة محفظتك ({esc(get_user_currency(uid) or 'غير متاحة')})؟</b>")
+            st["recovery"]=text.strip()[:100]; st["step"]="sell_price"; save_state(uid, st)
+            currency_label = esc(get_user_currency(uid) or localize_telegram_payload(uid, "غير متاح"))
+            send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n" + localize_telegram_payload(uid, "<b>5/6 - السعر بعملة محفظتك؟</b>") + f" ({currency_label})")
     elif step=="sell_price":
         price=money_amount(text)
         if price is None: send(chat_id, "اكتب سعرًا صحيحًا أكبر من صفر."); return
-        st["price"]=price; st["step"]="sell_desc"; save_state(uid, st); send(chat_id, f"✅ تمام.\n\nالسعر بعملة محفظتك: {esc(get_user_currency(uid) or 'غير متاحة')}\n<b>6/6 - وصف الحساب؟</b>\\n⚠️ اكتب وصفًا عامًا فقط، ولا تضع أي بيانات دخول أو استرداد لأنها ستظهر للمشترين.")
+            st["price"]=price; st["step"]="sell_desc"; save_state(uid, st)
+            currency_label = esc(get_user_currency(uid) or localize_telegram_payload(uid, "غير متاح"))
+            send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n" + localize_telegram_payload(uid, "السعر بعملة محفظتك: ") + currency_label + "\\n"
+                 + localize_telegram_payload(uid, "<b>6/6 - وصف الحساب؟</b>") + "\\n" + localize_telegram_payload(uid, "⚠️ اكتب وصفًا عامًا فقط، ولا تضع أي بيانات دخول أو استرداد لأنها ستظهر للمشترين."))
     elif step=="sell_desc":
         if not can_user_sell(uid) or not get_user_currency(uid):
             clear_state(uid); send(chat_id, "⚠️ لم يعد حسابك مؤهلًا للبيع أو تعذر تحديد عملة محفظتك."); return
@@ -9702,7 +9714,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
                 send(chat_id, "⚠️ تعذر حفظ طلب البيع بأمان بسبب مشكلة في قاعدة البيانات. لم يتم إرسال الطلب؛ حاول مرة أخرى لاحقًا.")
             return
         clear_state(uid)
-        send(chat_id, "⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>\n⚠ غير الباسورد بعد البيع، ومتشاركش باسوردك الحقيقي في أي مكان تاني.")
+        send(chat_id, localize_telegram_payload(uid, "⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>") + "\\n" + localize_telegram_payload(uid, "⚠ غير الباسورد بعد البيع، ومتشاركش باسوردك الحقيقي في أي مكان تاني."))
         send(ADMIN_ID, f"💸 <b>طلب بيع حساب جديد في انتظار المراجعة</b>\n🆔 <b>ID البائع:</b> <code>{esc(uid)}</code>\nالمنصة: {esc(st.get('platform',''))}\nالسعر: {esc(format_currency_amount(st.get('price',0),get_user_currency(uid) or 'EGP'))}\nالبائع: {esc(uid)}\nافتح قسم البيع المعلق من لوحة الأدمن لمراجعة البيانات المشفرة.")
     elif step=="withdraw_amount":
         raw_amount=text.strip()
@@ -9715,14 +9727,15 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             send(chat_id,"⚠️ السحب متوقف مؤقتًا لحماية رصيدك بسبب عدم اتصال قاعدة البيانات.")
             return
         u=get_user(uid)
-        if amt>u["earnings"]: send(chat_id, f"❌ أرباحك المتاحة {esc(format_currency_amount(u['earnings'],get_user_currency(uid) or 'EGP'))} بس."); return
-        st["amount"]=amt; st["step"]="withdraw_method"; save_state(uid, st); send(chat_id, "اكتب فودافون أو اتصالات:")
+            if amt>u["earnings"]:
+                send(chat_id, localize_telegram_payload(uid, "❌ أرباحك المتاحة ") + esc(format_currency_amount(u["earnings"], get_user_currency(uid) or "EGP")) + localize_telegram_payload(uid, " بس.")); return
+            st["amount"]=amt; st["step"]="withdraw_method"; save_state(uid, st); send(chat_id, localize_telegram_payload(uid, "اكتب فودافون أو اتصالات:"))
     elif step=="withdraw_method":
         method=text.strip()[:20]
         if method not in ("فودافون","اتصالات","فودافون كاش","اتصالات كاش"):
-            send(chat_id,"اكتب فودافون أو اتصالات.")
+                send(chat_id, localize_telegram_payload(uid, "اكتب فودافون أو اتصالات."))
             return
-        st["method"]=method; st["step"]="withdraw_number"; save_state(uid, st); send(chat_id, "ابعت رقم الكاش:")
+            st["method"]=method; st["step"]="withdraw_number"; save_state(uid, st); send(chat_id, localize_telegram_payload(uid, "ابعت رقم الكاش:"))
     elif step=="withdraw_number":
         if not can_access_withdrawal(uid) or get_user_currency(uid) != "EGP":
             clear_state(uid); send(chat_id, "⚠️ لم يعد حسابك مؤهلًا للسحب أو أن وسيلة السحب بعملتك غير متاحة حاليًا."); return
