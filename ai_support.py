@@ -349,6 +349,23 @@ def _own_items(client, key, uid):
         return []
     return [item for item in values if isinstance(item, dict) and str(item.get("uid", "")) == str(uid)]
 
+def _read_only_action_answer(bot, uid, text):
+    value = str(text or "").lower()
+    action = re.search(
+        r"(?:ضيف|أضف|اضف|زود|زوّد)\\s*(?:لي|على|في)?\\s*(?:الرصيد|رصيدك|رصيدي)|"
+        r"(?:استرد|استرجع|رجع|ارجع)\\s*(?:لي)?\\s*(?:الفلوس|المبلغ|الطلب)|"
+        r"(?:الغِ|الغاء|إلغاء)\\s*(?:الطلب|الأوردر|اوردر)|"
+        r"(?:add|credit)\\s+(?:[0-9.]+\\s+)?(?:to\\s+)?(?:my\\s+)?balance|"
+        r"(?:refund|cancel)\\s+(?:my\\s+)?order|"
+        r"(?:change|modify)\\s+(?:my\\s+)?balance",
+        value,
+    )
+    if not action:
+        return None
+    if language_for(bot, uid) == "ar":
+        return "🔒 مساعد الدعم للقراءة والإرشاد فقط. مش ممكن أضيف أو أخصم رصيد، أو أنفذ استرداد، أو ألغي طلب. هحوّلك للدعم البشري لمراجعة طلبك: @hamedanany"
+    return "🔒 I can only read information and provide guidance. I cannot add or deduct funds, issue refunds, or cancel orders. Please contact human support for review: @hamedanany"
+
 def _private_intent(text):
     value = str(text or "").lower()
     if re.search(r"(حالة\s*(?:عملية\s*)?(?:الشحن|الشحنة|الإيداع)|شحناتي|عملية\s*الشحن|top[\s-]?up\s+status|my\s+top[\s-]?ups?|deposit\s+status|recharge\s+status)", value):
@@ -392,7 +409,7 @@ def _format_balance(bot, uid, user):
         "Held funds are not available for purchases or withdrawals until the order is settled."
     )
 
-def _format_orders(bot, uid, client, user):
+def _format_orders(bot, uid, client, user, query_text=""):
     currency = str(user.get("wallet_currency") or "EGP").upper()
     entries = []
     for item in user.get("orders", [])[-8:] if isinstance(user.get("orders"), list) else []:
@@ -434,6 +451,14 @@ def _format_orders(bot, uid, client, user):
         key = entry.get("id") or (entry["name"], entry["status"], entry["amount"])
         unique[key] = entry
     entries = list(unique.values())[-10:]
+    reference = re.search(r"(?:#|\\bID\\s*[:#]?\\s*|رقم\\s*(?:الطلب\\s*)?)\\s*([A-Za-z0-9_-]{4,80})", str(query_text or ""), re.IGNORECASE)
+    if reference:
+        requested = reference.group(1)
+        entries = [entry for entry in entries if str(entry.get("id") or "").lower() == requested.lower()]
+        if not entries:
+            return ("لم أجد رقم الطلب ده ضمن طلبات حسابك. مش بقدر أبحث في حسابات مستخدمين آخرين. تواصل مع الدعم لو محتاج مراجعة: @hamedanany"
+                    if language_for(bot, uid) == "ar" else
+                    "I couldn't find that order reference in your account. I cannot search other users' accounts. Contact support for a review: @hamedanany")
     if not entries:
         return "📦 لا توجد طلبات مسجلة في حسابك حتى الآن." if language_for(bot, uid) == "ar" else "📦 No orders are recorded on your account yet."
     lines = ["📋 آخر الطلبات المسجلة على حسابك:" if language_for(bot, uid) == "ar" else "📋 Your latest recorded orders:"]
@@ -447,9 +472,13 @@ def _format_orders(bot, uid, client, user):
     lines.append("\n⚠️ لا أستطيع إلغاء الطلب أو تعديل حالته. لو محتاج تدخل الإدارة تواصل مع @hamedanany." if language_for(bot, uid) == "ar" else "\nI can't cancel an order or change its status. Contact @hamedanany if an administrator needs to review it.")
     return "\n".join(lines)
 
-def _format_financial_status(bot, uid, client, kind):
+def _format_financial_status(bot, uid, client, kind, query_text=""):
     key = "hootpay:pending_topup" if kind == "topup" else "hootpay:pending_withdraw"
     items = _own_items(client, key, uid)
+    reference = re.search(r"(?:#|\\bID\\s*[:#]?\\s*|رقم\\s*(?:العملية\\s*)?)\\s*([A-Za-z0-9_-]{4,80})", str(query_text or ""), re.IGNORECASE)
+    if reference:
+        requested = reference.group(1)
+        items = [item for item in items if str(item.get("oid") or item.get("order_id") or "").lower() == requested.lower()]
     if language_for(bot, uid) == "ar":
         title = "عمليات الشحن المعلقة على حسابك:" if kind == "topup" else "عمليات السحب المعلقة على حسابك:"
         empty = "لم أجد عملية معلقة من هذا النوع على حسابك. سجل العمليات المكتملة غير متاح للاستعلام من سجل منفصل حاليًا؛ لو عندك رقم عملية تواصل مع الدعم البشري: @hamedanany."
@@ -482,14 +511,17 @@ def private_data_answer(bot, uid, text):
     user = _read_user(client, uid)
     if user is None:
         return text_for(bot, uid, "no_user")
+    action_answer = _read_only_action_answer(bot, uid, text)
+    if action_answer is not None:
+        return action_answer
     if intent == "balance":
         return _format_balance(bot, uid, user)
     if intent == "orders":
-        return _format_orders(bot, uid, client, user)
+        return _format_orders(bot, uid, client, user, text)
     if intent == "topup_status":
-        return _format_financial_status(bot, uid, client, "topup")
+        return _format_financial_status(bot, uid, client, "topup", text)
     if intent == "withdraw_status":
-        return _format_financial_status(bot, uid, client, "withdraw")
+        return _format_financial_status(bot, uid, client, "withdraw", text)
     return None
 
 def _public_catalog_context(client, text):

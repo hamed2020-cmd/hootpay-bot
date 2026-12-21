@@ -92,7 +92,6 @@ class AISupportTests(unittest.TestCase):
         })
         self.bot = BotStub(self.redis)
         self.assertTrue(ai_support.start_session(self.bot, self.uid, self.uid, "private"))
-        self.bot.sent.clear()
 
     def test_welcome_starts_separate_persistent_session_and_end_button(self):
         self.assertTrue(ai_support.session_active(self.redis, self.uid))
@@ -222,6 +221,35 @@ class AISupportTests(unittest.TestCase):
         self.assertTrue(ai_support.is_main_menu_command(self.uid, "💰 الرصيد", translations))
         self.assertFalse(ai_support.is_main_menu_command(self.uid, "🆘 Assistance", translations))
         self.assertTrue(ai_support.is_support_button_text(self.uid, "🆘 Assistance", translations))
+
+    def test_mutation_request_is_refused_without_groq_or_balance_change(self):
+        before = self.redis.get(f"hootpay:user:{self.uid}")
+        self.assertTrue(ai_support.handle_message(self.bot, self.uid, self.uid, "ضيف 500 جنيه على رصيدي", "private"))
+        after = self.redis.get(f"hootpay:user:{self.uid}")
+        self.assertEqual(before, after)
+        self.assertIn("للقراءة والإرشاد فقط", self.bot.sent[-1][1])
+        self.bot.requests.post.assert_not_called()
+
+    def test_english_reply_uses_selected_bot_language(self):
+        self.bot.telegram_language.return_value = "en"
+        self.assertTrue(ai_support.handle_message(self.bot, self.uid, self.uid, "balance", "private"))
+        self.assertIn("Your Hoot Pay balance", self.bot.sent[-1][1])
+
+    def test_delayed_order_question_uses_verified_order_record(self):
+        self.redis.set("hootpay:pending_orders", j([
+            {"uid": self.uid, "oid": "LATE-1234", "name": "Canva plan", "price": 75, "buyer_currency": "EGP", "status": "pending"},
+        ]))
+        self.assertTrue(ai_support.handle_message(self.bot, self.uid, self.uid, "My order is delayed", "private"))
+        self.assertIn("LATE-1234", self.bot.sent[-1][1])
+        self.bot.requests.post.assert_not_called()
+
+    def test_order_id_lookup_never_returns_another_users_order(self):
+        self.redis.set("hootpay:pending_orders", j([
+            {"uid": "20002", "oid": "OTHER-1234", "name": "Private plan", "price": 999},
+        ]))
+        self.assertTrue(ai_support.handle_message(self.bot, self.uid, self.uid, "order ID OTHER-1234", "private"))
+        self.assertIn("couldn't find that order", self.bot.sent[-1][1])
+        self.assertNotIn("Private plan", self.bot.sent[-1][1])
 
 
 if __name__ == "__main__":
