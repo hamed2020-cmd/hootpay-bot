@@ -6,6 +6,35 @@ import api.index as bot
 
 
 class CountryAccessTests(unittest.TestCase):
+    def test_country_confirmation_uses_trusted_edge_country_not_client_country(self):
+        client = bot.app.test_client()
+        saved = {}
+        with patch.object(bot, "verify_telegram_webapp_init_data", return_value=True), \
+             patch.object(bot, "save_confirmed_country", side_effect=lambda uid, country: saved.update(uid=uid, country=country) or True), \
+             patch.object(bot, "get_user_currency", return_value="USD"), \
+             patch.object(bot, "send"):
+            response = client.post("/country-confirmation", json={
+                "init_data": "signed-init-data",
+                "country_code": "EG",
+                "country_name": "Egypt",
+                "currency": "EGP",
+            }, headers={"X-Vercel-IP-Country": "US"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(saved["country"]["country_code"], "US")
+
+    def test_country_confirmation_fails_closed_without_trusted_edge_country(self):
+        client = bot.app.test_client()
+        with patch.object(bot, "verify_telegram_webapp_init_data", return_value=True), \
+             patch.object(bot, "save_confirmed_country") as save_country:
+            response = client.post("/country-confirmation", json={
+                "init_data": "signed-init-data",
+                "country_code": "EG",
+                "country_name": "Egypt",
+                "currency": "EGP",
+            })
+        self.assertEqual(response.status_code, 503)
+        save_country.assert_not_called()
+
     def test_confirmed_egyptian_user_can_withdraw(self):
         with patch.object(bot, "get_user", return_value={
             "country_confirmed": True, "country_code": "EG"
