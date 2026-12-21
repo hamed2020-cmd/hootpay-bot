@@ -559,9 +559,9 @@ def product_price_label(product, viewer_uid=None):
         quote = get_usd_egp_rate_cached()
         converted = convert_marketplace_amount(product.get('price', 0), currency, viewer_currency, quote['rate']) if quote else None
         if converted is not None:
-            label += " (حوالي " + format_currency_amount(converted, viewer_currency) + ")"
+            label = format_currency_amount(converted, viewer_currency)
         else:
-            label += " (التحويل غير متاح مؤقتًا)"
+            label = "سعر التحويل غير متاح مؤقتًا"
     return label
 
 
@@ -2183,7 +2183,7 @@ def boompay_display_price(item, viewer_uid=None):
     if currency == "USD":
         quote = get_usd_egp_rate_cached()
         converted = convert_marketplace_amount(base_egp, "EGP", "USD", quote["rate"]) if quote else None
-        return format_currency_amount(converted, "USD") if converted is not None else format_currency_amount(base_egp, "EGP") + " (التحويل غير متاح)"
+        return format_currency_amount(converted, "USD") if converted is not None else "السعر بالدولار غير متاح مؤقتًا"
     return format_currency_amount(base_egp, "EGP")
 
 
