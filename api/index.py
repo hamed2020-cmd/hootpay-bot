@@ -3063,7 +3063,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             f"• طلبات BoomPay المحسوبة: {report['boompay_orders']}\\n\\n"
             "<b>مبيعات منتجات المتجر:</b>\\n"
             f"• إجمالي المبيعات المسجل: {format_currency_amount(report['product_sales']['EGP'], 'EGP')} + {format_currency_amount(report['product_sales']['USD'], 'USD')}\\n"
-            "⚠️ مبيعات منتجات المتجر معروضة كحجم مبيعات وليست ضمن صافي الربح؛ تكلفة شراء هذه المنتجات غير مسجلة حاليًا.\\n"
+            "⚠️ مبيعات منتجات المتجر معروضة كحجم مبيعات وليست ضمن صافي الربح؛ تكلفة شراء هذه المنتجات غير مسجلة حاليًا، والعداد يبدأ من تفعيل هذه الميزة.\\n"
             "إيداعات العملاء وأرصدتهم المحجوزة والسحوبات ليست أرباحًا للمنصة.\\n"
             + (f"\\n⚠️ توجد {report['unclassified_boompay_orders']} طلبات BoomPay مكتملة قديمة تعذر حساب هامشها لغياب بيانات تكلفة أو سعر صرف كافٍ." if report['unclassified_boompay_orders'] else "")
         )
