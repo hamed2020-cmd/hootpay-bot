@@ -596,6 +596,33 @@ def save_marketplace_selling_scope(scope):
         return False
 
 
+def get_withdrawal_scope():
+    """Return the configured withdrawal audience; default safely to Egyptians only."""
+    if not redis or REDIS_DOWN:
+        return 'egypt_only'
+    try:
+        value = redis.get('hootpay:settings:withdrawal_scope')
+        if isinstance(value, bytes): value = value.decode('utf-8')
+        return value if value in ('egypt_only', 'all') else 'egypt_only'
+    except Exception:
+        return 'egypt_only'
+
+
+def save_withdrawal_scope(scope):
+    if scope not in ('egypt_only', 'all') or not redis or REDIS_DOWN:
+        return False
+    try:
+        redis.set('hootpay:settings:withdrawal_scope', scope)
+        return True
+    except Exception:
+        return False
+
+
+def can_access_withdrawal(uid):
+    """Check the admin-configured audience independently from payout-rail availability."""
+    return get_withdrawal_scope() == 'all' or is_egyptian_user(uid)
+
+
 def can_user_sell(uid):
     if not is_country_confirmed(uid):
         return False
@@ -1011,6 +1038,8 @@ WITHDRAW_SUBMIT_LUA = """
 local user_raw=redis.call('GET',KEYS[1])
 if not user_raw then return -1 end
 local user=cjson.decode(user_raw)
+local scope=redis.call('GET',KEYS[3])
+if scope ~= 'all' and not (user.country_confirmed == true and string.upper(tostring(user.country_code or '')) == 'EG') then return -4 end
 if tostring(user.wallet_currency or '') ~= 'EGP' then return -3 end
 local amount=tonumber(ARGV[2]) or 0
 local earnings=tonumber(user.earnings) or 0
@@ -1077,9 +1106,9 @@ def submit_topup_atomic(item):
 def submit_withdraw_atomic(item):
     if not redis or REDIS_DOWN: return False, "database"
     try:
-        r=redis.eval(WITHDRAW_SUBMIT_LUA,keys=[f"hootpay:user:{item['uid']}","hootpay:pending_withdraw"],args=[json.dumps(item,ensure_ascii=False),str(item["amount"])])
+        r=redis.eval(WITHDRAW_SUBMIT_LUA,keys=[f"hootpay:user:{item['uid']}","hootpay:pending_withdraw","hootpay:settings:withdrawal_scope"],args=[json.dumps(item,ensure_ascii=False),str(item["amount"])])
         code=int(r)
-        return (True,None) if code==1 else (False,"duplicate" if code==2 else ("balance" if code==-2 else "database"))
+        return (True,None) if code==1 else (False,"duplicate" if code==2 else ("balance" if code==-2 else ("currency" if code==-3 else ("scope" if code==-4 else "database"))))
     except Exception:
         print("WITHDRAW SUBMIT FAILED")
         return False, "database"
@@ -2236,11 +2265,17 @@ def tg(m,d):
         return isinstance(payload, dict) and payload.get("ok") is True
     except Exception:
         return False
-BOTTOM_KB = {"keyboard":[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"},{"text":"💸 بيع"}],[{"text":"➕ شحن"},{"text":"🏧 سحب"},{"text":"🆘 الدعم"}]],"resize_keyboard":True,"is_persistent":True}
+def bottom_keyboard(uid):
+    rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"},{"text":"💸 بيع"}],[{"text":"➕ شحن"}]]
+    if can_access_withdrawal(uid):
+        rows[-1].append({"text":"🏧 سحب"})
+    rows[-1].append({"text":"🆘 الدعم"})
+    return {"keyboard":rows,"resize_keyboard":True,"is_persistent":True}
+
 def send(chat_id, text, kb=None, bottom=False):
     d={"chat_id":chat_id,"text":text,"parse_mode":"HTML"}
     if kb: d["reply_markup"]={"inline_keyboard":kb}
-    if bottom: d["reply_markup"]=BOTTOM_KB
+    if bottom: d["reply_markup"]=bottom_keyboard(chat_id)
     return tg("sendMessage", d)
 def edit(chat_id, msg_id, text, kb=None):
     d={"chat_id":chat_id,"message_id":msg_id,"text":text,"parse_mode":"HTML"}
@@ -2600,6 +2635,7 @@ def admin_panel(chat_id):
         [{"text":f"سحب معلق ({len(pw)})","callback_data":"admin_withdraw"},{"text":"➕ إضافة خدمة","callback_data":"admin_add"}],
         [{"text":f"💸 عمولة السوق: {get_marketplace_commission_rate():g}%","callback_data":"admin_commission"}],
         [{"text":f"🌍 البيع: {'لجميع الدول' if get_marketplace_selling_scope() == 'all' else 'للمصريين فقط'} — تغيير","callback_data":"admin_sell_scope_toggle"}],
+        [{"text":f"🏧 نطاق السحب: {'جميع المستخدمين' if get_withdrawal_scope() == 'all' else 'المصريون فقط'} — تغيير","callback_data":"admin_withdraw_scope_toggle"}],
         [{"text":"🗂 تصنيف منتجات المتجر","callback_data":"admin_boompay_categories"}],
         [{"text":"🔐 إعدادات مزود BoomPay","callback_data":"admin_boompay"}],
         [{"text":"🔍 بحث ب ID مستخدم","callback_data":"admin_search"}],
@@ -3185,7 +3221,16 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ تعذر حفظ إعداد البيع في قاعدة البيانات. لم يتم تغيير الوضع.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
             return
         label = 'المصريون فقط' if target == 'egypt_only' else 'جميع الدول'
-        edit(chat_id, msg_id, f"✅ تم تغيير نطاق البيع إلى: <b>{label}</b>.\n\nالسحب ما زال للمصريين فقط، والشراء متاح للجميع.", [[{"text":"🔄 تغيير نطاق البيع مرة أخرى","callback_data":"admin_sell_scope_toggle"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+        edit(chat_id, msg_id, f"✅ تم تغيير نطاق البيع إلى: <b>{label}</b>.\n\nنطاق السحب مستقل ويمكن تغييره من لوحة الأدمن. الشراء متاح للجميع.", [[{"text":"🔄 تغيير نطاق البيع مرة أخرى","callback_data":"admin_sell_scope_toggle"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+    elif data=="admin_withdraw_scope_toggle":
+        current = get_withdrawal_scope()
+        target = 'egypt_only' if current == 'all' else 'all'
+        if not save_withdrawal_scope(target):
+            edit(chat_id, msg_id, "⚠️ تعذر حفظ إعداد السحب في قاعدة البيانات. لم يتم تغيير الوضع.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+            return
+        label = 'المصريون فقط' if target == 'egypt_only' else 'جميع المستخدمين'
+        extra = "وسائل السحب الحالية (فودافون كاش واتصالات كاش) ما زالت بالجنيه المصري فقط؛ المحافظ الدولارية لن تتمكن من إرسال طلب سحب حتى إضافة وسيلة دولارية." if target == 'all' else "لن يظهر زر السحب إلا للمصريين أصحاب الدولة المؤكدة."
+        edit(chat_id, msg_id, f"✅ تم تغيير نطاق السحب إلى: <b>{label}</b>.\n\n{extra}\n\nسيتم تحديث قائمة المستخدم عند عرضها له من جديد.", [[{"text":"🔄 تغيير نطاق السحب مرة أخرى","callback_data":"admin_withdraw_scope_toggle"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
     elif data=="admin_back": admin_panel(chat_id)
     elif data=="menu_shop":
         kb=cats_kb()
@@ -3237,7 +3282,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, scope_message); return
         save_state(uid, {"step":"sell_platform"}); edit(chat_id, msg_id, "💸 <b>بيع حساب</b>\n\n<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>\nمثال: TikTok / Canva / Netflix")
     elif data=="menu_withdraw":
-        if not is_egyptian_user(uid) or get_user_currency(uid) != "EGP": edit(chat_id, msg_id, "🇪🇬 السحب متاح للمستخدمين المصريين فقط حاليًا عبر فودافون كاش واتصالات كاش."); return
+        if not can_access_withdrawal(uid): edit(chat_id, msg_id, "🇪🇬 السحب متاح للمصريين فقط حسب إعدادات الإدارة الحالية."); return
+        if get_user_currency(uid) != "EGP": edit(chat_id, msg_id, "🌍 زر السحب متاح حسب إعدادات الإدارة، لكن السحب بالدولار غير مدعوم حاليًا. وسائل السحب المتاحة حاليًا فودافون كاش واتصالات كاش بالجنيه المصري."); return
         save_state(uid, {"step":"withdraw_amount"}); edit(chat_id, msg_id, "🏧 اكتب المبلغ اللي عايز تسحبه:")
     elif data=="admin_sell":
         if not redis or REDIS_DOWN:
@@ -3394,13 +3440,14 @@ def handle_text(uid, chat_id, text, chat_type=""):
             send(chat_id, "🌍 وسائل الشحن بالدولار غير متاحة حاليًا. لن يتم عرض وسائل دفع مصرية لحسابك."); return
         send(chat_id, "➕ <b>شحن رصيد بالجنيه المصري</b>", [[{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}]]); return
     if text in ("🏧 سحب","سحب"):
-        if not is_egyptian_user(uid) or get_user_currency(uid) != "EGP": send(chat_id, "🇪🇬 السحب متاح للمستخدمين المصريين فقط حاليًا عبر فودافون كاش واتصالات كاش."); return
+        if not can_access_withdrawal(uid): send(chat_id, "🇪🇬 السحب متاح للمصريين فقط حسب إعدادات الإدارة الحالية."); return
+        if get_user_currency(uid) != "EGP": send(chat_id, "🌍 زر السحب متاح حسب إعدادات الإدارة، لكن السحب بالدولار غير مدعوم حاليًا. وسائل السحب المتاحة حاليًا فودافون كاش واتصالات كاش بالجنيه المصري."); return
         save_state(uid, {"step":"withdraw_amount"}); send(chat_id, "🏧 اكتب المبلغ:"); return
     if text in ("🆘 الدعم","الدعم"): send(chat_id, f"🆘 الدعم: {SUPPORT}"); return
     st=get_state(uid); step=st.get("step")
-    if step and step.startswith("withdraw_") and (not is_egyptian_user(uid) or get_user_currency(uid) != "EGP"):
+    if step and step.startswith("withdraw_") and (not can_access_withdrawal(uid) or get_user_currency(uid) != "EGP"):
         clear_state(uid)
-        send(chat_id, "🇪🇬 السحب متاح للمستخدمين المصريين فقط حاليًا.")
+        send(chat_id, "⚠️ لم يعد حسابك مؤهلًا للسحب أو أن وسيلة السحب بعملتك غير متاحة حاليًا.")
         return
     if step and step.startswith("sell_") and not can_user_sell(uid):
         clear_state(uid)
@@ -3687,13 +3734,17 @@ def handle_text(uid, chat_id, text, chat_type=""):
             return
         st["method"]=method; st["step"]="withdraw_number"; save_state(uid, st); send(chat_id, "ابعت رقم الكاش:")
     elif step=="withdraw_number":
-        if not is_egyptian_user(uid) or get_user_currency(uid) != "EGP":
-            clear_state(uid); send(chat_id, "🇪🇬 السحب متاح للمستخدمين المصريين فقط."); return
+        if not can_access_withdrawal(uid) or get_user_currency(uid) != "EGP":
+            clear_state(uid); send(chat_id, "⚠️ لم يعد حسابك مؤهلًا للسحب أو أن وسيلة السحب بعملتك غير متاحة حاليًا."); return
         item={"oid":uuid.uuid4().hex[:16],"uid":uid,"amount":st["amount"],"method":st["method"],"number":text.strip()[:20]}
         ok,error=submit_withdraw_atomic(item)
         if not ok:
             if error=="duplicate":
                 send(chat_id,"⏳ عندك بالفعل طلب سحب مطابق في انتظار المراجعة. لم يتم خصم أي مبلغ إضافي.")
+            elif error=="scope":
+                send(chat_id,"⚠️ نطاق السحب الحالي لا يسمح لحسابك بإرسال طلب سحب.")
+            elif error=="currency":
+                send(chat_id,"🌍 السحب بهذه العملة غير مدعوم حاليًا. لم يتم خصم أي مبلغ.")
             else:
                 send(chat_id,"❌ رصيد الأرباح المتاح لم يعد كافيًا، أو تعذر الاتصال بقاعدة البيانات. لم يتم إرسال طلب السحب.")
             return
