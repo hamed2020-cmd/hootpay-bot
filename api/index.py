@@ -3232,12 +3232,12 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ وسائل الشحن دي متاحة لمحافظ الجنيه المصري فقط."); return
         method="فودافون كاش" if data=="topup_vod" else "اتصالات كاش"; num=VOD_NUMBER if data=="topup_vod" else ETS_NUMBER; save_state(uid, {"step":"topup_amount","method":method}); edit(chat_id, msg_id, f"حول على الرقم ده:\n{num}\n\nاكتب المبلغ اللي عايز تشحنه بـ {method}:")
     elif data=="menu_sell":
-        if not can_user_sell(uid):
+        if not can_user_sell(uid) or not get_user_currency(uid):
             scope_message = "🇪🇬 خدمة بيع الحسابات متاحة للمصريين فقط حاليًا." if get_marketplace_selling_scope() == 'egypt_only' else "⚠️ لازم تأكد دولة حسابك قبل استخدام البيع."
             edit(chat_id, msg_id, scope_message); return
         save_state(uid, {"step":"sell_platform"}); edit(chat_id, msg_id, "💸 <b>بيع حساب</b>\n\n<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>\nمثال: TikTok / Canva / Netflix")
     elif data=="menu_withdraw":
-        if not is_egyptian_user(uid): edit(chat_id, msg_id, "🇪🇬 السحب متاح للمستخدمين المصريين فقط حاليًا عبر فودافون كاش واتصالات كاش."); return
+        if not is_egyptian_user(uid) or get_user_currency(uid) != "EGP": edit(chat_id, msg_id, "🇪🇬 السحب متاح للمستخدمين المصريين فقط حاليًا عبر فودافون كاش واتصالات كاش."); return
         save_state(uid, {"step":"withdraw_amount"}); edit(chat_id, msg_id, "🏧 اكتب المبلغ اللي عايز تسحبه:")
     elif data=="admin_sell":
         if not redis or REDIS_DOWN:
@@ -3385,7 +3385,7 @@ def handle_text(uid, chat_id, text, chat_type=""):
         u=get_user(uid); currency=get_user_currency(uid) or "غير محددة"
         send(chat_id, f"👤 <b>حسابك</b>\n🆔 {esc(uid)}\n💱 العملة: <b>{currency}</b>\n🟣 شحن: {esc(format_currency_amount(u['topup'], currency)) if currency in ('EGP','USD') else 'غير متاح'}\n🟢 أرباح: {esc(format_currency_amount(u['earnings'], currency)) if currency in ('EGP','USD') else 'غير متاح'}\n🔒 محجوز: {esc(format_currency_amount(u.get('held',0), currency)) if currency in ('EGP','USD') else 'غير متاح'}"); return
     if text in ("💸 بيع","بيع"):
-        if not can_user_sell(uid):
+        if not can_user_sell(uid) or not get_user_currency(uid):
             scope_message = "🇪🇬 خدمة بيع الحسابات متاحة للمصريين فقط حاليًا." if get_marketplace_selling_scope() == 'egypt_only' else "⚠️ لازم تأكد دولة حسابك قبل استخدام البيع."
             send(chat_id, scope_message); return
         save_state(uid, {"step":"sell_platform"}); send(chat_id, "💸 <b>بيع حساب</b>\n\n<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>\nمثال: TikTok / Canva / Netflix"); return
@@ -3394,7 +3394,7 @@ def handle_text(uid, chat_id, text, chat_type=""):
             send(chat_id, "🌍 وسائل الشحن بالدولار غير متاحة حاليًا. لن يتم عرض وسائل دفع مصرية لحسابك."); return
         send(chat_id, "➕ <b>شحن رصيد بالجنيه المصري</b>", [[{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}]]); return
     if text in ("🏧 سحب","سحب"):
-        if not is_egyptian_user(uid): send(chat_id, "🇪🇬 السحب متاح للمستخدمين المصريين فقط حاليًا عبر فودافون كاش واتصالات كاش."); return
+        if not is_egyptian_user(uid) or get_user_currency(uid) != "EGP": send(chat_id, "🇪🇬 السحب متاح للمستخدمين المصريين فقط حاليًا عبر فودافون كاش واتصالات كاش."); return
         save_state(uid, {"step":"withdraw_amount"}); send(chat_id, "🏧 اكتب المبلغ:"); return
     if text in ("🆘 الدعم","الدعم"): send(chat_id, f"🆘 الدعم: {SUPPORT}"); return
     st=get_state(uid); step=st.get("step")
