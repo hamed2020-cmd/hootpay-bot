@@ -2641,7 +2641,7 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None
         stock = item.get("stock")
         stock_label = f" ({stock})" if stock is not None else ""
         kb.append([{"text":f"{status} 📦 {item.get('name') or item.get('provider_id')} — {boompay_display_price(item, viewer_uid)}{stock_label}",
-                    "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}"}])
+                    "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}", "style":"primary"}])
     navigation = []
     if page > 0:
         navigation.append({"text":"⬅️ السابقة","callback_data":f"bp_cat_page:{page - 1}:{version}:{category or 'all'}"})
@@ -2756,11 +2756,11 @@ def cats_kb():
     for c in cats:
         if isinstance(c, tuple) and c[0] == "boompay":
             _, category, cnt, label = c
-            row.append({"text":f"{label} ({cnt})","callback_data":f"bp_cat:{category}"})
+            row.append({"text":f"{label} ({cnt})","callback_data":f"bp_cat:{category}","style":"primary"})
         else:
             cnt=product_counts.get(c, 0)
             emoji=custom_cats.get(c, CAT_EMOJI.get(c, "📦"))
-            row.append({"text":f"{emoji} {c} ({cnt})","callback_data":f"cat:{c}"})
+            row.append({"text":f"{emoji} {c} ({cnt})","callback_data":f"cat:{c}","style":"primary"})
         if len(row)==3: kb.append(row); row=[]
     if row: kb.append(row)
     return kb
@@ -3408,8 +3408,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             "⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة.",
         ])
         edit(chat_id, msg_id, "\n".join(detail_lines), [
-            [{"text":"🛒 شراء الآن","callback_data":f"bp_buy:{index}:{version}"}],
-            [{"text":"⬅️ رجوع للقسم","callback_data":f"bp_cat_page:{page}:{version}:{category}" if category != "all" else "menu_shop"}],
+            [{"text":"🛒 شراء الآن","callback_data":f"bp_buy:{index}:{version}","style":"success"}],
+            [{"text":"⬅️ رجوع للقسم","callback_data":f"bp_cat_page:{page}:{version}:{category}" if category != "all" else "menu_shop","style":"primary"}],
         ])
     elif data.startswith("bp_buy:"):
         if chat_type != "private":
@@ -3940,7 +3940,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "لا توجد حسابات متاحة في هذا القسم حاليًا.", [[{"text":"⬅ أقسام الحسابات","callback_data":"menu_accounts"}]]); return
         keyboard = []
         for product in products:
-            keyboard.append([{"text": f"👤 {category} — {product_price_label(product, uid)}", "callback_data": f"acc_prod:{product['id']}"}])
+            keyboard.append([{"text": f"👤 {category} — {product_price_label(product, uid)}", "callback_data": f"acc_prod:{product['id']}", "style":"primary"}])
         keyboard.append([{"text":"⬅ أقسام الحسابات","callback_data":"menu_accounts"}])
         edit(chat_id, msg_id, f"👤 <b>حسابات {esc(category)}</b>\\nاختر حسابًا لعرض وصفه وسعره:", keyboard)
     elif data.startswith("acc_prod:"):
@@ -3962,13 +3962,13 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         cat=data[4:]; kb=[]
         for p in [x for x in get_products() if x["cat"]==cat]:
             st="🟢" if p["stock"]>0 else "🔴"
-            kb.append([{"text":f"{st} {p['emoji']} {esc(p['name'])} - {esc(product_price_label(p, uid))}","callback_data":f"prod:{p['id']}"}])
+            kb.append([{"text":f"{st} {p['emoji']} {esc(p['name'])} - {esc(product_price_label(p, uid))}","callback_data":f"prod:{p['id']}","style":"primary"}])
         kb.append([{"text":"⬅ الأقسام","callback_data":"menu_shop"}])
         edit(chat_id, msg_id, f"📂 <b>{CAT_EMOJI.get(cat,'📦')} {esc(cat)}</b>", kb)
     elif data.startswith("prod:"):
         pid=data[5:]; p=next((x for x in get_products() if x["id"]==pid), None)
         if not p: return
-        edit(chat_id, msg_id, product_card(p, viewer_uid=uid), [[{"text":"🛒 شراء الآن","callback_data":f"buy:{pid}"}],[{"text":"⬅ رجوع","callback_data":f"cat:{p['cat']}"}]])
+        edit(chat_id, msg_id, product_card(p, viewer_uid=uid), [[{"text":"🛒 شراء الآن","callback_data":f"buy:{pid}","style":"success"}],[{"text":"⬅ رجوع","callback_data":f"cat:{p['cat']}","style":"primary"}]])
     elif data.startswith("buy:"):
         if not redis or REDIS_DOWN:
             edit(chat_id, msg_id, "⚠️ الشراء متوقف مؤقتًا لحماية الأرصدة. قاعدة البيانات غير متاحة، حاول لاحقًا."); return
