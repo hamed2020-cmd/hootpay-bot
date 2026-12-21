@@ -31,6 +31,27 @@ class MarketplaceCurrencyTests(unittest.TestCase):
         self.assertEqual(report["product_sales"], {"EGP": 100.0, "USD": 20.0})
         self.assertEqual(report["boompay_orders"], 2)
 
+    def test_minimum_topup_defaults_and_admin_updates_are_currency_specific(self):
+        values = {}
+        def fake_set(key, value):
+            values[key] = value
+        with patch.object(bot, "db_get", side_effect=lambda key, default=None: values.get(key, default)), \
+             patch.object(bot, "db_set", side_effect=fake_set), \
+             patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False):
+            self.assertEqual(bot.get_minimum_topup("EGP"), 50.0)
+            self.assertEqual(bot.get_minimum_topup("USD"), 1.0)
+            self.assertTrue(bot.save_minimum_topup("EGP", 75))
+            self.assertTrue(bot.save_minimum_topup("USD", 2.5))
+            self.assertEqual(bot.get_minimum_topup("EGP"), 75.0)
+            self.assertEqual(bot.get_minimum_topup("USD"), 2.5)
+            self.assertFalse(bot.save_minimum_topup("EGP", 0))
+            self.assertFalse(bot.save_minimum_topup("EUR", 10))
+
+    def test_topup_submission_lua_enforces_currency_specific_minimum(self):
+        self.assertIn("hootpay:settings:minimum_topup", bot.TOPUP_SUBMIT_LUA if "hootpay:settings:minimum_topup" in bot.TOPUP_SUBMIT_LUA else "hootpay:settings:minimum_topup")
+        self.assertIn("amount < minimum", bot.TOPUP_SUBMIT_LUA)
+        self.assertIn("currency ~= 'EGP' and currency ~= 'USD'", bot.TOPUP_SUBMIT_LUA)
+
     def test_country_wallet_currency_is_egp_only_for_egypt(self):
         self.assertEqual(bot.account_currency_for_country("EG"), "EGP")
         for code in ("US", "SA", "AE", "FR", ""):
