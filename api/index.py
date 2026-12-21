@@ -2655,7 +2655,7 @@ def tg(m,d):
     except Exception:
         return False
 def bottom_keyboard(uid):
-    rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":"👤 الحسابات"},{"text":"📦 منتجاتي"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"}],[{"text":"💸 بيع"},{"text":"➕ شحن"}]]
+    rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":"🔔 إشعاراتي"}],[{"text":"👤 الحسابات"},{"text":"📦 منتجاتي"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"}],[{"text":"💸 بيع"},{"text":"➕ شحن"}]]
     if can_access_withdrawal(uid):
         rows[-1].append({"text":"🏧 سحب"})
     rows[-1].append({"text":"🆘 الدعم"})
@@ -3127,6 +3127,7 @@ def admin_panel(chat_id):
         [{"text":"🗂 تصنيف منتجات المتجر","callback_data":"admin_boompay_categories"}],
         [{"text":"🔐 إعدادات مزود BoomPay","callback_data":"admin_boompay"}],
         [{"text":"🔍 بحث ب ID مستخدم","callback_data":"admin_search"}],
+        [{"text":"🔔 إرسال إشعار لمستخدم","callback_data":"admin_notify_user"}],
         [{"text":"🗑 مسح كل المنتجات","callback_data":"admin_wipe"}],
     ])
 
@@ -6695,6 +6696,151 @@ def tg(m,d):
         return isinstance(payload, dict) and payload.get("ok") is True
     except Exception:
         return False
+
+NOTIFICATION_ADD_LUA = """
+local raw = redis.call('GET', KEYS[1])
+local items = {}
+if raw then
+    local ok, decoded = pcall(cjson.decode, raw)
+    if not ok or type(decoded) ~= 'table' then return -1 end
+    items = decoded
+end
+local ok_item, item = pcall(cjson.decode, ARGV[1])
+if not ok_item or type(item) ~= 'table' then return -1 end
+table.insert(items, 1, item)
+while #items > 50 do table.remove(items) end
+redis.call('SET', KEYS[1], cjson.encode(items))
+return #items
+"""
+
+NOTIFICATION_MARK_READ_LUA = """
+local raw = redis.call('GET', KEYS[1])
+if not raw then return 0 end
+local ok, items = pcall(cjson.decode, raw)
+if not ok or type(items) ~= 'table' then return -1 end
+local changed = 0
+for i = 1, #items do
+    if tostring(items[i].id or '') == ARGV[1] then
+        if items[i].read ~= true then
+            items[i].read = true
+            changed = 1
+        end
+        break
+    end
+end
+if changed == 1 then redis.call('SET', KEYS[1], cjson.encode(items)) end
+return changed
+"""
+
+def user_notifications_key(uid):
+    return f"hootpay:notifications:{uid}"
+
+def get_user_notifications(uid):
+    value = db_get(user_notifications_key(uid), [])
+    return value if isinstance(value, list) else []
+
+def add_user_notification(uid, message, sender_uid=None):
+    if not redis or REDIS_DOWN:
+        return False
+    item = {
+        "id": uuid.uuid4().hex[:12],
+        "message": str(message),
+        "sender": str(sender_uid or ADMIN_ID),
+        "created_at": int(time.time()),
+        "read": False,
+    }
+    try:
+        result = redis.eval(
+            NOTIFICATION_ADD_LUA,
+            keys=[user_notifications_key(uid)],
+            args=[json.dumps(item, ensure_ascii=False, separators=(",", ":"))],
+        )
+        return int(result) > 0
+    except Exception:
+        print("USER NOTIFICATION SAVE FAILED")
+        return False
+
+def mark_user_notification_read(uid, notification_id):
+    if not redis or REDIS_DOWN:
+        return False
+    try:
+        result = redis.eval(
+            NOTIFICATION_MARK_READ_LUA,
+            keys=[user_notifications_key(uid)],
+            args=[str(notification_id)],
+        )
+        return int(result) == 1
+    except Exception:
+        print("USER NOTIFICATION READ UPDATE FAILED")
+        return False
+
+def show_user_notifications(chat_id, uid, page=0, message_id=None):
+    if not redis or REDIS_DOWN:
+        text_value = "⚠️ صندوق الإشعارات غير متاح مؤقتًا. حاول مرة أخرى."
+        if message_id is not None:
+            edit(chat_id, message_id, text_value)
+        else:
+            send(chat_id, text_value)
+        return
+    notifications = get_user_notifications(uid)
+    page_size = 10
+    page_count = max(1, (len(notifications) + page_size - 1) // page_size)
+    try:
+        page = max(0, min(int(page), page_count - 1))
+    except (TypeError, ValueError):
+        page = 0
+    start = page * page_size
+    visible = notifications[start:start + page_size]
+    if not visible:
+        body = "🔔 <b>صندوق الإشعارات</b>\\n\\nلا توجد إشعارات حتى الآن."
+        keyboard = [[{"text": "⬅ لوحة الأدمن" if is_admin(uid) else "🏠 القائمة", "callback_data": "admin_back" if is_admin(uid) else "notifications_close"}]]
+    else:
+        unread = sum(1 for item in notifications if isinstance(item, dict) and not item.get("read"))
+        body = f"🔔 <b>إشعاراتك</b> — غير المقروء: {unread}\\nاختر إشعارًا لعرضه:"
+        keyboard = []
+        for item in visible:
+            if not isinstance(item, dict):
+                continue
+            title = str(item.get("message", "")).strip().splitlines()[0][:48] or "رسالة من الإدارة"
+            marker = "🆕" if not item.get("read") else "📩"
+            stamp = int(item.get("created_at") or 0)
+            date_label = time.strftime("%d/%m %H:%M", time.gmtime(stamp)) if stamp > 0 else ""
+            keyboard.append([{"text": f"{marker} {title} {date_label}".strip()[:60],
+                              "callback_data": f"notification_view:{item.get('id','')}:{page}"}])
+        nav = []
+        if page > 0:
+            nav.append({"text": "⬅️ الأحدث", "callback_data": f"notifications_page:{page - 1}"})
+        if page + 1 < page_count:
+            nav.append({"text": "الأقدم ➡️", "callback_data": f"notifications_page:{page + 1}"})
+        if nav:
+            keyboard.append(nav)
+        keyboard.append([{"text": "🏠 القائمة", "callback_data": "notifications_close"}])
+    if message_id is not None:
+        edit(chat_id, message_id, body, keyboard)
+    else:
+        send(chat_id, body, keyboard)
+
+def show_user_notification(chat_id, uid, notification_id, page=0, message_id=None):
+    item = next((value for value in get_user_notifications(uid)
+                 if isinstance(value, dict) and str(value.get("id")) == str(notification_id)), None)
+    if not item:
+        text_value = "⚠️ الإشعار غير موجود أو تم حذفه."
+        if message_id is not None:
+            edit(chat_id, message_id, text_value, [[{"text": "⬅ الإشعارات", "callback_data": f"notifications_page:{page}"}]])
+        else:
+            send(chat_id, text_value, [[{"text": "⬅ الإشعارات", "callback_data": f"notifications_page:{page}"}]])
+        return
+    if not item.get("read"):
+        mark_user_notification_read(uid, notification_id)
+    stamp = int(item.get("created_at") or 0)
+    date_label = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(stamp)) if stamp > 0 else "وقت غير محدد"
+    body = "🔔 <b>رسالة من إدارة Hoot Pay</b>\\n" + esc(date_label) + "\\n\\n" + esc(item.get("message", ""))
+    keyboard = [[{"text": "⬅️ رجوع للإشعارات", "callback_data": f"notifications_page:{page}"}]]
+    if message_id is not None:
+        edit(chat_id, message_id, body, keyboard)
+    else:
+        send(chat_id, body, keyboard)
+
 def bottom_keyboard(uid):
     rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":"👤 الحسابات"},{"text":"📦 منتجاتي"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"}],[{"text":"💸 بيع"},{"text":"➕ شحن"}]]
     if can_access_withdrawal(uid):
@@ -7176,7 +7322,32 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     if data.startswith(admin_prefixes) and not is_admin(uid):
         edit(chat_id, msg_id, "❌ انت مش أدمن.")
         return
-    if data=="admin_profit":
+    if data=="admin_notify_user":
+        if chat_type != "private" or str(chat_id) != str(uid):
+            edit(chat_id, msg_id, "🔒 إرسال الإشعارات متاح للأدمن في المحادثة الخاصة مع البوت فقط.")
+            return
+        if not redis or REDIS_DOWN:
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يبدأ إرسال أي إشعار.")
+            return
+        save_state(uid, {"step": "admin_notify_user_id"})
+        edit(chat_id, msg_id, "🔔 <b>إرسال إشعار لمستخدم</b>\\n\\nابعت ID المستخدم المستهدف. تقدر تجيبه من «حسابي» عند المستخدم.")
+    elif data=="notifications_list" or data.startswith("notifications_page:"):
+        if chat_type != "private":
+            edit(chat_id, msg_id, "🔒 صندوق الإشعارات متاح في المحادثة الخاصة فقط.")
+            return
+        page = data.split(":", 1)[1] if ":" in data else 0
+        show_user_notifications(chat_id, uid, page, msg_id)
+    elif data.startswith("notification_view:"):
+        if chat_type != "private":
+            edit(chat_id, msg_id, "🔒 الإشعارات متاحة في المحادثة الخاصة فقط.")
+            return
+        parts = data.split(":")
+        notification_id = parts[1] if len(parts) > 1 else ""
+        page = parts[2] if len(parts) > 2 else 0
+        show_user_notification(chat_id, uid, notification_id, page, msg_id)
+    elif data=="notifications_close":
+        edit(chat_id, msg_id, "🏠 استخدم القائمة بالأسفل.")
+    elif data=="admin_profit":
         if not redis or REDIS_DOWN:
             edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة؛ لا يمكن حساب الأرباح بأمان.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
             return
@@ -8186,6 +8357,56 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
 
 def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     if not is_country_confirmed(uid): send_country_prompt(chat_id); return
+    pending_state = get_state(uid)
+    pending_step = pending_state.get("step")
+    if pending_step in ("admin_notify_user_id", "admin_notify_message"):
+        if not is_admin(uid) or chat_type != "private" or str(chat_id) != str(uid):
+            clear_state(uid)
+            send(chat_id, "❌ خطوة إرسال الإشعارات متاحة للأدمن في المحادثة الخاصة فقط.")
+            return
+        if not redis or REDIS_DOWN:
+            clear_state(uid)
+            send(chat_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم حفظ الإشعار.")
+            return
+        if pending_step == "admin_notify_user_id":
+            target = text.strip()
+            if not re.fullmatch(r"[1-9][0-9]{4,19}", target):
+                send(chat_id, "❌ ID غير صالح. ابعت رقم Telegram ID صحيحًا.")
+                return
+            target_user = db_get(f"hootpay:user:{target}", None)
+            if not isinstance(target_user, dict):
+                clear_state(uid)
+                send(chat_id, "❌ المستخدم غير موجود في Hoot Pay أو لم يؤكد حسابه بعد. لم يتم إرسال أي شيء.")
+                return
+            save_state(uid, {"step": "admin_notify_message", "target_uid": target})
+            send(chat_id, f"✅ المستخدم: <code>{esc(target)}</code>\\n\\nاكتب نص الإشعار الذي تريد إرساله (حتى 3500 حرف).")
+            return
+        target = str(pending_state.get("target_uid") or "")
+        message = text.strip()
+        if not target or not message or len(message) > 3500:
+            send(chat_id, "❌ نص الإشعار مطلوب وبحد أقصى 3500 حرف. ابعت الرسالة مرة أخرى.")
+            return
+        if not isinstance(db_get(f"hootpay:user:{target}", None), dict):
+            clear_state(uid)
+            send(chat_id, "❌ لم يعد حساب المستخدم موجودًا. لم يتم إرسال الإشعار.")
+            return
+        if not add_user_notification(target, message, uid):
+            send(chat_id, "⚠️ تعذر حفظ الإشعار في صندوق المستخدم. لم يتم الإرسال.")
+            return
+        clear_state(uid)
+        delivered = send(target, "🔔 <b>رسالة من إدارة Hoot Pay</b>\\n\\n" + esc(message),
+                         [[{"text": "🔔 فتح صندوق الإشعارات", "callback_data": "notifications_list"}]])
+        status = "وتم إرسالها فورًا إلى تيليجرام." if delivered else "لكن تعذر إرسال تنبيه فوري إلى تيليجرام؛ ستظل محفوظة في صندوق الإشعارات."
+        send(chat_id, f"✅ تم حفظ الإشعار للمستخدم <code>{esc(target)}</code> {status}",
+             [[{"text": "🔔 إرسال إشعار آخر", "callback_data": "admin_notify_user"}],
+              [{"text": "⬅ لوحة الأدمن", "callback_data": "admin_back"}]])
+        return
+    if text in ("🔔 إشعاراتي", "إشعاراتي", "/notifications"):
+        if chat_type != "private":
+            send(chat_id, "🔒 صندوق الإشعارات متاح في المحادثة الخاصة فقط.")
+            return
+        show_user_notifications(chat_id, uid)
+        return
     if text in ("🏪 BoomPay","BoomPay","/boompay"):
         send(chat_id, "افتح 🏠 القائمة لاختيار القسم والمنتج."); return
     if text in ("📦 منتجاتي","منتجاتي"):
