@@ -7324,7 +7324,10 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     if data.startswith(admin_prefixes) and not is_admin(uid):
         edit(chat_id, msg_id, "❌ انت مش أدمن.")
         return
-    if data=="admin_notify_user":
+    if data=="admin_notify_cancel":
+        clear_state(uid)
+        edit(chat_id, msg_id, "تم إلغاء إرسال الإشعار.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+    elif data=="admin_notify_user":
         if chat_type != "private" or str(chat_id) != str(uid):
             edit(chat_id, msg_id, "🔒 إرسال الإشعارات متاح للأدمن في المحادثة الخاصة مع البوت فقط.")
             return
@@ -7332,7 +7335,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يبدأ إرسال أي إشعار.")
             return
         save_state(uid, {"step": "admin_notify_user_id"})
-        edit(chat_id, msg_id, "🔔 <b>إرسال إشعار لمستخدم</b>\\n\\nابعت ID المستخدم المستهدف. تقدر تجيبه من «حسابي» عند المستخدم.")
+        edit(chat_id, msg_id, "🔔 <b>إرسال إشعار لمستخدم</b>\\n\\nابعت ID المستخدم المستهدف. تقدر تجيبه من «حسابي» عند المستخدم.",
+             [[{"text":"❌ إلغاء","callback_data":"admin_notify_cancel"}]])
     elif data=="notifications_list" or data.startswith("notifications_page:"):
         if chat_type != "private":
             edit(chat_id, msg_id, "🔒 صندوق الإشعارات متاح في المحادثة الخاصة فقط.")
@@ -8362,6 +8366,10 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     pending_state = get_state(uid)
     pending_step = pending_state.get("step")
     if pending_step in ("admin_notify_user_id", "admin_notify_message"):
+        if text.strip().lower() in ("إلغاء", "الغاء", "/cancel"):
+            clear_state(uid)
+            send(chat_id, "تم إلغاء إرسال الإشعار.")
+            return
         if not is_admin(uid) or chat_type != "private" or str(chat_id) != str(uid):
             clear_state(uid)
             send(chat_id, "❌ خطوة إرسال الإشعارات متاحة للأدمن في المحادثة الخاصة فقط.")
@@ -8381,7 +8389,8 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
                 send(chat_id, "❌ المستخدم غير موجود في Hoot Pay أو لم يؤكد حسابه بعد. لم يتم إرسال أي شيء.")
                 return
             save_state(uid, {"step": "admin_notify_message", "target_uid": target})
-            send(chat_id, f"✅ المستخدم: <code>{esc(target)}</code>\\n\\nاكتب نص الإشعار الذي تريد إرساله (حتى 700 حرف).")
+            send(chat_id, f"✅ المستخدم: <code>{esc(target)}</code>\\n\\nاكتب نص الإشعار الذي تريد إرساله (حتى 700 حرف).",
+                 [[{"text":"❌ إلغاء","callback_data":"admin_notify_cancel"}]])
             return
         target = str(pending_state.get("target_uid") or "")
         message = text.strip()
