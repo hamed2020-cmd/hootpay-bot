@@ -1249,8 +1249,13 @@ local user_raw=redis.call('GET',KEYS[1])
 if not user_raw then return -1 end
 local user=cjson.decode(user_raw)
 local scope=redis.call('GET',KEYS[3])
-if scope ~= 'all' and not (user.country_confirmed == true and string.upper(tostring(user.country_code or '')) == 'EG') then return -4 end
-if tostring(user.wallet_currency or '') ~= 'EGP' then return -3 end
+local country=string.upper(tostring(user.country_code or ''))
+if user.country_confirmed ~= true or user.wallet_currency_migration_required == true then return -3 end
+if scope ~= 'all' and country ~= 'EG' then return -4 end
+if not string.match(country, '^[A-Z][A-Z]$')
+    or (country == 'EG' and tostring(user.wallet_currency or '') ~= 'EGP')
+    or (country ~= 'EG' and tostring(user.wallet_currency or '') ~= 'USD')
+    or tostring(user.wallet_currency or '') ~= 'EGP' then return -3 end
 local amount=tonumber(ARGV[2]) or 0
 local earnings=tonumber(user.earnings) or 0
 if amount<=0 then return -2 end
@@ -1287,14 +1292,18 @@ if not idx then return 0 end
 if ARGV[3]=='topup' and action=='approve' then
     local ur=redis.call('GET',KEYS[3])
     local u=ur and cjson.decode(ur) or {id=tostring(item.uid),topup=0,earnings=0,held=0,orders={}}
-    if tostring(u.wallet_currency or '') ~= 'EGP' then return -2 end
+    local country=string.upper(tostring(u.country_code or ''))
+    if u.country_confirmed ~= true or u.wallet_currency_migration_required == true
+        or country ~= 'EG' or tostring(u.wallet_currency or '') ~= 'EGP' then return -2 end
     u.topup=(tonumber(u.topup) or 0)+(tonumber(item.amount) or 0)
     redis.call('SET',KEYS[3],cjson.encode(u))
 elseif ARGV[3]=='withdraw' and action=='reject' then
     local ur=redis.call('GET',KEYS[3])
     if not ur then return -1 end
     local u=cjson.decode(ur)
-    if tostring(u.wallet_currency or '') ~= 'EGP' then return -2 end
+    local country=string.upper(tostring(u.country_code or ''))
+    if u.country_confirmed ~= true or u.wallet_currency_migration_required == true
+        or country ~= 'EG' or tostring(u.wallet_currency or '') ~= 'EGP' then return -2 end
     u.earnings=(tonumber(u.earnings) or 0)+(tonumber(item.amount) or 0)
     redis.call('SET',KEYS[3],cjson.encode(u))
 end
