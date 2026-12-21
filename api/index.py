@@ -212,8 +212,19 @@ def check_rate(uid):
 def valid_amount(x):
     try:
         v = float(x)
-        return v if v > 0 else None
+        return v if math.isfinite(v) and v > 0 else None
     except:
+        return None
+
+
+def money_amount(x):
+    """Normalize wallet prices to cents using the same half-up rule as Redis Lua."""
+    try:
+        value = Decimal(str(x))
+        if not value.is_finite() or value <= 0:
+            return None
+        return float(value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    except (InvalidOperation, TypeError, ValueError, OverflowError):
         return None
 
 def clean_text(s):
@@ -579,16 +590,20 @@ def get_usd_egp_rate_cached(max_age_seconds=21600):
 def convert_marketplace_amount(amount, from_currency, to_currency, rate):
     """Convert only between EGP and USD using one positive, explicit FX snapshot."""
     try:
-        value = round(float(amount), 2)
+        value = Decimal(str(amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         source = str(from_currency or '').upper()
         target = str(to_currency or '').upper()
-        fx = float(rate)
-        if value < 0 or source not in ('EGP', 'USD') or target not in ('EGP', 'USD') or fx <= 0:
+        fx = Decimal(str(rate))
+        if not value.is_finite() or value < 0 or not fx.is_finite() or source not in ('EGP', 'USD') or target not in ('EGP', 'USD') or fx <= 0:
             return None
         if source == target:
-            return value
-        return round(value * fx, 2) if source == 'USD' else round(value / fx, 2)
-    except (TypeError, ValueError, OverflowError):
+            converted = value
+        elif source == 'USD':
+            converted = value * fx
+        else:
+            converted = value / fx
+        return float(converted.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    except (InvalidOperation, TypeError, ValueError, OverflowError, ZeroDivisionError):
         return None
 
 
@@ -1234,7 +1249,10 @@ def purchase_product_atomic(uid, pid, oid):
             MARKETPLACE_PURCHASE_LUA,
             keys=[f"hootpay:user:{uid}", "hootpay:products", "hootpay:pending_orders",
                   f"hootpay:user:{product.get('seller')}" if product.get("seller") else "hootpay:user:__admin__"],
-            args=[str(uid), str(pid), str(oid), str(rate), buyer_currency, str(fx_rate), str(fx_date), product_currency, str(product.get("seller") or ""), str(round(float(product.get("price", 0)), 2)), str(int(time.time()))]
+            expected_price = money_amount(product.get("price", 0))
+        if expected_price is None:
+            return None, "price"
+        args=[str(uid), str(pid), str(oid), str(rate), buyer_currency, str(fx_rate), str(fx_date), product_currency, str(product.get("seller") or ""), str(expected_price), str(int(time.time()))]
         )
         if isinstance(result, bytes): result=result.decode()
         if isinstance(result, str):
@@ -4418,8 +4436,8 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     if step in ("edit_price","edit_stock","edit_name","edit_desc"):
         pid=st.get("pid")
         if step=="edit_price":
-            value=valid_amount(text)
-            if value is None: send(chat_id, "اكتب رقم أكبر من صفر"); return
+            value=money_amount(text)
+            if value is None: send(chat_id, "اكتب سعرًا صحيحًا أكبر من صفر."); return
             field="price"
         elif step=="edit_stock":
             try:
@@ -4548,8 +4566,8 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     elif step=="sell_recovery":
         st["recovery"]=text.strip()[:100]; st["step"]="sell_price"; save_state(uid, st); send(chat_id, f"✅ تمام.\n\n<b>5/6 - السعر بعملة محفظتك ({esc(get_user_currency(uid) or 'غير متاحة')})؟</b>")
     elif step=="sell_price":
-        price=valid_amount(text)
-        if price is None: send(chat_id, "اكتب رقم أكبر من صفر"); return
+        price=money_amount(text)
+        if price is None: send(chat_id, "اكتب سعرًا صحيحًا أكبر من صفر."); return
         st["price"]=price; st["step"]="sell_desc"; save_state(uid, st); send(chat_id, f"✅ تمام.\n\nالسعر بعملة محفظتك: {esc(get_user_currency(uid) or 'غير متاحة')}\n<b>6/6 - وصف الحساب؟</b>\\n⚠️ اكتب وصفًا عامًا فقط، ولا تضع أي بيانات دخول أو استرداد لأنها ستظهر للمشترين.")
     elif step=="sell_desc":
         if not can_user_sell(uid) or not get_user_currency(uid):
@@ -4612,8 +4630,8 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             send(chat_id, "❌ مفيش قسم اسمه كدا. اعمل القسم الاول من إدارة الأقسام في لوحة الأدمن، بعدين ارجع ضيف المنتج."); return
         st["cat"]=found; st["step"]="add_price"; save_state(uid, st); send(chat_id, "ابعت السعر:")
     elif step=="add_price":
-        v=valid_amount(text)
-        if v is None: send(chat_id, "اكتب رقم أكبر من صفر"); return
+        v=money_amount(text)
+        if v is None: send(chat_id, "اكتب سعرًا صحيحًا أكبر من صفر."); return
         st["price"]=v; st["step"]="add_stock"; save_state(uid, st); send(chat_id, "ابعت المخزون:")
     elif step=="add_stock":
         v=valid_amount(text)
