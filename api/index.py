@@ -8232,6 +8232,19 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
              "سيظهر زر أزرق يفتح المنتج مباشرة. هل تريد المتابعة؟",
              [[{"text": "✅ إرسال للجميع", "callback_data": f"mrestock_confirm:{pid}"}],
               [{"text": "❌ إلغاء", "callback_data": f"mprod:{pid}"}]])
+    elif data.startswith("mrestock_status:"):
+        job_id = data.split(":", 1)[1]
+        job = db_get("hootpay:broadcast:job:" + job_id, None)
+        if not isinstance(job, dict):
+            edit(chat_id, msg_id, "⚠️ مهمة الإعلان غير موجودة.")
+            return
+        status_labels = {"queued": "في قائمة الانتظار", "running": "جارٍ الإرسال", "completed": "اكتمل الإرسال", "publish_uncertain": "تعذر تأكيد الجدولة", "publish_failed": "فشلت الجدولة", "schedule_uncertain": "تعذر تأكيد جدولة الدفعة التالية", "schedule_failed": "فشلت جدولة الدفعة التالية", "product_unavailable": "توقف لأن المنتج لم يعد متاحًا"}
+        body = ("📣 <b>حالة إعلان المنتج</b>\\n\\n"
+                + "الحالة: <b>" + esc(status_labels.get(str(job.get("status")), str(job.get("status", "غير معروفة")))) + "</b>\\n"
+                + "✅ تم الإرسال: <b>" + str(int(job.get("sent", 0))) + "</b>\\n"
+                + "❌ فشل الإرسال: <b>" + str(int(job.get("failed", 0))) + "</b>\\n"
+                + "⏭ تم التخطي: <b>" + str(int(job.get("skipped", 0))) + "</b>")
+        edit(chat_id, msg_id, body, [[{"text": "🔄 تحديث الحالة", "callback_data": f"mrestock_status:{job_id}"}], [{"text": "⬅ لوحة الأدمن", "callback_data": "admin_back"}]])
     elif data.startswith("mrestock_confirm:"):
         pid = data.split(":", 1)[1]
         ok, result = start_product_restock_broadcast(pid, uid)
@@ -8242,7 +8255,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
              "✅ <b>تمت جدولة الإعلان الجماعي.</b>\\n\\n"
              "سيتم الإرسال على دفعات لتجنب توقف البوت. تقدر تتابع تقدم المهمة من لوحة الأدمن لاحقًا.\\n"
              + "رقم المهمة: <code>" + esc(result) + "</code>",
-             [[{"text": "⬅ لوحة الأدمن", "callback_data": "admin_back"}]])
+             [[{"text": "📊 متابعة الإعلان", "callback_data": f"mrestock_status:{result}"}],
+              [{"text": "⬅ لوحة الأدمن", "callback_data": "admin_back"}]])
     elif data.startswith("mprod:"):
         pid=data[6:]; p=next((x for x in get_products() if x["id"]==pid), None)
         if not p: edit(chat_id, msg_id, "المنتج مش موجود."); return
