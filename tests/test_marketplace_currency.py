@@ -588,5 +588,66 @@ class MarketplaceCurrencyTests(unittest.TestCase):
         send_message.assert_not_called()
 
 
+class UserNotificationTests(unittest.TestCase):
+    def test_notification_is_saved_atomically_with_bounded_history(self):
+        class FakeRedis:
+            def __init__(self):
+                self.calls = []
+            def eval(self, script, keys, args):
+                self.calls.append((script, keys, args))
+                return 1
+        fake = FakeRedis()
+        with patch.object(bot, "redis", fake), patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "ADMIN_ID", "99999"):
+            self.assertTrue(bot.add_user_notification("123456", "Hello\\nWorld", "99999"))
+        self.assertEqual(len(fake.calls), 1)
+        script, keys, args = fake.calls[0]
+        item = json.loads(args[0])
+        self.assertEqual(keys, ["hootpay:notifications:123456"])
+        self.assertEqual(item["message"], "Hello\\nWorld")
+        self.assertEqual(item["sender"], "99999")
+        self.assertFalse(item["read"])
+        self.assertIn("while #items > 50", script)
+
+    def test_notification_save_fails_closed_without_redis(self):
+        with patch.object(bot, "redis", None), patch.object(bot, "REDIS_DOWN", False):
+            self.assertFalse(bot.add_user_notification("123456", "Do not lose this message"))
+
+    def test_admin_notification_flow_saves_then_attempts_private_delivery(self):
+        state = {"step": "admin_notify_message", "target_uid": "123456"}
+        sent = []
+        def fake_send(chat_id, message, keyboard=None, bottom=False):
+            sent.append((str(chat_id), message, keyboard))
+            return str(chat_id) == "123456"
+        with patch.object(bot, "is_country_confirmed", return_value=True), \
+             patch.object(bot, "get_state", return_value=state), \
+             patch.object(bot, "is_admin", return_value=True), \
+             patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "db_get", return_value={"id": "123456"}), \
+             patch.object(bot, "add_user_notification", return_value=True) as save_notification, \
+             patch.object(bot, "send", side_effect=fake_send), \
+             patch.object(bot, "clear_state") as clear_state:
+            bot.handle_text("99999", "99999", "Hello <user>", "private")
+        save_notification.assert_called_once_with("123456", "Hello <user>", "99999")
+        self.assertEqual(sent[0][0], "123456")
+        self.assertIn("Hello &lt;user&gt;", sent[0][1])
+        self.assertIn("تم إرسالها فورًا", sent[1][1])
+        clear_state.assert_called_once_with("99999")
+
+    def test_notification_read_uses_atomic_redis_update(self):
+        class FakeRedis:
+            def __init__(self):
+                self.args = None
+            def eval(self, script, keys, args):
+                self.args = (script, keys, args)
+                return 1
+        fake = FakeRedis()
+        with patch.object(bot, "redis", fake), patch.object(bot, "REDIS_DOWN", False):
+            self.assertTrue(bot.mark_user_notification_read("123456", "abc123"))
+        self.assertEqual(fake.args[1], ["hootpay:notifications:123456"])
+        self.assertEqual(fake.args[2], ["abc123"])
+        self.assertIn("items[i].read = true", fake.args[0])
+
+
 if __name__ == "__main__":
     unittest.main()
