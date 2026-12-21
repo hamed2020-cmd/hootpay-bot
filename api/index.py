@@ -2879,7 +2879,7 @@ def admin_panel(chat_id):
     ])
 
 def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
-    admin_prefixes = ("admin_","adisp_release:","adisp_refund:","account_edit:","account_delete_confirm:","account_delete:","bp_admin_","bp_admin_done:","bp_admin_no:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
+    admin_prefixes = ("admin_","adisp_release:","adisp_refund:","aescrow_retry:","account_edit:","account_delete_confirm:","account_delete:","bp_admin_","bp_admin_done:","bp_admin_no:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
     if data.startswith(admin_prefixes) and not is_admin(uid):
         edit(chat_id, msg_id, "❌ انت مش أدمن.")
         return
@@ -3420,6 +3420,15 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         elif result==2: edit(chat_id,msg_id,"تم تسجيل بلاغك بالفعل، ومستحقات البائع ما زالت موقوفة لحين المراجعة.")
         elif result==-5: edit(chat_id,msg_id,"انتهت مدة الضمان؛ تواصل مع الدعم إذا ظهرت مشكلة.")
         else: edit(chat_id,msg_id,"تعذر تسجيل البلاغ. تأكد أن الطلب يخصك وأنه ما زال داخل مدة الضمان.")
+    elif data.startswith("aescrow_retry:"):
+        order_id=data.split(":",1)[1]
+        order=next((x for x in get_list("hootpay:pending_orders") if str(x.get("oid"))==order_id),None)
+        if not order or not order.get("account_sale") or order.get("escrow_status")!="held":
+            edit(chat_id,msg_id,"الطلب غير موجود أو لم يعد في حالة ضمان."); return
+        remaining=max(1,int(order.get("escrow_until") or 0)-int(time.time()))
+        scheduled=publish_marketplace_account_escrow_release(order_id,remaining)
+        if scheduled=="accepted": edit(chat_id,msg_id,"✅ تمت إعادة جدولة تحرير مستحقات الحساب بعد انتهاء مدة الضمان.")
+        else: edit(chat_id,msg_id,"⚠️ لم نتأكد من جدولة QStash. الأموال ما زالت محجوزة ولم يتم صرفها.")
     elif data.startswith("adisp_release:") or data.startswith("adisp_refund:"):
         order_id=data.split(":",1)[1]
         order=next((x for x in get_list("hootpay:pending_orders") if str(x.get("oid"))==order_id),None)
@@ -3646,7 +3655,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                     return
                 send(ADMIN_ID,f"🚨 تعذر جدولة ضمان الحساب {esc(order.get('oid'))} وفشل الإلغاء الآمن. راجع الطلب فورًا.")
             elif scheduled=="uncertain":
-                send(ADMIN_ID,f"⚠️ نتيجة جدولة ضمان الحساب {esc(order.get('oid'))} غير مؤكدة. تحقق من QStash قبل أي تدخل يدوي.")
+                send(ADMIN_ID,f"⚠️ نتيجة جدولة ضمان الحساب {esc(order.get('oid'))} غير مؤكدة. اضغط لإعادة الجدولة الآمنة أو تحقق من QStash.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
             edit(chat_id,msg_id,"✅ <b>تم شراء الحساب وحجز المبلغ في الضمان لمدة 24 ساعة.</b>\\n\\nبيانات الحساب أصبحت متاحة في «📋 طلباتي». يمكنك الإبلاغ عن مشكلة خلال مدة الضمان.")
             send(str(order["seller"]),f"💰 تم بيع حسابك {esc(order['name'])}. مستحقاتك محجوزة لمدة 24 ساعة حتى انتهاء الضمان، والعمولة 10%.")
             send(ADMIN_ID,f"🔐 <b>بيع حساب بضمان 24 ساعة</b>\\nالحساب: {esc(order['name'])}\\nالمشتري: {esc(uid)}\\nالبائع: {esc(order.get('seller'))}\\nالمبلغ: {esc(format_currency_amount(order['price'],order.get('buyer_currency','EGP')))}\\nينتهي الضمان: {esc(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime(order['escrow_until'])))}\\nالطلب: <code>{esc(order['oid'])}</code>")
