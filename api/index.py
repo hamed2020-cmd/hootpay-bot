@@ -931,7 +931,7 @@ local price = tonumber(order.price) or 0
 buyer.held = math.floor(math.max(0, (tonumber(buyer.held) or 0) - price) * 100 + 0.5) / 100
 if action == 'done' then
     local orders = buyer.orders or {}
-    table.insert(orders, {name=tostring(order.name or ''), price=price, status='done'})
+    table.insert(orders, {name=tostring(order.name or ''), price=price, currency=tostring(buyer.wallet_currency or 'EGP'), status='done'})
     buyer.orders = orders
 elseif action == 'rejected' then
     buyer.topup = math.floor(((tonumber(buyer.topup) or 0) + (tonumber(order.use_top) or 0)) * 100 + 0.5) / 100
@@ -2666,7 +2666,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 + esc(boompay_admin_order_status_label(order))
             )
             can_complete, can_reject = boompay_admin_order_actions(order)
-            label=f"{name} — {order.get('price',0)} ج — {order.get('uid','')}"
+            label=f"{name} — {format_currency_amount(order.get('price',0),order.get('price_currency','EGP'))} — {order.get('uid','')}"
             if can_complete:
                 kb.append([{"text":"✅ تسجيل التسليم: "+label[:35],"callback_data":"bp_admin_done:"+oid}])
             if can_reject:
@@ -2876,7 +2876,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 notify_boompay_qstash_admin_attention(uid, order_id, item, "rollback_failed" if error=="scheduler_rollback_failed" else "uncertain")
             messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ.","currency":"⚠️ عملة المحفظة غير مؤكدة. لم يتم الخصم.","fx_unavailable":"⚠️ سعر الصرف غير متاح حاليًا. لم يتم الخصم؛ حاول لاحقًا.","scheduler":"⚠️ تعذر تشغيل التنفيذ التلقائي، وتم إلغاء الحجز وإرجاع المبلغ.","scheduler_rollback_failed":"⚠️ تعذر تشغيل التنفيذ التلقائي أو تأكيد الاسترداد. طلبك يحتاج مراجعة الدعم؛ لا تعاود الشراء.", "scheduler_uncertain":"⏳ تعذر تأكيد استجابة نظام التنفيذ. تم الاحتفاظ بالحجز لحين التحقق؛ لا تعاود الشراء."}
             edit(chat_id,msg_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
-        edit(chat_id,msg_id,f"✅ تم استلام طلبك وحجز {esc(order['price'])} ج.\n\n🛍 {esc(order['name'])}\n🆔 رقم الطلب: <code>{esc(order['oid'])}</code>\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.\nالطلب في انتظار مراجعة الإدارة وتنفيذه.")
+        edit(chat_id,msg_id,f"✅ تم استلام طلبك وحجز {esc(format_currency_amount(order['price'],order.get('price_currency','EGP')))}.\n\n🛍 {esc(order['name'])}\n🆔 رقم الطلب: <code>{esc(order['oid'])}</code>\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.\nالطلب في انتظار مراجعة الإدارة وتنفيذه.")
         send(ADMIN_ID,f"📦 <b>طلب BoomPay يدوي جديد</b>\nالمنتج: {esc(order['name'])}\nسعر العميل: {esc(format_currency_amount(order['price'],order.get('price_currency','EGP')))}\nالعميل: {esc(uid)}\nرقم الطلب: <code>{esc(order['oid'])}</code>\nتكلفة المزود: ${esc(order['provider_usd'])}\nمرجع سعر المزود: {esc(order['fx_rate'])} بتاريخ {esc(order['fx_date'])}\nمرجع تحويل محفظة العميل: {esc(order.get('wallet_fx_rate',1))} بتاريخ {esc(order.get('wallet_fx_date',''))}")
     elif data=="bp_store":
         snapshot=get_boompay_catalog()
@@ -3349,9 +3349,9 @@ def handle_text(uid, chat_id, text, chat_type=""):
         bp_pending=[x for x in get_boompay_pending() if str(x.get("uid"))==str(uid)]
         bp_history=[x for x in get_list(BOOMPAY_HISTORY_KEY) if str(x.get("uid"))==str(uid)]
         txt=""
-        if po: txt+="⏳ <b>طلبات المتجر العادي:</b>\n"+"\n".join([f"- {esc(x['name'])} - {esc(x['price'])} ج (معلق)" for x in po])+"\n\n"
+        if po: txt+="⏳ <b>طلبات المتجر العادي:</b>\n"+"\n".join([f"- {esc(x['name'])} - {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))} (معلق)" for x in po])+"\n\n"
         if bp_pending: txt+="🛍 <b>طلباتك المعلقة:</b>\n"+"\n".join([f"- {esc(x.get('name'))} - {esc(format_currency_amount(x.get('price',0),x.get('price_currency','EGP')))} (تنفيذ يدوي — {esc(x.get('oid'))})" for x in bp_pending])+"\n\n"
-        if u["orders"]: txt+="✅ <b>طلبات مكتملة:</b>\n"+"\n".join([f"- {esc(o['name'])} - {esc(o['price'])} ج" for o in u["orders"]])+"\n"
+        if u["orders"]: txt+="✅ <b>طلبات مكتملة:</b>\n"+"\n".join([f"- {esc(o['name'])} - {esc(format_currency_amount(o['price'],o.get('currency',u.get('wallet_currency') or 'EGP')))}" for o in u["orders"]])+"\n"
         if bp_history:
             txt+="📚 <b>سجل BoomPay:</b>\n"+"\n".join([f"- {esc(x.get('name'))} - {esc(format_currency_amount(x.get('price',0),x.get('price_currency','EGP')))} — {'مكتمل' if x.get('status')=='completed' else 'مرفوض/مسترجع'}" for x in bp_history])+"\n"
             for completed in bp_history:
