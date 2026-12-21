@@ -618,8 +618,8 @@ def format_currency_amount(amount, currency):
     return f"{value:,.2f} {symbol}"
 
 
-def localized_boompay_action_labels(uid, item):
-    """Return translated BoomPay action labels and the viewer's confirmed wallet price."""
+def localized_boompay_action_labels(uid, item, display_price=None):
+    """Build the buy button from the exact price already shown in product details."""
     try:
         user = get_user(str(uid))
         language = str(user.get("telegram_language_code") or "en").lower().split("-", 1)[0]
@@ -635,10 +635,9 @@ def localized_boompay_action_labels(uid, item):
         "pt": ("🛒 Comprar agora", "⬅️ Voltar à categoria"),
         "ru": ("🛒 Купить", "⬅️ Назад к категории"),
     }
-    currency = get_user_currency(uid)
-    if currency not in ("EGP", "USD"):
-        return None, None
-    price = boompay_display_price(item, uid)
+    # Reuse the already-rendered price; do not independently recalculate or
+    # hide the button merely because a second wallet-currency lookup differs.
+    price = display_price if display_price is not None else boompay_display_price(item, uid)
     if not price or "غير متاح" in price or "not available" in price.lower():
         return None, None
     buy, back = labels.get(language, labels["en"])
@@ -3448,13 +3447,14 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if version!=str(snapshot.get("version","") if snapshot else "") or index<0 or index>=len(products) or time.time()-int(snapshot.get("updated_at",0))>21600:
             edit(chat_id,msg_id,"⚠️ الكتالوج غير متاح أو انتهت صلاحيته. اطلب من الأدمن تحديثه."); return
         item=products[index]
+        display_price = boompay_display_price(item, uid)
         stock = item.get("stock")
         stock_text = "غير محدد" if stock is None else str(stock)
         status_text = "متاح الآن" if item.get("available") is True else "غير متاح حاليًا"
         detail_lines = [
             f"💎 <b>{esc(item.get('name') or item.get('provider_id'))}</b>",
             "━━━━━━━━━━━━━━━━━━",
-            f"💵 السعر: <b>{esc(boompay_display_price(item, uid))}</b>",
+            f"💵 السعر: <b>{esc(display_price)}</b>",
         ]
         if item.get("duration") is not None:
             detail_lines.append(f"⏳ مدة الاشتراك: {esc(item.get('duration'))}")
@@ -7892,7 +7892,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             "",
             "⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة.",
         ])
-        buy_label, back_label = localized_boompay_action_labels(uid, item)
+        buy_label, back_label = localized_boompay_action_labels(uid, item, display_price)
         if not buy_label:
             edit(chat_id, msg_id, "\n".join(detail_lines) + "\n\n⚠️ تعذر تحديد عملة حسابك أو سعر التحويل. لم يتم عرض زر شراء بسعر غير مؤكد.",
                  [[{"text":"⬅️ رجوع للقسم","callback_data":f"bp_cat_page:{page}:{version}:{category}" if category != "all" else "menu_shop","style":"primary"}]])
