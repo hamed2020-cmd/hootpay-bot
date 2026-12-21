@@ -3072,7 +3072,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not lst: edit(chat_id, msg_id, "مفيش طلبات شراء معلقة."); return
         kb=[]
         for i,x in enumerate(lst):
-            kb.append([{"text":f"✅ تأكيد - {esc(x['name'])[:20]} - {esc(x['price'])} ج","callback_data":f"ao_ok:{x.get('oid', i)}"}])
+            kb.append([{"text":f"✅ تأكيد - {esc(x['name'])[:20]} - {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}","callback_data":f"ao_ok:{x.get('oid', i)}"}])
             kb.append([{"text":f"❌ رفض - ID: {esc(x['uid'])}","callback_data":f"ao_no:{x.get('oid', i)}"}])
         kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
         edit(chat_id, msg_id, f"📦 <b>طلبات شراء معلقة: {len(lst)}</b>\n\nدوس تأكيد عشان تخصم وتتم الطلب، او رفض عشان الفلوس ترجع للعميل.", kb)
@@ -3127,7 +3127,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 edit(chat_id, msg_id, "الطلب اتعالج بالفعل."); return
             if settled != 1:
                 edit(chat_id, msg_id, "⚠️ تعذر رفض الطلب واسترجاع المبلغ بأمان. لم يتم اعتماد أي تغيير؛ راجع اتصال Upstash وحالة الطلب."); return
-        send(str(x["uid"]), f"❌ <b>تم رفض طلبك</b>\n\n🛒 {esc(x['name'])}\n💰 {esc(x['price'])} ج رجعت لرصيدك\n\nتواصل مع الدعم لمعرفة السبب: {SUPPORT}")
+        send(str(x["uid"]), f"❌ <b>تم رفض طلبك</b>\n\n🛒 {esc(x['name'])}\n💰 {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))} رجعت لرصيدك\n\nتواصل مع الدعم لمعرفة السبب: {SUPPORT}")
         edit(chat_id, msg_id, f"❌ تم رفض الطلب ورجعت الفلوس للعميل {esc(x['uid'])}.")
     elif data=="admin_manage":
         prods=get_products(); cats=[]
@@ -3146,7 +3146,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data.startswith("mcat:"):
         cat=data[5:]; prods=[x for x in get_products() if x["cat"]==cat]; kb=[]
         for p in prods:
-            kb.append([{"text":f"{p['emoji']} {esc(p['name'])} - {esc(p['price'])} ج | {seller_label(p)}","callback_data":f"mprod:{p['id']}"}])
+            kb.append([{"text":f"{p['emoji']} {esc(p['name'])} - {esc(format_currency_amount(p['price'],p.get('price_currency','EGP')))} | {seller_label(p)}","callback_data":f"mprod:{p['id']}"}])
         kb.append([{"text":"⬅ الأقسام","callback_data":"admin_manage"}])
         edit(chat_id, msg_id, f"📂 <b>{esc(cat)}</b> - {len(prods)} منتج\n\nدوس على أي منتج عشان تحذفه أو تعدله:", kb)
     elif data.startswith("mprod:"):
@@ -3458,8 +3458,8 @@ def handle_text(uid, chat_id, text, chat_type=""):
             messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ.","scheduler":"⚠️ تعذر تشغيل التنفيذ التلقائي، وتم إلغاء الحجز وإرجاع المبلغ.","scheduler_rollback_failed":"⚠️ تعذر تشغيل التنفيذ التلقائي أو تأكيد الاسترداد. طلبك يحتاج مراجعة الدعم؛ لا تعاود الشراء.","scheduler_uncertain":"⏳ تعذر تأكيد استجابة نظام التنفيذ. تم الاحتفاظ بالحجز لحين التحقق؛ لا تعاود الشراء."}
             send(chat_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
         clear_state(uid)
-        send(chat_id,"✅ تم استلام طلبك وحجز "+esc(order["price"])+" ج.\\nالمنتج: "+esc(order["name"])+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.")
-        send(ADMIN_ID,"📦 <b>طلب BoomPay يدوي جديد</b>\\nالمنتج: "+esc(order["name"])+"\\nالسعر: "+esc(order["price"])+" ج\\nالعميل: "+esc(uid)+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nتكلفة المزود: $"+esc(order["provider_usd"])+"\\nبيانات العميل محفوظة مشفرة.")
+        send(chat_id,"✅ تم استلام طلبك وحجز "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+".\\nالمنتج: "+esc(order["name"])+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.")
+        send(ADMIN_ID,"📦 <b>طلب BoomPay يدوي جديد</b>\\nالمنتج: "+esc(order["name"])+"\\nسعر العميل: "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+"\\nالعميل: "+esc(uid)+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nتكلفة المزود: $"+esc(order["provider_usd"])+"\\nمرجع تحويل محفظة العميل: "+esc(order.get("wallet_fx_rate",1))+" بتاريخ "+esc(order.get("wallet_fx_date",""))+"\\nبيانات العميل محفوظة مشفرة.")
         return
     if step=="boompay_base_url":
         if not is_admin(uid) or str(chat_id) != str(uid):
@@ -3527,7 +3527,7 @@ def handle_text(uid, chat_id, text, chat_type=""):
         result=settle_boompay_order_atomic(oid,"rejected",reason,"",manual=True)
         if result==1:
             clear_state(uid)
-            send(str(order["uid"]),f"❌ تعذر تنفيذ طلبك. تم إرجاع {esc(order['price'])} ج إلى رصيدك.\\nالسبب: {esc(reason)}")
+            send(str(order["uid"]),f"❌ تعذر تنفيذ طلبك. تم إرجاع {esc(format_currency_amount(order['price'],order.get('price_currency','EGP')))} إلى رصيدك.\\nالسبب: {esc(reason)}")
             send(chat_id,f"✅ تم رفض الطلب وإرجاع المبلغ للعميل. رقم الطلب: {esc(oid)}")
         elif result==2:
             clear_state(uid); send(chat_id,"الطلب اتعالج بالفعل.")
@@ -3671,7 +3671,7 @@ def handle_text(uid, chat_id, text, chat_type=""):
             send(chat_id,"⚠️ السحب متوقف مؤقتًا لحماية رصيدك بسبب عدم اتصال قاعدة البيانات.")
             return
         u=get_user(uid)
-        if amt>u["earnings"]: send(chat_id, f"❌ أرباحك المتاحة {esc(u['earnings'])} ج بس."); return
+        if amt>u["earnings"]: send(chat_id, f"❌ أرباحك المتاحة {esc(format_currency_amount(u['earnings'],get_user_currency(uid) or 'EGP'))} بس."); return
         st["amount"]=amt; st["step"]="withdraw_method"; save_state(uid, st); send(chat_id, "اكتب فودافون أو اتصالات:")
     elif step=="withdraw_method":
         method=text.strip()[:20]
