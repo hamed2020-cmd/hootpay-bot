@@ -324,6 +324,7 @@ for _, product in ipairs(products) do
     local matches = (mode == 'id' and tostring(product.id) == target)
         or (mode == 'category' and tostring(product.cat) == target)
     if matches then
+        if ARGV[3] and ARGV[3] ~= '' and tostring(product.seller or '') ~= ARGV[3] then return -2 end
         if blocked[tostring(product.id)] then return -1 end
         removed = removed + 1
     else
@@ -334,14 +335,14 @@ redis.call('SET', KEYS[1], cjson.encode(kept))
 return removed
 """
 
-def delete_products_atomic(mode, target):
+def delete_products_atomic(mode, target, owner_uid=None):
     if not redis or REDIS_DOWN or mode not in ("id", "category"):
         return None
     try:
         result = redis.eval(
             PRODUCT_DELETE_LUA,
             keys=["hootpay:products", "hootpay:pending_orders"],
-            args=[mode, str(target)]
+            args=[mode, str(target), str(owner_uid or "")]
         )
         return int(result)
     except Exception:
@@ -3681,9 +3682,11 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         product=next((p for p in get_seller_account_products(uid) if str(p.get("id"))==pid),None)
         if not product:
             edit(chat_id,msg_id,"الحساب غير موجود ضمن منتجاتك."); return
-        removed=delete_products_atomic("id",pid)
+        removed=delete_products_atomic("id",pid,owner_uid=uid)
         if removed is None:
             edit(chat_id,msg_id,"⚠️ قاعدة البيانات غير متاحة. لم يتم حذف الحساب."); return
+        if removed == -2:
+            edit(chat_id,msg_id,"❌ لا يمكنك حذف حساب لا تملكه."); return
         if removed < 0:
             edit(chat_id,msg_id,"⚠️ لا يمكن حذف الحساب لوجود طلب شراء معلّق عليه. لم يتم حذف أي شيء."); return
         edit(chat_id,msg_id,"✅ تم حذف الحساب نهائيًا من السوق." if removed else "الحساب غير موجود أو تم حذفه بالفعل.",[[{"text":"📦 منتجاتي","callback_data":"menu_my_products"}]])
