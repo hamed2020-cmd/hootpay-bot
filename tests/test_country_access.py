@@ -14,7 +14,7 @@ class CountryAccessTests(unittest.TestCase):
              patch.object(bot, "get_user_currency", return_value="USD"), \
              patch.object(bot, "send"):
             response = client.post("/country-confirmation", json={
-                "init_data": "signed-init-data",
+                "init_data": "user=%7B%22id%22%3A%22123%22%7D&hash=x&auth_date=1",
                 "country_code": "EG",
                 "country_name": "Egypt",
                 "currency": "EGP",
@@ -27,7 +27,7 @@ class CountryAccessTests(unittest.TestCase):
         with patch.object(bot, "verify_telegram_webapp_init_data", return_value=True), \
              patch.object(bot, "save_confirmed_country") as save_country:
             response = client.post("/country-confirmation", json={
-                "init_data": "signed-init-data",
+                "init_data": "user=%7B%22id%22%3A%22123%22%7D&hash=x&auth_date=1",
                 "country_code": "EG",
                 "country_name": "Egypt",
                 "currency": "EGP",
