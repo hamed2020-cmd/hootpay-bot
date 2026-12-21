@@ -59,7 +59,7 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
     def settle(self, oid, action, reference="provider-ref", delivery="secret"):
         return self.client.eval(
             bot.BOOMPAY_SETTLE_LUA, 4,
-            self.marker_key, self.pending_key, self.user_key, self.history_key, self.profit_key,
+            self.marker_key, self.pending_key, self.user_key, self.history_key,
             oid, action, reference, delivery, "2000", "manual",
         )
 
