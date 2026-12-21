@@ -46,6 +46,33 @@ def boompay_fernet():
     ).digest())
     return Fernet(derived)
 
+def account_credentials_fernet():
+    if not BOOMPAY_ENCRYPTION_SECRET or len(BOOMPAY_ENCRYPTION_SECRET) < 32: return None
+    derived=base64.urlsafe_b64encode(hashlib.sha256(("hootpay-account-credentials:"+BOOMPAY_ENCRYPTION_SECRET).encode()).digest())
+    return Fernet(derived)
+
+def encrypt_account_credentials(username,password,recovery):
+    cipher=account_credentials_fernet()
+    if cipher is None: return None
+    try: return cipher.encrypt(json.dumps({"username":str(username or ""),"password":str(password or ""),"recovery":str(recovery or "")},ensure_ascii=False,separators=(",",":")).encode()).decode("ascii")
+    except Exception: return None
+
+def decrypt_account_credentials(encrypted):
+    cipher=account_credentials_fernet()
+    if cipher is None or not encrypted: return None
+    try:
+        value=json.loads(cipher.decrypt(str(encrypted).encode("ascii")).decode("utf-8"))
+        return value if isinstance(value,dict) else None
+    except Exception: return None
+
+def account_delivery_text(order):
+    credentials=decrypt_account_credentials(order.get("account_delivery_enc"))
+    if not credentials: return "\\n⚠️ تعذر فك تشفير بيانات الحساب بأمان. تواصل مع الدعم."
+    return (f"\\n🔐 <b>بيانات الحساب:</b>\\n👤 اسم المستخدم: <code>{esc(credentials.get('username',''))}</code>"
+            f"\\n🔑 كلمة المرور: <code>{esc(credentials.get('password',''))}</code>"
+            f"\\n📧 الاسترداد: <code>{esc(credentials.get('recovery','') or 'غير مسجل')}</code>"
+            f"\\n\\n⚠️ غيّر كلمة المرور وبيانات الاسترداد فور استلام الحساب.")
+
 def save_boompay_api_key(api_key):
     if not redis or REDIS_DOWN:
         return False
@@ -763,9 +790,12 @@ else
     buyer.topup = (tonumber(buyer.topup) or 0) + (tonumber(ARGV[8]) or 0)
     buyer.earnings = (tonumber(buyer.earnings) or 0) + (tonumber(ARGV[9]) or 0)
     local found = false
+    local pending_order = pending[pending_index]
     for _, product in ipairs(products) do
         if tostring(product.id) == ARGV[11] then
-            product.stock = (tonumber(product.stock) or 0) + 1
+            if not (pending_order and pending_order.account_sale == true) then
+                product.stock = (tonumber(product.stock) or 0) + 1
+            end
             found = true
             break
         end
@@ -805,6 +835,11 @@ def settle_marketplace_order_atomic(order, action):
         fee = round(gross * rate / 100, 2)
         seller_net = round(gross - fee, 2)
         buyer_order = {"name": order.get("name", ""), "price": buyer_gross, "currency": buyer_currency, "status": "done"}
+        if order.get("account_sale"):
+            buyer_order.update({"account_sale": True, "account_code": order.get("account_code", ""),
+                "account_platform": order.get("account_platform", ""), "account_desc": order.get("account_desc", ""),
+                "account_delivery_enc": order.get("account_delivery_enc", ""),
+                "purchased_at": order.get("purchased_at", 0), "escrow_until": order.get("escrow_until", 0)})
         result = redis.eval(
             MARKETPLACE_SETTLEMENT_LUA,
             keys=[
@@ -902,6 +937,19 @@ if seller ~= nil and seller ~= cjson.null and tostring(seller) ~= '' then
     order.seller = tostring(seller)
     order.commission_rate = tonumber(ARGV[4]) or 10
 end
+if product.account_credentials_enc ~= nil and product.account_credentials_enc ~= cjson.null then
+    if tostring(product.account_credentials_enc) == '' or tostring(seller or '') == '' then return -10 end
+    local purchased_at=tonumber(ARGV[11]) or 0
+    if purchased_at <= 0 then return -10 end
+    order.account_sale=true
+    order.account_code=tostring(product.account_code or '')
+    order.account_platform=tostring(product.seller_platform or product.cat or '')
+    order.account_desc=tostring(product.desc or '')
+    order.account_delivery_enc=tostring(product.account_credentials_enc)
+    order.purchased_at=purchased_at
+    order.escrow_until=purchased_at+86400
+    order.escrow_status='held'
+end
 table.insert(orders, order)
 redis.call('SET', KEYS[1], cjson.encode(user))
 redis.call('SET', KEYS[2], cjson.encode(products))
@@ -919,6 +967,12 @@ def purchase_product_atomic(uid, pid, oid):
         product = next((item for item in get_products() if str(item.get("id")) == str(pid)), None)
         if not product:
             return None, "product"
+        is_account_sale = bool(product.get("seller") and product.get("seller_platform"))
+        if is_account_sale:
+            if not product.get("account_credentials_enc") or decrypt_account_credentials(product.get("account_credentials_enc")) is None:
+                return None, "account_credentials"
+            if not _qstash_configuration_ready():
+                return None, "escrow_not_configured"
         product_currency = str(product.get("price_currency") or "EGP").upper()
         if product_currency not in ("EGP", "USD"):
             return None, "currency"
@@ -934,7 +988,7 @@ def purchase_product_atomic(uid, pid, oid):
             MARKETPLACE_PURCHASE_LUA,
             keys=[f"hootpay:user:{uid}", "hootpay:products", "hootpay:pending_orders",
                   f"hootpay:user:{product.get('seller')}" if product.get("seller") else "hootpay:user:__admin__"],
-            args=[str(uid), str(pid), str(oid), str(rate), buyer_currency, str(fx_rate), str(fx_date), product_currency, str(product.get("seller") or ""), str(round(float(product.get("price", 0)), 2))]
+            args=[str(uid), str(pid), str(oid), str(rate), buyer_currency, str(fx_rate), str(fx_date), product_currency, str(product.get("seller") or ""), str(round(float(product.get("price", 0)), 2)), str(int(time.time()))]
         )
         if isinstance(result, bytes): result=result.decode()
         if isinstance(result, str):
@@ -949,7 +1003,7 @@ def purchase_product_atomic(uid, pid, oid):
         else:
             try: code=int(result)
             except Exception: return None, "failed"
-        return None, {-1:"balance", -2:"stock", -3:"user", -4:"product", -5:"self", -6:"price", -7:"currency", -8:"fx_unavailable", -9:"product_changed"}.get(code, "failed")
+        return None, {-1:"balance", -2:"stock", -3:"user", -4:"product", -5:"self", -6:"price", -7:"currency", -8:"fx_unavailable", -9:"product_changed", -10:"account_credentials"}.get(code, "failed")
     except Exception:
         print("MARKETPLACE PURCHASE FAILED")
         return None, "database"
@@ -1180,6 +1234,7 @@ if not found then return 0 end
 if action == 'accept' then
     local product = cjson.decode(ARGV[3])
     local platform = string.lower(tostring(product.seller_platform or ''))
+    local username_hash = tostring(product.seller_username_hash or '')
     local username = string.lower(tostring(product.seller_username or ''))
     for i, candidate in ipairs(pending) do
         if i ~= found and string.lower(tostring(candidate.platform or '')) == platform
@@ -1188,8 +1243,10 @@ if action == 'accept' then
     local products_raw = redis.call('GET', KEYS[3])
     local products = products_raw and cjson.decode(products_raw) or {}
     for _, candidate in ipairs(products) do
-        if string.lower(tostring(candidate.seller_platform or '')) == platform
-            and string.lower(tostring(candidate.seller_username or '')) == username then return -2 end
+        if string.lower(tostring(candidate.seller_platform or '')) == platform then
+            if username_hash ~= '' and tostring(candidate.seller_username_hash or '') == username_hash then return -2 end
+            if username ~= '' and string.lower(tostring(candidate.seller_username or '')) == username then return -2 end
+        end
     end
     table.insert(products, product)
     redis.call('SET', KEYS[3], cjson.encode(products))
@@ -3200,6 +3257,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             except: i=None
         if i is None or i<0 or i>=len(lst): edit(chat_id, msg_id, "اتعالج خلاص."); return
         x=lst[i]
+        if x.get("account_sale"):
+            edit(chat_id,msg_id,"⏳ حسابات المستخدمين لا تُسوّى يدويًا قبل انتهاء ضمان الـ24 ساعة. استخدم مراجعة البلاغات عند وجود مشكلة."); return
         if x.get("seller"):
             settled=settle_marketplace_order_atomic(x, "done")
             if settled == 2:
@@ -3229,6 +3288,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             except: i=None
         if i is None or i<0 or i>=len(lst): edit(chat_id, msg_id, "اتعالج خلاص."); return
         x=lst[i]
+        if x.get("account_sale"):
+            edit(chat_id,msg_id,"⚠️ لا يمكن رفض حساب تم تسليمه تلقائيًا من شاشة الطلبات العادية. استخدم مراجعة بلاغات الحسابات."); return
         if x.get("seller"):
             settled=settle_marketplace_order_atomic(x, "rejected")
             if settled == 2:
@@ -3424,6 +3485,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         order, error=purchase_product_atomic(uid, pid, uuid.uuid4().hex[:16])
         if error:
             messages={
+                "account_credentials":"⚠️ بيانات تسليم الحساب أو إعداد التشفير غير مكتملة. لم يتم خصم أي مبلغ.",
+                "escrow_not_configured":"⚠️ نظام ضمان وتسوية الـ24 ساعة غير جاهز حاليًا. لم يتم خصم أي مبلغ؛ حاول لاحقًا.",
                 "balance":"❌ رصيدك مش كافي لإتمام الشراء.",
                 "stock":"🔴 المنتج خلص.",
                 "product":"المنتج مش موجود.",
@@ -3436,8 +3499,22 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             }
             edit(chat_id, msg_id, messages.get(error, "⚠️ تعذر إتمام الشراء. حاول مرة أخرى."))
             return
-        edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\n\n🛒 {esc(order['name'])}\n💰 {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
-        send(ADMIN_ID, f"📦 <b>طلب شراء جديد</b>\n\n🛒 {esc(order['name'])}\n💰 المشتري: {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\n💵 البائع: {esc(format_currency_amount(order.get('seller_gross',order['price']), order.get('seller_currency','EGP')))}\n🆔 ID العميل: {esc(uid)}\n📦 ID المنتج: {esc(pid)}")
+        if order.get("account_sale"):
+            scheduled=publish_marketplace_account_escrow_release(order["oid"],86400)
+            if scheduled=="rejected":
+                rollback=settle_marketplace_order_atomic(order,"rejected")
+                if rollback==1:
+                    edit(chat_id,msg_id,"⚠️ تعذر جدولة ضمان الـ24 ساعة. تم إلغاء الشراء وإرجاع المبلغ بالكامل؛ لم يتم تسليم الحساب.")
+                    return
+                send(ADMIN_ID,f"🚨 تعذر جدولة ضمان الحساب {esc(order.get('oid'))} وفشل الإلغاء الآمن. راجع الطلب فورًا.")
+            elif scheduled=="uncertain":
+                send(ADMIN_ID,f"⚠️ نتيجة جدولة ضمان الحساب {esc(order.get('oid'))} غير مؤكدة. تحقق من QStash قبل أي تدخل يدوي.")
+            edit(chat_id,msg_id,"✅ <b>تم شراء الحساب وحجز المبلغ في الضمان لمدة 24 ساعة.</b>\\n\\nبيانات الحساب أصبحت متاحة في «📋 طلباتي». يمكنك الإبلاغ عن مشكلة خلال مدة الضمان.")
+            send(str(order["seller"]),f"💰 تم بيع حسابك {esc(order['name'])}. مستحقاتك محجوزة لمدة 24 ساعة حتى انتهاء الضمان، والعمولة 10%.")
+            send(ADMIN_ID,f"🔐 <b>بيع حساب بضمان 24 ساعة</b>\\nالحساب: {esc(order['name'])}\\nالمشتري: {esc(uid)}\\nالبائع: {esc(order.get('seller'))}\\nالمبلغ: {esc(format_currency_amount(order['price'],order.get('buyer_currency','EGP')))}\\nينتهي الضمان: {esc(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime(order['escrow_until'])))}\\nالطلب: <code>{esc(order['oid'])}</code>")
+        else:
+            edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\\n\\n🛒 {esc(order['name'])}\\n💰 {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
+            send(ADMIN_ID, f"📦 <b>طلب شراء جديد</b>\\n\\n🛒 {esc(order['name'])}\\n💰 المشتري: {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\\n💵 البائع: {esc(format_currency_amount(order.get('seller_gross',order['price']), order.get('seller_currency','EGP')))}\\n🆔 ID العميل: {esc(uid)}\\n📦 ID المنتج: {esc(pid)}")
     elif data=="menu_topup":
         if get_user_currency(uid) != "EGP":
             edit(chat_id, msg_id, "🌍 شحن المحافظ بالدولار غير متاح حاليًا؛ لم يتم عرض وسائل شحن مصرية على حسابك."); return
@@ -3485,7 +3562,11 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if action=="accept":
             cat=find_cat(pending.get("platform",""), include_hidden=True) or pending.get("platform","TikTok")
             product_id="u"+uuid.uuid4().hex[:12]
-            product={"id":product_id,"account_code":"ACC-"+uuid.uuid4().hex[:12].upper(),"name":f"{cat} - {pending.get('desc','حساب')[:25]}","cat":cat,"price":float(pending.get("price",100)),"price_currency":pending.get("price_currency") or "EGP","stock":1,"desc":pending.get("desc",""),"emoji":cat_emoji(cat),"seller":str(pending["uid"]),"seller_platform":pending.get("platform",""),"seller_username":pending.get("username","")}
+            credentials_enc=encrypt_account_credentials(pending.get("username",""),pending.get("password",""),pending.get("recovery",""))
+            if not credentials_enc:
+                edit(chat_id,msg_id,"⚠️ إعداد التشفير غير جاهز. لم يتم قبول الحساب أو نشره."); return
+            username_hash=hashlib.sha256((str(pending.get("platform","")).strip().lower()+"\\0"+str(pending.get("username","")).strip().lower()).encode("utf-8")).hexdigest()
+            product={"id":product_id,"account_code":"ACC-"+uuid.uuid4().hex[:12].upper(),"name":f"{cat} - {pending.get('desc','حساب')[:25]}","cat":cat,"price":float(pending.get("price",100)),"price_currency":pending.get("price_currency") or "EGP","stock":1,"desc":pending.get("desc",""),"emoji":cat_emoji(cat),"seller":str(pending["uid"]),"seller_platform":pending.get("platform",""),"seller_username_hash":username_hash,"account_credentials_enc":credentials_enc}
         result=review_pending_sell_atomic(oid, action, product)
         if result==1:
             send(str(pending["uid"]), "✅ تم قبول حسابك ونزوله في المتجر." if action=="accept" else "❌ تم رفض حسابك.")
