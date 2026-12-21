@@ -831,6 +831,8 @@ UI_TRANSLATIONS = {
 "🌍 <b>تأكيد الدولة مطلوب</b>":{"en":"🌍 <b>Country confirmation required</b>","fr":"🌍 <b>Confirmation du pays requise</b>","de":"🌍 <b>Länderbestätigung erforderlich</b>","es":"🌍 <b>Se requiere confirmar el país</b>","tr":"🌍 <b>Ülke onayı gerekiyor</b>","pt":"🌍 <b>É necessária a confirmação do país</b>","ru":"🌍 <b>Требуется подтверждение страны</b>"},
 }
 def telegram_language(uid):
+    if uid is None or str(uid).strip() == "":
+        return "en"
     try:
         code = str(get_user(str(uid)).get("telegram_language_code") or "en").lower().split("-", 1)[0]
     except Exception:
