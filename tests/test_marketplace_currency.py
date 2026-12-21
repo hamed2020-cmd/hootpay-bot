@@ -743,6 +743,7 @@ class UserNotificationTests(unittest.TestCase):
              patch.object(bot, "is_admin", return_value=True), \
              patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), \
              patch.object(bot, "db_get", return_value={"id": "123456"}), \
+             patch.object(bot, "get_user", return_value={"telegram_language_code": "ar"}), \
              patch.object(bot, "add_user_notification", return_value=True) as save_notification, \
              patch.object(bot, "send", side_effect=fake_send), \
              patch.object(bot, "clear_state") as clear_state:
