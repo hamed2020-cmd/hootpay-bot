@@ -2691,6 +2691,13 @@ def boompay_qstash_worker_endpoint():
     if isinstance(worker_payload,dict) and worker_payload.get("type")=="marketplace_account_escrow":
         result=process_marketplace_account_escrow_order(str(worker_payload.get("oid","")))
         return jsonify(result),(200 if result.get("ok") else 503)
+    try:
+        worker_payload=json.loads(raw_body.decode("utf-8") or "{}")
+    except Exception:
+        return jsonify({"ok":False,"error":"invalid_worker_payload"}), 400
+    if isinstance(worker_payload,dict) and worker_payload.get("type")=="marketplace_account_escrow":
+        result=process_marketplace_account_escrow_order(str(worker_payload.get("oid","")))
+        return jsonify(result),(200 if result.get("ok") else 503)
     result = run_boompay_worker(limit=5)
     if not result.get("ok"):
         return jsonify(result), 503
