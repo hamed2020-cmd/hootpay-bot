@@ -2869,6 +2869,40 @@ def publish_marketplace_account_escrow_release(order_id, delay_seconds=86400):
     return outcome
 
 
+def publish_qstash_payload(payload, deduplication_id, delay="1s"):
+    """Publish a signed-worker payload; uncertain outcomes are never treated as success."""
+    if not _qstash_configuration_ready() or not isinstance(payload, dict):
+        return "rejected"
+    destination = quote(QSTASH_WORKER_URL, safe=":/")
+    try:
+        response = requests.post(
+            "https://qstash.upstash.io/v2/publish/" + destination,
+            data=json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
+            headers={
+                "Authorization": "Bearer " + QSTASH_TOKEN,
+                "Content-Type": "application/json",
+                "Upstash-Delay": delay,
+                "Upstash-Retries": "3",
+                "Upstash-Deduplication-Id": str(deduplication_id)[:120],
+            },
+            timeout=8,
+            allow_redirects=False,
+        )
+        if response.status_code in (408, 409) or response.status_code >= 500:
+            return "uncertain"
+        if 300 <= response.status_code < 400 or 400 <= response.status_code < 500:
+            return "rejected"
+        try:
+            result = response.json()
+        except Exception:
+            return "uncertain"
+        return "accepted" if isinstance(result, dict) and result.get("messageId") else "uncertain"
+    except requests.exceptions.RequestException:
+        return "uncertain"
+    except Exception:
+        return "uncertain"
+
+
 def publish_boompay_qstash_tick(deduplication_id, delay="1s"):
     """Return accepted, rejected, or uncertain; timeouts are never definite rejection."""
     if not _qstash_configuration_ready():
