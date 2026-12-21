@@ -155,6 +155,7 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         with patch.object(bot, "redis", FakeRedis()), \
              patch.object(bot, "REDIS_DOWN", False), \
              patch.object(bot, "get_user"), \
+             patch.object(bot, "get_user_currency", return_value="USD"), \
              patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), \
              patch.object(bot, "provider_idempotency_key", return_value="stable-key-123"), \
              patch.object(bot, "publish_boompay_qstash_tick", return_value="rejected"), \
@@ -177,6 +178,7 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         with patch.object(bot, "redis", FakeRedis()), \
              patch.object(bot, "REDIS_DOWN", False), \
              patch.object(bot, "get_user"), \
+             patch.object(bot, "get_user_currency", return_value="USD"), \
              patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), \
              patch.object(bot, "provider_idempotency_key", return_value="stable-key-456"), \
              patch.object(bot, "publish_boompay_qstash_tick", return_value="rejected"), \
@@ -298,6 +300,7 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         with patch.object(bot, "redis", FakeRedis()), \
              patch.object(bot, "REDIS_DOWN", False), \
              patch.object(bot, "get_user"), \
+             patch.object(bot, "get_user_currency", return_value="USD"), \
              patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), \
              patch.object(bot, "provider_idempotency_key", return_value="stable-key-789"), \
              patch.object(bot, "publish_boompay_qstash_tick", return_value="uncertain"), \
