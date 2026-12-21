@@ -57,3 +57,13 @@ Changing selling eligibility does not change the buyer currency model, top-up ra
 
 - Public account cards render only the platform, stable account code, viewer-currency price, and seller-written description. Credential fields are not included in the public card allow-list.
 - Seller-written descriptions are public. The bot warns sellers not to place usernames, passwords, or recovery details in the description; account credentials must remain in the private review/delivery workflow.
+
+## Account delivery and 24-hour buyer protection
+
+- Seller credentials are encrypted before a sale request is stored for admin review. Approved listings keep only encrypted credential payloads; public account cards continue to show description and price only.
+- Account checkout is disabled unless credential decryption and the signed QStash escrow worker are configured. No buyer balance is reserved if either prerequisite is unavailable.
+- On account purchase, the buyer amount is moved into the buyer's held balance atomically and the order receives a fixed 24-hour escrow deadline. The buyer can view the full account credentials only in their private **My Orders** conversation.
+- A delayed, signed QStash job releases the seller's net earnings after the deadline, retaining the existing 10% marketplace commission. The settlement Lua script independently checks the deadline and escrow state to prevent early or duplicate release.
+- The buyer can report an issue during the 24-hour window. Reporting atomically changes the escrow state to disputed, preventing automatic release. Admins can then release the seller payment or refund the buyer.
+- If an account sale is refunded after credentials were disclosed, the account is not returned to inventory automatically; the seller must secure/rotate the exposed credentials before any future listing.
+- The 24-hour account escrow is separate from BoomPay's Manual/Automatic fulfillment mode; it does not enable automatic BoomPay fulfillment.
