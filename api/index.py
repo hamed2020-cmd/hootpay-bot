@@ -1351,7 +1351,7 @@ def submit_pending_sell_atomic(item):
     try:
         item = dict(item)
         encrypted=encrypt_account_credentials(item.get("username",""),item.get("password",""),item.get("recovery",""))
-        if not encrypted: return 0
+        if not encrypted: return -3
         item["credentials_enc"]=encrypted
         item["username_hash"] = hashlib.sha256((str(item.get("platform","")).strip().lower()+"\\0"+str(item.get("username","")).strip().lower()).encode("utf-8")).hexdigest()
         item.pop("username",None); item.pop("password",None); item.pop("recovery",None)
@@ -4239,12 +4239,14 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         if sell_result != 1:
             if sell_result == -1:
                 send(chat_id, "⚠️ الحساب ده موجود بالفعل في طلب بيع معلق أو في المتجر. مينفعش تعرض نفس الحساب للبيع مرتين.")
+            elif sell_result == -3:
+                send(chat_id, "⚠️ إعداد تشفير بيانات الحساب غير جاهز. لم يتم حفظ بياناتك؛ تواصل مع الدعم.")
             else:
                 send(chat_id, "⚠️ تعذر حفظ طلب البيع بأمان بسبب مشكلة في قاعدة البيانات. لم يتم إرسال الطلب؛ حاول مرة أخرى لاحقًا.")
             return
         clear_state(uid)
         send(chat_id, "⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>\n⚠ غير الباسورد بعد البيع، ومتشاركش باسوردك الحقيقي في أي مكان تاني.")
-        send(ADMIN_ID, f"💸 <b>بيع جديد - في انتظار المراجعة</b>\n\n🖥 <b>المنصة:</b> {esc(st.get('platform',''))}\n👤 <b>اليوزر:</b> {esc(st.get('username',''))}\n🔑 <b>الباسورد:</b> {esc(st.get('password',''))}\n📧 <b>الريكفري:</b> {esc(st.get('recovery',''))}\n💰 <b>السعر:</b> {esc(format_currency_amount(st.get('price',0),get_user_currency(uid) or 'EGP'))}\n📝 <b>الوصف:</b> {esc(st.get('desc',''))}\n🆔 <b>من:</b> {esc(uid)}")
+        send(ADMIN_ID, f"💸 <b>طلب بيع حساب جديد في انتظار المراجعة</b>\nالمنصة: {esc(st.get('platform',''))}\nالسعر: {esc(format_currency_amount(st.get('price',0),get_user_currency(uid) or 'EGP'))}\nالبائع: {esc(uid)}\nافتح قسم البيع المعلق من لوحة الأدمن لمراجعة البيانات المشفرة.")
     elif step=="withdraw_amount":
         amt=valid_amount(text)
         if amt is None: send(chat_id, "اكتب مبلغ أكبر من صفر"); return
