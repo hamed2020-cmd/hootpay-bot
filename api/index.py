@@ -627,7 +627,7 @@ def process_country_webapp_message(uid, chat_id, message):
     if not verify_telegram_webapp_init_data(payload.get('init_data', ''), uid): send(chat_id, '🔒 تعذر التحقق من جلسة تيليجرام. افتح صفحة التأكيد من زر البوت وحاول مرة أخرى.'); return
     country = {key: payload.get(key) for key in ('country_code', 'country_name', 'currency')}
     if not save_confirmed_country(uid, country): send(chat_id, '⚠️ لم نتمكن من حفظ الدولة بشكل دائم. لم يتم تفعيل الحساب؛ حاول مرة أخرى بعد التأكد من اتصال قاعدة البيانات.'); return
-    send(chat_id, '✅ <b>تم تأكيد دولتك وحفظها بنجاح!</b>\n\nالدولة: ' + esc(country['country_name']) + '\nعملة الحساب: ' + esc(country['currency']) + '\n\nتقدر تستخدم Hoot Pay دلوقتي، ومش هنطلب منك تأكيد الدولة مرة تانية.', bottom=True)
+    send(chat_id, '✅ <b>تم تأكيد دولتك وحفظها بنجاح!</b>\n\nالدولة: ' + esc(country['country_name']) + '\nعملة محفظة Hoot Pay: <b>' + esc(get_user_currency(uid) or 'غير متاحة') + '</b>\n\nتقدر تستخدم Hoot Pay دلوقتي، ومش هنطلب منك تأكيد الدولة مرة تانية.', bottom=True)
 
 def get_user(uid):
     u = db_get(f"hootpay:user:{uid}", None)
@@ -2262,10 +2262,10 @@ def cats_kb():
         if len(row)==3: kb.append(row); row=[]
     if row: kb.append(row)
     return kb
-def product_card(p, show_admin=False):
+def product_card(p, show_admin=False, viewer_uid=None):
     status="🟢 متوفر" if p["stock"]>0 else "🔴 نفذ"
     admin_info = f"\n🆔 <b>ID المنتج:</b> {esc(p['id'])}\n👤 <b>صاحبه:</b> {seller_label(p)}" if show_admin else ""
-    price_label = product_price_label(p)
+    price_label = product_price_label(p, viewer_uid)
     return f"━━━━━━━━━━━━━━\n{esc(p['emoji'])} <b>{esc(p['name'])}</b>\n━━━━━━━━━━━━━━\n\n💰 <b>السعر:</b> {esc(price_label)}\n📦 <b>المخزون:</b> {esc(p['stock'])}  |  {status}\n📂 <b>القسم:</b> {esc(p['cat'])}{admin_info}\n\n📝 <b>الوصف:</b>\n{esc(p['desc'])}\n\n⚠ <b>تنبيه:</b>\nتأكد قبل الشراء، والاستلام عن طريق الدعم {SUPPORT}"
 
 
@@ -2481,7 +2481,7 @@ def country_confirmation_route():
     country = {key: payload.get(key) for key in ('country_code','country_name','currency')}
     if not save_confirmed_country(uid, country):
         return jsonify({'ok':False,'message':'save_failed'}), 503
-    send(int(uid), '✅ <b>تم تأكيد دولتك وحفظها بنجاح!</b>\\n\\nالدولة: ' + esc(str(country['country_name'])) + '\\nعملة الحساب: ' + esc(str(country['currency'])) + '\\n\\nتقدر تستخدم Hoot Pay دلوقتي، ومش هنطلب منك تأكيد الدولة مرة تانية.', bottom=True)
+    send(int(uid), '✅ <b>تم تأكيد دولتك وحفظها بنجاح!</b>\\n\\nالدولة: ' + esc(str(country['country_name'])) + '\\nعملة محفظة Hoot Pay: <b>' + esc(get_user_currency(uid) or 'غير متاحة') + '</b>\\n\\nتقدر تستخدم Hoot Pay دلوقتي، ومش هنطلب منك تأكيد الدولة مرة تانية.', bottom=True)
     return jsonify({'ok':True})
 
 
