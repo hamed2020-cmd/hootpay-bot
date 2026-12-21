@@ -124,6 +124,39 @@ class MarketplaceCurrencyTests(unittest.TestCase):
             self.assertEqual(bot.get_withdrawal_scope(), "egypt_only")
             self.assertFalse(bot.save_withdrawal_scope("unknown"))
 
+    def test_account_marketplace_filters_user_listings_by_platform(self):
+        products = [
+            {"id": "a1", "seller": "seller-1", "cat": " Facebook", "stock": 1},
+            {"id": "a2", "seller": "seller-2", "cat": "Gmail", "stock": 1},
+            {"id": "admin", "seller": None, "cat": " Facebook", "stock": 1},
+            {"id": "sold", "seller": "seller-3", "cat": " Facebook", "stock": 0},
+        ]
+        with patch.object(bot, "get_products", return_value=products):
+            self.assertEqual([p["id"] for p in bot.get_account_products("Facebook")], ["a1"])
+            keyboard = bot.accounts_categories_kb()
+        labels = [button["text"] for row in keyboard for button in row]
+        self.assertTrue(any("Facebook (1)" in label for label in labels))
+        self.assertTrue(any("Gmail (1)" in label for label in labels))
+        self.assertTrue(any("TikTok (0)" in label for label in labels))
+        self.assertTrue(any("Instagram (0)" in label for label in labels))
+
+    def test_account_public_card_is_allowlisted_and_hides_access_credentials(self):
+        product = {
+            "id": "account-1", "seller": "seller-1", "cat": " Facebook",
+            "desc": "حساب قديم ونشط مع عدد متابعين جيد",
+            "seller_username": "private-login@example.com",
+            "username": "private-login@example.com",
+            "password": "super-secret-password",
+            "recovery": "private-recovery@example.com",
+        }
+        with patch.object(bot, "product_price_label", return_value="100 ج.م"):
+            card = bot.account_product_card(product, "buyer")
+        self.assertIn("حساب Facebook", card)
+        self.assertIn("100 ج.م", card)
+        self.assertIn(product["desc"], card)
+        for secret in ("private-login@example.com", "super-secret-password", "private-recovery@example.com"):
+            self.assertNotIn(secret, card)
+
     def test_settlement_uses_seller_currency_commission_bucket(self):
         class FakeRedis:
             keys = None
