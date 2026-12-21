@@ -509,7 +509,7 @@ def _format_orders(bot, uid, client, user, query_text=""):
 def _format_financial_status(bot, uid, client, kind, query_text=""):
     key = "hootpay:pending_topup" if kind == "topup" else "hootpay:pending_withdraw"
     history = _read_json(client, f"hootpay:financial:history:{str(uid)}", [])
-    history = [item for item in history if isinstance(item, dict) and str(item.get("uid", "")) == str(uid)] if isinstance(history, list) else []
+    history = [item for item in history if isinstance(item, dict) and str(item.get("uid", "")) == str(uid) and str(item.get("kind", "")) == kind] if isinstance(history, list) else []
     pending = _own_items(client, key, uid)
     by_id = {str(item.get("oid") or item.get("order_id") or ""): item for item in history if item.get("oid") or item.get("order_id")}
     for item in pending:

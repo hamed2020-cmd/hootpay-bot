@@ -148,12 +148,14 @@ class AISupportTests(unittest.TestCase):
     def test_completed_financial_history_is_read_from_current_users_private_history_key(self):
         self.redis.set(f"hootpay:financial:history:{self.uid}", j([
             {"uid": self.uid, "oid": "TOP-DONE-1", "kind": "topup", "amount": 150, "currency": "EGP", "method": "Vodafone Cash", "status": "approved"},
+            {"uid": self.uid, "oid": "WITHDRAW-1", "kind": "withdraw", "amount": 100, "currency": "EGP", "method": "Vodafone Cash", "status": "approved"},
             {"uid": "20002", "oid": "TOP-OTHER", "kind": "topup", "amount": 999, "status": "approved"},
         ]))
         self.assertTrue(ai_support.handle_message(self.bot, self.uid, self.uid, "حالة عملية الشحن", "private"))
         answer = self.bot.sent[-1][1]
         self.assertIn("TOP-DONE-1", answer)
         self.assertIn("approved", answer)
+        self.assertNotIn("WITHDRAW-1", answer)
         self.assertNotIn("TOP-OTHER", answer)
 
     def test_topup_status_reads_only_own_pending_records_and_excludes_proof(self):
