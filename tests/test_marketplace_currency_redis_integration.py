@@ -374,10 +374,15 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
         self.assertEqual(submit("US", "EGP", "all"), -3)
         self.assertEqual(submit("US", "USD", "all"), -3)
 
-        for invalid in (99, 150, 250, 100.5, 0, "nan", "inf"):
+        for invalid in (99, 100.5, 0, "nan", "inf"):
             self.assertEqual(submit("EG", "EGP", "all", invalid), -5)
             self.assertEqual(json.loads(self.client.get(user_key))["earnings"], 150)
             self.assertEqual(json.loads(self.client.get(pending_key)), [])
+
+        for valid in (100, 150, 175, 199, 200, 250, 299, 300):
+            self.assertEqual(submit("EG", "EGP", "all", valid, earnings=500), 1)
+            saved = json.loads(self.client.get(pending_key))
+            self.assertEqual(saved[0]["amount"], valid)
 
         self.client.set(user_key, json.dumps({
             "id": "withdraw-user", "country_confirmed": True,
