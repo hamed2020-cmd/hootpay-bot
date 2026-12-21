@@ -93,7 +93,63 @@ class MarketplaceCurrencyTests(unittest.TestCase):
             order, error = bot.purchase_product_atomic("buyer", "p1", "order-1")
         self.assertIsNone(error)
         self.assertEqual(order["buyer_currency"], "USD")
-        self.assertEqual(fake.args[4:], ["USD", "50.0", "2026-12-21", "EGP", "", "100.0"])
+        self.assertEqual(fake.args[4:10], ["USD", "50.0", "2026-12-21", "EGP", "", "100.0"])
+        self.assertGreater(int(fake.args[10]), 0)
+
+    def test_account_credentials_are_encrypted_and_round_trip(self):
+        with patch.object(bot, "BOOMPAY_ENCRYPTION_SECRET", "test-secret-" + "x" * 40):
+            encrypted = bot.encrypt_account_credentials("buyer-login", "private-pass", "recovery@example.com")
+            self.assertIsNotNone(encrypted)
+            self.assertNotIn("buyer-login", encrypted)
+            self.assertNotIn("private-pass", encrypted)
+            self.assertEqual(bot.decrypt_account_credentials(encrypted), {
+                "username": "buyer-login", "password": "private-pass",
+                "recovery": "recovery@example.com"
+            })
+
+    def test_pending_seller_credentials_are_encrypted_before_redis_storage(self):
+        class FakeRedis:
+            args = None
+            def eval(self, script, keys, args):
+                self.args = args
+                return 1
+        fake = FakeRedis()
+        with patch.object(bot, "redis", fake), patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "BOOMPAY_ENCRYPTION_SECRET", "test-secret-" + "x" * 40):
+            result = bot.submit_pending_sell_atomic({
+                "oid": "sell-1", "uid": "seller", "platform": "Facebook",
+                "username": "seller-login", "password": "seller-pass",
+                "recovery": "seller-recovery", "price": 100
+            })
+        self.assertEqual(result, 1)
+        stored = json.loads(fake.args[0])
+        self.assertNotIn("username", stored)
+        self.assertNotIn("password", stored)
+        self.assertNotIn("recovery", stored)
+        self.assertEqual(bot.decrypt_account_credentials(stored["credentials_enc"]), {
+            "username": "seller-login", "password": "seller-pass",
+            "recovery": "seller-recovery"
+        })
+
+    def test_account_purchase_requires_qstash_escrow_configuration_before_reserving(self):
+        product = {"id": "acc-1", "price": 100, "price_currency": "EGP",
+                   "stock": 1, "seller": "seller", "seller_platform": "Facebook",
+                   "account_credentials_enc": "encrypted"}
+        class FakeRedis:
+            called = False
+            def eval(self, *args, **kwargs):
+                self.called = True
+                return "{}"
+        fake = FakeRedis()
+        with patch.object(bot, "redis", fake), patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_user_currency", return_value="EGP"), \
+             patch.object(bot, "get_products", return_value=[product]), \
+             patch.object(bot, "decrypt_account_credentials", return_value={"username":"u"}), \
+             patch.object(bot, "_qstash_configuration_ready", return_value=False):
+            order, error = bot.purchase_product_atomic("buyer", "acc-1", "order-1")
+        self.assertIsNone(order)
+        self.assertEqual(error, "escrow_not_configured")
+        self.assertFalse(fake.called)
 
     def test_withdrawal_keyboard_respects_admin_scope(self):
         with patch.object(bot, "get_withdrawal_scope", return_value="egypt_only"), \
