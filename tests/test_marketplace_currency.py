@@ -47,6 +47,12 @@ class MarketplaceCurrencyTests(unittest.TestCase):
             self.assertFalse(bot.save_minimum_topup("EGP", 0))
             self.assertFalse(bot.save_minimum_topup("EUR", 10))
 
+    def test_topup_submission_rejects_non_finite_amount_before_redis(self):
+        with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False):
+            self.assertFalse(bot.submit_topup_atomic({"uid": "u", "amount": float("nan"), "currency": "EGP"}))
+            self.assertFalse(bot.submit_topup_atomic({"uid": "u", "amount": float("inf"), "currency": "EGP"}))
+            self.assertFalse(bot.submit_topup_atomic({"uid": "u", "amount": 0, "currency": "EGP"}))
+
     def test_topup_submission_lua_enforces_currency_specific_minimum(self):
         self.assertIn("local min_raw", bot.TOPUP_SUBMIT_LUA)
         self.assertIn("amount < minimum", bot.TOPUP_SUBMIT_LUA)
