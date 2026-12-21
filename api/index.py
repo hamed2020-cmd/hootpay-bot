@@ -2688,7 +2688,7 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None
                     "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}", "style":"primary"}])
     navigation = []
     if page > 0:
-        navigation.append({"text":"⬅️ السابقة","callback_data":f"bp_cat_page:{page - 1,"style":"primary"}:{version}:{category or 'all'}"})
+        navigation.append({"text":"⬅️ السابقة","callback_data":f"bp_cat_page:{page - 1}:{version}:{category or 'all'}","style":"primary"})
     if page + 1 < page_count:
         navigation.append({"text":"التالي ➡️","callback_data":f"bp_cat_page:{page + 1}:{version}:{category or 'all'}"})
     if category and category != "all":
@@ -3495,7 +3495,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         ])
         edit(chat_id, msg_id, "\n".join(detail_lines), [
             [{"text":"🛒 شراء الآن","callback_data":f"bp_buy:{index}:{version}","style":"success"}],
-            [{"text":"⬅️ رجوع للقسم","callback_data":f"bp_cat_page:{page,"style":"primary"}:{version}:{category}" if category != "all" else "menu_shop","style":"primary"}],
+            [{"text":"⬅️ رجوع للقسم","callback_data":f"bp_cat_page:{page}:{version}:{category}" if category != "all" else "menu_shop","style":"primary"}],
         ])
     elif data.startswith("bp_buy:"):
         if chat_type != "private":
@@ -3569,7 +3569,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         current = boompay_product_category(item)
         kb = [[{"text":label, "callback_data":f"bp_admin_set:{index}:{version}:{category}"}]
               for category, label in boompay_category_labels(snapshot).items()]
-        kb.append([{"text":"🔄 رجوع للتصنيف التلقائي","callback_data":f"bp_admin_set:{index,"style":"primary"}:{version}:auto"}])
+        kb.append([{"text":"🔄 رجوع للتصنيف التلقائي","callback_data":f"bp_admin_set:{index}:{version}:auto","style":"primary"}])
         kb.append([{"text":"⬅ قائمة المنتجات","callback_data":"admin_boompay_categories","style":"primary"}])
         current_label = boompay_category_labels(snapshot).get(current, current)
         edit(chat_id, msg_id, f"🛍 <b>{esc(item.get('name') or item.get('provider_id'))}</b>\\nالقسم الحالي: {esc(current_label)}\\nاختر القسم الجديد:", kb)
@@ -3764,7 +3764,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                  f"\nالمشتري: {esc(order.get('uid'))}\nالبائع: {esc(order.get('seller'))}"
                  f"\nالمبلغ: {esc(format_currency_amount(order.get('price',0),order.get('buyer_currency','EGP')))}"
                  f"\nوقت البلاغ: {esc(order.get('dispute_at','غير متاح'))}")
-        edit(chat_id,msg_id,details,[[{"text":"✅ إغلاق البلاغ واستكمال الضمان","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id,"style":"primary"}"}],[{"text":"⬅ البلاغات","callback_data":"admin_account_disputes","style":"primary"}]])
+        edit(chat_id,msg_id,details,[[{"text":"✅ إغلاق البلاغ واستكمال الضمان","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id}","style":"primary"}],[{"text":"⬅ البلاغات","callback_data":"admin_account_disputes","style":"primary"}]])
     elif data=="admin_orders":
         lst=get_list("hootpay:pending_orders")
         regular_orders=[x for x in lst if not x.get("account_sale")]
@@ -3841,7 +3841,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         result=report_marketplace_account_issue(uid,order_id)
         if result==1:
             order=next((x for x in get_list("hootpay:pending_orders") if str(x.get("oid"))==order_id),{})
-            send(ADMIN_ID,f"🚨 <b>بلاغ على حساب مباع</b>\nالحساب: {esc(order.get('name'))}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالطلب: <code>{esc(order_id)}</code>\nتم إيقاف التسوية التلقائية لحين مراجعة البلاغ.",[[{"text":"✅ إغلاق البلاغ واستكمال الضمان","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id,"style":"primary"}"}]])
+            send(ADMIN_ID,f"🚨 <b>بلاغ على حساب مباع</b>\nالحساب: {esc(order.get('name'))}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالطلب: <code>{esc(order_id)}</code>\nتم إيقاف التسوية التلقائية لحين مراجعة البلاغ.",[[{"text":"✅ إغلاق البلاغ واستكمال الضمان","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id}","style":"primary"}]])
             edit(chat_id,msg_id,"🚨 تم تسجيل بلاغك وإيقاف صرف مستحقات البائع. الإدارة ستراجع المشكلة وتتواصل معك.")
         elif result==2: edit(chat_id,msg_id,"تم تسجيل بلاغك بالفعل، ومستحقات البائع ما زالت موقوفة لحين المراجعة.")
         elif result==-5: edit(chat_id,msg_id,"انتهت مدة الضمان؛ تواصل مع الدعم إذا ظهرت مشكلة.")
@@ -3906,7 +3906,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             [{"text":"🗑 حذف","callback_data":f"mdel:{pid}"}],
             [{"text":"💰 تعديل السعر","callback_data":f"medit_price:{pid}"},{"text":"📦 تعديل المخزون","callback_data":f"medit_stock:{pid}"}],
             [{"text":"✏ تعديل الاسم","callback_data":f"medit_name:{pid}"},{"text":"📝 تعديل الوصف","callback_data":f"medit_desc:{pid}"}],
-            [{"text":"⬅ رجوع","callback_data":f"mcat:{p['cat'],"style":"primary"}"}],
+            [{"text":"⬅ رجوع","callback_data":f"mcat:{p['cat']}","style":"primary"}],
         ])
     elif data.startswith("mdel:"):
         pid=data[5:]
@@ -4013,7 +4013,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id,msg_id,"❌ لا يمكنك حذف حساب لا تملكه."); return
         if removed < 0:
             edit(chat_id,msg_id,"⚠️ لا يمكن حذف الحساب لوجود طلب شراء معلّق عليه. لم يتم حذف أي شيء."); return
-        edit(chat_id,msg_id,"✅ تم حذف الحساب نهائيًا من السوق." if removed else "الحساب غير موجود أو تم حذفه بالفعل.",[[{"text":"📦 منتجاتي","callback_data":"menu_my_products","style":"primary"}]])
+        edit(chat_id,msg_id,"✅ تم حذف الحساب نهائيًا من السوق." if removed else "الحساب غير موجود أو تم حذفه بالفعل.",[[{"text":"📦 منتجاتي","callback_data":"menu_my_products"}]])
     elif data=="menu_accounts":
         kb = accounts_categories_kb()
         if len(kb) == 1:
@@ -4036,7 +4036,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "الحساب غير متاح أو تم بيعه.", [[{"text":"⬅ أقسام الحسابات","callback_data":"menu_accounts","style":"primary"}]]); return
         edit(chat_id, msg_id, account_product_card(product, uid), [
             [{"text":"🛒 شراء الحساب","callback_data":f"buy:{pid}","style":"success"}],
-            [{"text":"⬅ رجوع للقسم","callback_data":f"acc_cat:{product['cat'],"style":"primary"}","style":"primary"}],
+            [{"text":"⬅ رجوع للقسم","callback_data":f"acc_cat:{product['cat']}","style":"primary"}],
         ])
     elif data=="menu_home":
         edit(chat_id, msg_id, "🏠 <b>القائمة الرئيسية</b>\\nاستخدم الأزرار بالأسفل لاختيار الخدمة.")
@@ -4056,7 +4056,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not p: return
         buy_label, back_label = localized_product_action_labels(uid, p)
         if not buy_label:
-            edit(chat_id, msg_id, "⚠️ تعذر تحديد عملة حسابك أو سعر التحويل حاليًا. لم يتم عرض زر شراء بسعر غير مؤكد.", [[{"text":"⬅ رجوع للقسم","callback_data":f"cat:{p['cat'],"style":"primary"}","style":"primary"}]])
+            edit(chat_id, msg_id, "⚠️ تعذر تحديد عملة حسابك أو سعر التحويل حاليًا. لم يتم عرض زر شراء بسعر غير مؤكد.", [[{"text":"⬅ رجوع للقسم","callback_data":f"cat:{p['cat']}","style":"primary"}]])
             return
         edit(chat_id, msg_id, product_card(p, viewer_uid=uid), [[{"text":buy_label,"callback_data":f"buy:{pid}","style":"success"}],[{"text":back_label,"callback_data":f"cat:{p['cat']}","style":"primary"}]])
     elif data.startswith("buy:"):
@@ -4568,7 +4568,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             clear_state(uid); send(chat_id,"❌ لا تملك صلاحية تعديل هذا الحساب."); return
         if result < 0:
             clear_state(uid); send(chat_id,"❌ تعذر تعديل الوصف. ربما تم حذف الحساب."); return
-        clear_state(uid); send(chat_id,"✅ تم تعديل وصف حسابك بنجاح. كود الحساب لم يتغير.",[[{"text":"📦 منتجاتي","callback_data":"menu_my_products","style":"primary"}]]); return
+        clear_state(uid); send(chat_id,"✅ تم تعديل وصف حسابك بنجاح. كود الحساب لم يتغير.",[[{"text":"📦 منتجاتي","callback_data":"menu_my_products"}]]); return
     if step=="account_manage_lookup":
         code=text.strip().upper()
         clear_state(uid)
@@ -6789,7 +6789,7 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None
                     "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}"}])
     navigation = []
     if page > 0:
-        navigation.append({"text":"⬅️ السابقة","callback_data":f"bp_cat_page:{page - 1,"style":"primary"}:{version}:{category or 'all'}"})
+        navigation.append({"text":"⬅️ السابقة","callback_data":f"bp_cat_page:{page - 1}:{version}:{category or 'all'}","style":"primary"})
     if page + 1 < page_count:
         navigation.append({"text":"التالي ➡️","callback_data":f"bp_cat_page:{page + 1}:{version}:{category or 'all'}"})
     if category and category != "all":
@@ -6904,7 +6904,7 @@ def show_user_notifications(chat_id, uid, page=0, message_id=None):
     visible = notifications[start:start + page_size]
     if not visible:
         body = "🔔 <b>صندوق الإشعارات</b>\\n\\nلا توجد إشعارات حتى الآن."
-        keyboard = [[{"text": "⬅ لوحة الأدمن" if is_admin(uid) else "🏠 القائمة", "callback_data": "admin_back" if is_admin(uid) else "notifications_close","style":"primary"}]]
+        keyboard = [[{"text": "⬅ لوحة الأدمن" if is_admin(uid) else "🏠 القائمة", "callback_data": "admin_back" if is_admin(uid) else "notifications_close"}]]
     else:
         unread = sum(1 for item in notifications if isinstance(item, dict) and not item.get("read"))
         body = f"🔔 <b>إشعاراتك</b> — غير المقروء: {unread}\\nاختر إشعارًا لعرضه:"
@@ -6921,7 +6921,7 @@ def show_user_notifications(chat_id, uid, page=0, message_id=None):
                               "callback_data": f"notification_view:{item.get('id','')}:{page}"}])
         nav = []
         if page > 0:
-            nav.append({"text": "⬅️ الأحدث", "callback_data": f"notifications_page:{page - 1,"style":"primary"}"})
+            nav.append({"text": "⬅️ الأحدث", "callback_data": f"notifications_page:{page - 1}","style":"primary"})
         if page + 1 < page_count:
             nav.append({"text": "الأقدم ➡️", "callback_data": f"notifications_page:{page + 1}"})
         if nav:
@@ -6938,16 +6938,16 @@ def show_user_notification(chat_id, uid, notification_id, page=0, message_id=Non
     if not item:
         text_value = "⚠️ الإشعار غير موجود أو تم حذفه."
         if message_id is not None:
-            edit(chat_id, message_id, text_value, [[{"text": "⬅ الإشعارات", "callback_data": f"notifications_page:{page,"style":"primary"}"}]])
+            edit(chat_id, message_id, text_value, [[{"text": "⬅ الإشعارات", "callback_data": f"notifications_page:{page}","style":"primary"}]])
         else:
-            send(chat_id, text_value, [[{"text": "⬅ الإشعارات", "callback_data": f"notifications_page:{page,"style":"primary"}"}]])
+            send(chat_id, text_value, [[{"text": "⬅ الإشعارات", "callback_data": f"notifications_page:{page}","style":"primary"}]])
         return
     if not item.get("read"):
         mark_user_notification_read(uid, notification_id)
     stamp = int(item.get("created_at") or 0)
     date_label = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(stamp)) if stamp > 0 else "وقت غير محدد"
     body = "🔔 <b>رسالة من إدارة Hoot Pay</b>\\n" + esc(date_label) + "\\n\\n" + esc(item.get("message", ""))
-    keyboard = [[{"text": "⬅️ رجوع للإشعارات", "callback_data": f"notifications_page:{page,"style":"primary"}"}]]
+    keyboard = [[{"text": "⬅️ رجوع للإشعارات", "callback_data": f"notifications_page:{page}","style":"primary"}]]
     if message_id is not None:
         edit(chat_id, message_id, body, keyboard)
     else:
@@ -7895,7 +7895,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         buy_label, back_label = localized_boompay_action_labels(uid, item, display_price)
         if not buy_label:
             edit(chat_id, msg_id, "\n".join(detail_lines) + "\n\n⚠️ تعذر تحديد عملة حسابك أو سعر التحويل. لم يتم عرض زر شراء بسعر غير مؤكد.",
-                 [[{"text":"⬅️ رجوع للقسم","callback_data":f"bp_cat_page:{page,"style":"primary"}:{version}:{category}" if category != "all" else "menu_shop","style":"primary"}]])
+                 [[{"text":"⬅️ رجوع للقسم","callback_data":f"bp_cat_page:{page}:{version}:{category}" if category != "all" else "menu_shop","style":"primary"}]])
             return
         product_keyboard = [
             [{"text": buy_label, "callback_data": f"bp_buy:{index}:{version}", "style": "success"}],
@@ -7926,7 +7926,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         version = parts[2] if len(parts) > 2 else ""
         ok, result = start_boompay_restock_broadcast(index, version, uid)
         if not ok:
-            edit(chat_id, msg_id, result, [[{"text": "⬅ رجوع للمنتج", "callback_data": f"bp_item:{index,"style":"primary"}:{version}:0:all"}]])
+            edit(chat_id, msg_id, result, [[{"text": "⬅ رجوع للمنتج", "callback_data": f"bp_item:{index}:{version}:0:all","style":"primary"}]])
             return
         edit(chat_id, msg_id, "✅ <b>تمت جدولة إعلان BoomPay الجماعي.</b>\\n\\nرقم المهمة: <code>" + esc(result) + "</code>",
              [[{"text": "📊 متابعة الإعلان", "callback_data": f"mrestock_status:{result}"}],
@@ -8003,7 +8003,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         current = boompay_product_category(item)
         kb = [[{"text":label, "callback_data":f"bp_admin_set:{index}:{version}:{category}"}]
               for category, label in boompay_category_labels(snapshot).items()]
-        kb.append([{"text":"🔄 رجوع للتصنيف التلقائي","callback_data":f"bp_admin_set:{index,"style":"primary"}:{version}:auto"}])
+        kb.append([{"text":"🔄 رجوع للتصنيف التلقائي","callback_data":f"bp_admin_set:{index}:{version}:auto","style":"primary"}])
         kb.append([{"text":"⬅ قائمة المنتجات","callback_data":"admin_boompay_categories","style":"primary"}])
         current_label = boompay_category_labels(snapshot).get(current, current)
         edit(chat_id, msg_id, f"🛍 <b>{esc(item.get('name') or item.get('provider_id'))}</b>\\nالقسم الحالي: {esc(current_label)}\\nاختر القسم الجديد:", kb)
@@ -8198,7 +8198,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                  f"\nالمشتري: {esc(order.get('uid'))}\nالبائع: {esc(order.get('seller'))}"
                  f"\nالمبلغ: {esc(format_currency_amount(order.get('price',0),order.get('buyer_currency','EGP')))}"
                  f"\nوقت البلاغ: {esc(order.get('dispute_at','غير متاح'))}")
-        edit(chat_id,msg_id,details,[[{"text":"✅ إغلاق البلاغ واستكمال الضمان","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id,"style":"primary"}"}],[{"text":"⬅ البلاغات","callback_data":"admin_account_disputes","style":"primary"}]])
+        edit(chat_id,msg_id,details,[[{"text":"✅ إغلاق البلاغ واستكمال الضمان","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id}","style":"primary"}],[{"text":"⬅ البلاغات","callback_data":"admin_account_disputes","style":"primary"}]])
     elif data=="admin_orders":
         lst=get_list("hootpay:pending_orders")
         regular_orders=[x for x in lst if not x.get("account_sale")]
@@ -8275,7 +8275,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         result=report_marketplace_account_issue(uid,order_id)
         if result==1:
             order=next((x for x in get_list("hootpay:pending_orders") if str(x.get("oid"))==order_id),{})
-            send(ADMIN_ID,f"🚨 <b>بلاغ على حساب مباع</b>\nالحساب: {esc(order.get('name'))}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالطلب: <code>{esc(order_id)}</code>\nتم إيقاف التسوية التلقائية لحين مراجعة البلاغ.",[[{"text":"✅ إغلاق البلاغ واستكمال الضمان","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id,"style":"primary"}"}]])
+            send(ADMIN_ID,f"🚨 <b>بلاغ على حساب مباع</b>\nالحساب: {esc(order.get('name'))}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالطلب: <code>{esc(order_id)}</code>\nتم إيقاف التسوية التلقائية لحين مراجعة البلاغ.",[[{"text":"✅ إغلاق البلاغ واستكمال الضمان","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id}","style":"primary"}]])
             edit(chat_id,msg_id,"🚨 تم تسجيل بلاغك وإيقاف صرف مستحقات البائع. الإدارة ستراجع المشكلة وتتواصل معك.")
         elif result==2: edit(chat_id,msg_id,"تم تسجيل بلاغك بالفعل، ومستحقات البائع ما زالت موقوفة لحين المراجعة.")
         elif result==-5: edit(chat_id,msg_id,"انتهت مدة الضمان؛ تواصل مع الدعم إذا ظهرت مشكلة.")
@@ -8363,7 +8363,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         pid = data.split(":", 1)[1]
         ok, result = start_product_restock_broadcast(pid, uid)
         if not ok:
-            edit(chat_id, msg_id, result, [[{"text": "⬅ رجوع للمنتج", "callback_data": f"mprod:{pid,"style":"primary"}"}]])
+            edit(chat_id, msg_id, result, [[{"text": "⬅ رجوع للمنتج", "callback_data": f"mprod:{pid}","style":"primary"}]])
             return
         edit(chat_id, msg_id,
              "✅ <b>تمت جدولة الإعلان الجماعي.</b>\\n\\n"
@@ -8379,7 +8379,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             [{"text":"💰 تعديل السعر","callback_data":f"medit_price:{pid}"},{"text":"📦 تعديل المخزون","callback_data":f"medit_stock:{pid}"}],
             [{"text":"✏ تعديل الاسم","callback_data":f"medit_name:{pid}"},{"text":"📝 تعديل الوصف","callback_data":f"medit_desc:{pid}"}],
             ([{"text":"📣 إعلان متاح من جديد","callback_data":f"mrestock:{pid}"}] if int(p.get("stock",0) or 0) > 0 else []),
-            [{"text":"⬅ رجوع","callback_data":f"mcat:{p['cat'],"style":"primary"}"}],
+            [{"text":"⬅ رجوع","callback_data":f"mcat:{p['cat']}","style":"primary"}],
         ])
     elif data.startswith("mdel:"):
         pid=data[5:]
@@ -8486,7 +8486,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id,msg_id,"❌ لا يمكنك حذف حساب لا تملكه."); return
         if removed < 0:
             edit(chat_id,msg_id,"⚠️ لا يمكن حذف الحساب لوجود طلب شراء معلّق عليه. لم يتم حذف أي شيء."); return
-        edit(chat_id,msg_id,"✅ تم حذف الحساب نهائيًا من السوق." if removed else "الحساب غير موجود أو تم حذفه بالفعل.",[[{"text":"📦 منتجاتي","callback_data":"menu_my_products","style":"primary"}]])
+        edit(chat_id,msg_id,"✅ تم حذف الحساب نهائيًا من السوق." if removed else "الحساب غير موجود أو تم حذفه بالفعل.",[[{"text":"📦 منتجاتي","callback_data":"menu_my_products"}]])
     elif data=="menu_accounts":
         kb = accounts_categories_kb()
         if len(kb) == 1:
@@ -8509,7 +8509,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "الحساب غير متاح أو تم بيعه.", [[{"text":"⬅ أقسام الحسابات","callback_data":"menu_accounts","style":"primary"}]]); return
         edit(chat_id, msg_id, account_product_card(product, uid), [
             [{"text":"🛒 شراء الحساب","callback_data":f"buy:{pid}"}],
-            [{"text":"⬅ رجوع للقسم","callback_data":f"acc_cat:{product['cat'],"style":"primary"}"}],
+            [{"text":"⬅ رجوع للقسم","callback_data":f"acc_cat:{product['cat']}","style":"primary"}],
         ])
     elif data=="menu_home":
         edit(chat_id, msg_id, "🏠 <b>القائمة الرئيسية</b>\\nاستخدم الأزرار بالأسفل لاختيار الخدمة.")
@@ -8529,7 +8529,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not p: return
         buy_label, back_label = localized_product_action_labels(uid, p)
         if not buy_label:
-            edit(chat_id, msg_id, "⚠️ تعذر تحديد عملة حسابك أو سعر التحويل حاليًا. لم يتم عرض زر شراء بسعر غير مؤكد.", [[{"text":"⬅ رجوع للقسم","callback_data":f"cat:{p['cat'],"style":"primary"}","style":"primary"}]])
+            edit(chat_id, msg_id, "⚠️ تعذر تحديد عملة حسابك أو سعر التحويل حاليًا. لم يتم عرض زر شراء بسعر غير مؤكد.", [[{"text":"⬅ رجوع للقسم","callback_data":f"cat:{p['cat']}","style":"primary"}]])
             return
         edit(chat_id, msg_id, product_card(p, viewer_uid=uid), [[{"text":buy_label,"callback_data":f"buy:{pid}","style":"success"}],[{"text":back_label,"callback_data":f"cat:{p['cat']}","style":"primary"}]])
     elif data.startswith("buy:"):
@@ -8753,7 +8753,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             return
         clear_state(uid)
         delivered = send(target, "🔔 <b>رسالة من إدارة Hoot Pay</b>\\n\\n" + esc(message),
-                         [[{"text": "🔔 فتح صندوق الإشعارات", "callback_data": "notifications_list","style":"primary"}]])
+                         [[{"text": "🔔 فتح صندوق الإشعارات", "callback_data": "notifications_list"}]])
         status = "وتم إرسالها فورًا إلى تيليجرام." if delivered else "لكن تعذر إرسال تنبيه فوري إلى تيليجرام؛ ستظل محفوظة في صندوق الإشعارات."
         send(chat_id, f"✅ تم حفظ الإشعار للمستخدم <code>{esc(target)}</code> {status}",
              [[{"text": "🔔 إرسال إشعار آخر", "callback_data": "admin_notify_user"}],
@@ -9096,7 +9096,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             clear_state(uid); send(chat_id,"❌ لا تملك صلاحية تعديل هذا الحساب."); return
         if result < 0:
             clear_state(uid); send(chat_id,"❌ تعذر تعديل الوصف. ربما تم حذف الحساب."); return
-        clear_state(uid); send(chat_id,"✅ تم تعديل وصف حسابك بنجاح. كود الحساب لم يتغير.",[[{"text":"📦 منتجاتي","callback_data":"menu_my_products","style":"primary"}]]); return
+        clear_state(uid); send(chat_id,"✅ تم تعديل وصف حسابك بنجاح. كود الحساب لم يتغير.",[[{"text":"📦 منتجاتي","callback_data":"menu_my_products"}]]); return
     if step=="account_manage_lookup":
         code=text.strip().upper()
         clear_state(uid)
