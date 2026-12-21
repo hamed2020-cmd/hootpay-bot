@@ -158,6 +158,17 @@ class AISupportTests(unittest.TestCase):
         self.assertNotIn("WITHDRAW-1", answer)
         self.assertNotIn("TOP-OTHER", answer)
 
+    def test_withdrawal_status_reads_only_own_withdrawal_history(self):
+        self.redis.set(f"hootpay:financial:history:{self.uid}", j([
+            {"uid": self.uid, "oid": "TOPUP-123", "kind": "topup", "amount": 100, "currency": "EGP", "status": "approved"},
+            {"uid": self.uid, "oid": "WITHDRAW-123", "kind": "withdraw", "amount": 100, "currency": "EGP", "status": "rejected"},
+        ]))
+        self.assertTrue(ai_support.handle_message(self.bot, self.uid, self.uid, "حالة السحب", "private"))
+        answer = self.bot.sent[-1][1]
+        self.assertIn("WITHDRAW-123", answer)
+        self.assertNotIn("TOPUP-123", answer)
+        self.assertIn("rejected", answer)
+
     def test_topup_status_reads_only_own_pending_records_and_excludes_proof(self):
         self.redis.set("hootpay:pending_topup", j([
             {"uid": self.uid, "oid": "TOP-1", "amount": 100, "currency": "EGP", "method": "Vodafone Cash", "status": "pending", "proof": "PRIVATE_IMAGE"},
