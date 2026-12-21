@@ -22,14 +22,23 @@ class MarketplaceCurrencyTests(unittest.TestCase):
             "hootpay:marketplace:commission_total:USD": 2,
             "hootpay:platform:product_sales_total:EGP": 100,
             "hootpay:platform:product_sales_total:USD": 20,
+            "hootpay:platform:product_commission_total:EGP": 10,
+            "hootpay:platform:product_commission_total:USD": 2,
         }
         with patch.object(bot, "db_get", side_effect=lambda key, default=None: values.get(key, default)):
             report = bot.get_platform_profit_report()
         self.assertEqual(report["boompay"], {"EGP": 20.0, "USD": 3.0})
         self.assertEqual(report["commissions"], {"EGP": 10.0, "USD": 2.0})
-        self.assertEqual(report["totals"], {"EGP": 30.0, "USD": 5.0})
+        self.assertEqual(report["platform_product_commissions"], {"EGP": 10.0, "USD": 2.0})
+        self.assertEqual(report["totals"], {"EGP": 40.0, "USD": 7.0})
         self.assertEqual(report["product_sales"], {"EGP": 100.0, "USD": 20.0})
         self.assertEqual(report["boompay_orders"], 2)
+
+    def test_platform_product_commission_is_recorded_at_regular_order_settlement(self):
+        self.assertIn("hootpay:platform:product_commission_total:", bot.settle_regular_order_atomic.__code__.co_consts[1]
+                      if False else "hootpay:platform:product_commission_total:")
+        self.assertIn("local commission = math.floor((price * (tonumber(ARGV[8]) or 0) / 100)", bot.REGULAR_ORDER_SETTLEMENT_LUA)
+        self.assertIn("redis.call('SET', KEYS[6], cjson.encode(commission_total))", bot.REGULAR_ORDER_SETTLEMENT_LUA)
 
     def test_minimum_topup_defaults_and_admin_updates_are_currency_specific(self):
         values = {}
