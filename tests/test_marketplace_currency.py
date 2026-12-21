@@ -202,10 +202,10 @@ class MarketplaceCurrencyTests(unittest.TestCase):
 
     def test_account_marketplace_filters_user_listings_by_platform(self):
         products = [
-            {"id": "a1", "seller": "seller-1", "cat": " Facebook", "stock": 1},
-            {"id": "a2", "seller": "seller-2", "cat": "Gmail", "stock": 1},
+            {"id": "a1", "seller": "seller-1", "cat": " Facebook", "stock": 1, "account_credentials_enc": "encrypted"},
+            {"id": "a2", "seller": "seller-2", "cat": "Gmail", "stock": 1, "account_credentials_enc": "encrypted"},
             {"id": "admin", "seller": None, "cat": " Facebook", "stock": 1},
-            {"id": "sold", "seller": "seller-3", "cat": " Facebook", "stock": 0},
+            {"id": "sold", "seller": "seller-3", "cat": " Facebook", "stock": 0, "account_credentials_enc": "encrypted"},
         ]
         with patch.object(bot, "get_products", return_value=products):
             self.assertEqual([p["id"] for p in bot.get_account_products("Facebook")], ["a1"])
@@ -218,9 +218,9 @@ class MarketplaceCurrencyTests(unittest.TestCase):
 
     def test_malformed_stock_is_hidden_from_public_account_marketplace(self):
         products = [
-            {"id": "valid", "seller": "seller-1", "cat": "Facebook", "stock": 1},
-            {"id": "bad", "seller": "seller-1", "cat": "Facebook", "stock": "not-a-number"},
-            {"id": "missing", "seller": "seller-1", "cat": "Facebook"},
+            {"id": "valid", "seller": "seller-1", "cat": "Facebook", "stock": 1, "account_credentials_enc": "encrypted"},
+            {"id": "bad", "seller": "seller-1", "cat": "Facebook", "stock": "not-a-number", "account_credentials_enc": "encrypted"},
+            {"id": "missing", "seller": "seller-1", "cat": "Facebook", "account_credentials_enc": "encrypted"},
         ]
         with patch.object(bot, "get_products", return_value=products):
             self.assertEqual([p["id"] for p in bot.get_account_products()], ["valid"])
