@@ -73,6 +73,8 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
         self.assertEqual(submit(75, "EGP", "egp-valid"), 1)
         self.assertEqual(submit(0.5, "USD", "usd-low"), -3)
         self.assertEqual(submit(1, "USD", "usd-valid"), 1)
+        self.assertEqual(submit("nan", "EGP", "egp-nan"), -3)
+        self.assertEqual(submit("inf", "EGP", "egp-infinite"), -3)
 
     def test_regular_platform_product_sales_are_tracked_only_after_successful_settlement(self):
         user_key = self.prefix + ":regular-buyer"
