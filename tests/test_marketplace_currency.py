@@ -146,10 +146,11 @@ class MarketplaceCurrencyTests(unittest.TestCase):
         self.assertNotIn("username", stored)
         self.assertNotIn("password", stored)
         self.assertNotIn("recovery", stored)
-        self.assertEqual(bot.decrypt_account_credentials(stored["credentials_enc"]), {
-            "username": "seller-login", "password": "seller-pass",
-            "recovery": "seller-recovery"
-        })
+        with patch.object(bot, "BOOMPAY_ENCRYPTION_SECRET", "test-secret-" + "x" * 40):
+            self.assertEqual(bot.decrypt_account_credentials(stored["credentials_enc"]), {
+                "username": "seller-login", "password": "seller-pass",
+                "recovery": "seller-recovery"
+            })
 
     def test_my_orders_never_delivers_account_credentials_in_group_chats(self):
         user = {"orders": [{"account_sale": True}]}
@@ -241,9 +242,9 @@ class MarketplaceCurrencyTests(unittest.TestCase):
 
     def test_my_products_lists_all_authenticated_seller_accounts_including_sold_out(self):
         products = [
-            {"id": "mine-1", "seller": "seller-1", "cat": "Facebook", "stock": 1},
+            {"id": "mine-1", "seller": "seller-1", "cat": "Facebook", "stock": 1, "account_credentials_enc": "encrypted"},
             {"id": "mine-sold", "seller": "seller-1", "cat": "Gmail", "stock": 0},
-            {"id": "other-1", "seller": "seller-2", "cat": "TikTok", "stock": 1},
+            {"id": "other-1", "seller": "seller-2", "cat": "TikTok", "stock": 1, "account_credentials_enc": "encrypted"},
             {"id": "admin-1", "seller": None, "cat": "Facebook", "stock": 1},
         ]
         with patch.object(bot, "get_products", return_value=products):
