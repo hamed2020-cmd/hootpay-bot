@@ -107,6 +107,26 @@ class MarketplaceCurrencyTests(unittest.TestCase):
                 "recovery": "recovery@example.com"
             })
 
+    def test_seller_conversation_state_is_encrypted_at_rest(self):
+        stored = {}
+        with patch.object(bot, "BOOMPAY_ENCRYPTION_SECRET", "test-secret-" + "x" * 40), \
+             patch.object(bot, "db_set", side_effect=lambda key, value: stored.update(key=key, value=value)), \
+             patch.object(bot, "db_get", side_effect=lambda key, default=None: stored.get("value", default)):
+            bot.save_state("seller", {
+                "step": "sell_password", "platform": "Facebook",
+                "username": "private-user", "password": "private-password",
+                "recovery": "private-recovery"
+            })
+            saved = stored["value"]
+            self.assertNotIn("username", saved)
+            self.assertNotIn("password", saved)
+            self.assertNotIn("recovery", saved)
+            self.assertNotIn("private-password", json.dumps(saved))
+            restored = bot.get_state("seller")
+        self.assertEqual(restored["username"], "private-user")
+        self.assertEqual(restored["password"], "private-password")
+        self.assertEqual(restored["recovery"], "private-recovery")
+
     def test_pending_seller_credentials_are_encrypted_before_redis_storage(self):
         class FakeRedis:
             args = None
