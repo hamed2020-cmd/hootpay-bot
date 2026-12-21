@@ -1600,11 +1600,21 @@ def reserve_boompay_order_atomic(uid, product, oid, catalog_version, customer_da
     if not redis or REDIS_DOWN:
         return None, "database"
     try:
+        wallet_currency = get_user_currency(str(uid))
+        if wallet_currency not in ("EGP", "USD"):
+            return None, "currency"
+        if wallet_currency == "EGP":
+            wallet_fx_rate, wallet_fx_date = 1.0, ""
+        else:
+            quote = get_usd_egp_rate_cached()
+            if not quote:
+                return None, "fx_unavailable"
+            wallet_fx_rate, wallet_fx_date = quote["rate"], quote["date"]
         get_user(str(uid))
         result = redis.eval(
             BOOMPAY_RESERVE_LUA,
             keys=[f"hootpay:user:{uid}", BOOMPAY_PENDING_KEY, BOOMPAY_CATALOG_KEY],
-            args=[str(uid), json.dumps(product, ensure_ascii=False), str(oid), str(int(time.time())), str(catalog_version), provider_idempotency_key(oid), str(customer_data_enc), json.dumps(product.get("required_fields") or [], ensure_ascii=False)]
+            args=[str(uid), json.dumps(product, ensure_ascii=False), str(oid), str(int(time.time())), str(catalog_version), provider_idempotency_key(oid), str(customer_data_enc), json.dumps(product.get("required_fields") or [], ensure_ascii=False), wallet_currency, str(wallet_fx_rate), str(wallet_fx_date)]
         )
         if isinstance(result, bytes): result = result.decode()
         if isinstance(result, str):
@@ -1632,7 +1642,7 @@ def reserve_boompay_order_atomic(uid, product, oid, catalog_version, customer_da
                 try: result = int(result)
                 except Exception: return None, "failed"
         code = int(result)
-        return None, {-1:"balance", -2:"duplicate", -3:"database"}.get(code, "failed")
+        return None, {-1:"balance", -2:"duplicate", -3:"database", -4:"currency", -5:"fx_unavailable"}.get(code, "failed")
     except Exception:
         print("BOOMPAY RESERVATION FAILED")
         return None, "database"
@@ -1653,7 +1663,16 @@ for _,v in ipairs(pending) do
     return -2
   end
 end
-local price=tonumber(product.customer_price_egp) or 0
+local provider_price_egp=tonumber(product.customer_price_egp) or 0
+if provider_price_egp<=0 then return -3 end
+local wallet_currency=tostring(user.wallet_currency or '')
+if wallet_currency~=ARGV[9] or (wallet_currency~='EGP' and wallet_currency~='USD') then return -4 end
+local wallet_fx_rate=tonumber(ARGV[10]) or 0
+local price=provider_price_egp
+if wallet_currency=='USD' then
+ if wallet_fx_rate<=0 then return -5 end
+ price=math.floor((provider_price_egp/wallet_fx_rate)*100+0.5)/100
+end
 if price<=0 then return -3 end
 local topup=tonumber(user.topup) or 0
 local earnings=tonumber(user.earnings) or 0
@@ -1666,7 +1685,8 @@ user.held=math.floor(((tonumber(user.held) or 0)+price)*100+0.5)/100
 local order={oid=ARGV[3],uid=ARGV[1],provider='boompay',
  provider_id=tostring(product.provider_id),name=tostring(product.name or product.provider_id),
  provider_usd=tostring(product.price_usd),fx_rate=tostring(product.fx_rate),
- fx_date=tostring(product.fx_date),margin_percent=5,price=price,
+ fx_date=tostring(product.fx_date),margin_percent=5,price=price,price_currency=wallet_currency,
+ provider_price_egp=provider_price_egp,wallet_fx_rate=wallet_fx_rate,wallet_fx_date=ARGV[11],
  delivery_type=tostring(product.delivery_type or ''),input_key=tostring(product.input_key or ''),
  required_fields_json=ARGV[8],
  use_top=use_top,use_earn=use_earn,status='awaiting_manual_fulfillment',
