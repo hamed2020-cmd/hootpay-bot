@@ -55,6 +55,38 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
             product_currency, seller_id, expected_price,
         )
 
+    def test_regular_platform_product_sales_are_tracked_only_after_successful_settlement(self):
+        user_key = self.prefix + ":regular-buyer"
+        pending_key = self.prefix + ":regular-pending"
+        products_key = self.prefix + ":regular-products"
+        marker_key = self.prefix + ":regular-marker"
+        sales_key = self.prefix + ":regular-sales:USD"
+        self.addCleanup(self.client.delete, user_key, pending_key, products_key,
+                        marker_key, sales_key)
+        self.client.set(user_key, json.dumps({
+            "wallet_currency": "USD", "held": 12, "topup": 0,
+            "earnings": 0, "orders": []
+        }))
+        self.client.set(pending_key, json.dumps([{
+            "oid": "regular-order", "uid": "regular-buyer", "pid": "service-1",
+            "name": "Platform service", "price": 12, "buyer_currency": "USD",
+            "use_top": 12, "use_earn": 0
+        }]))
+        self.client.set(products_key, json.dumps([{"id": "service-1", "stock": 0}]))
+        result = self.client.eval(
+            bot.REGULAR_ORDER_SETTLEMENT_LUA, 5,
+            marker_key, pending_key, user_key, products_key, sales_key,
+            "regular-order", "done", "", "", "regular-buyer", "service-1", "12"
+        )
+        self.assertEqual(result, 1)
+        self.assertEqual(float(self.client.get(sales_key)), 12)
+        self.assertEqual(self.client.eval(
+            bot.REGULAR_ORDER_SETTLEMENT_LUA, 5,
+            marker_key, pending_key, user_key, products_key, sales_key,
+            "regular-order", "done", "", "", "regular-buyer", "service-1", "12"
+        ), 2)
+        self.assertEqual(float(self.client.get(sales_key)), 12)
+
     def test_egp_listing_is_reserved_in_usd_and_settled_in_seller_currency(self):
         raw = self.purchase()
         order = json.loads(raw)
