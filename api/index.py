@@ -7510,7 +7510,7 @@ def admin_panel(chat_id):
     ])
 
 def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
-    admin_prefixes = ("admin_","mrestock:","mrestock_confirm:","adisp_release:","adisp_refund:","adisp_view:","aescrow_view:","aescrow_retry:","account_edit:","account_delete_confirm:","account_delete:","bp_admin_","bp_admin_done:","bp_admin_no:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
+    admin_prefixes = ("admin_","mrestock:","mrestock_confirm:","mrestock_status:","adisp_release:","adisp_refund:","adisp_view:","aescrow_view:","aescrow_retry:","account_edit:","account_delete_confirm:","account_delete:","bp_admin_","bp_admin_done:","bp_admin_no:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
     if data.startswith(admin_prefixes) and not is_admin(uid):
         edit(chat_id, msg_id, "❌ انت مش أدمن.")
         return
