@@ -4000,15 +4000,15 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 if rollback==1:
                     edit(chat_id,msg_id,"⚠️ تعذر جدولة ضمان الـ24 ساعة. تم إلغاء الشراء وإرجاع المبلغ بالكامل؛ لم يتم تسليم الحساب.")
                     return
-                send(ADMIN_ID,f"🚨 تعذر جدولة ضمان الحساب {esc(order.get('oid'))} وفشل الإلغاء الآمن. راجع الطلب فورًا.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
+                send(ADMIN_ID,f"🚨 تعذر جدولة ضمان الحساب {esc(order.get('oid'))} وفشل الإلغاء الآمن.\\n🆔 <b>ID المشتري:</b> <code>{esc(order.get('uid','غير متاح'))}</code>\\n🆔 <b>ID البائع:</b> <code>{esc(order.get('seller','غير متاح'))}</code>\\nراجع الطلب فورًا.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
             elif scheduled=="uncertain":
-                send(ADMIN_ID,f"⚠️ نتيجة جدولة ضمان الحساب {esc(order.get('oid'))} غير مؤكدة. اضغط لإعادة الجدولة الآمنة أو تحقق من QStash.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
+                send(ADMIN_ID,f"⚠️ نتيجة جدولة ضمان الحساب {esc(order.get('oid'))} غير مؤكدة.\\n🆔 <b>ID المشتري:</b> <code>{esc(order.get('uid','غير متاح'))}</code>\\n🆔 <b>ID البائع:</b> <code>{esc(order.get('seller','غير متاح'))}</code>\\nاضغط لإعادة الجدولة الآمنة أو تحقق من QStash.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
             edit(chat_id,msg_id,"✅ <b>تم شراء الحساب وحجز المبلغ في الضمان لمدة 24 ساعة.</b>\n\nبيانات الحساب أصبحت متاحة في «📋 طلباتي». يمكنك الإبلاغ عن مشكلة خلال مدة الضمان.")
             send(str(order["seller"]),f"💰 تم بيع حسابك {esc(order['name'])}. مستحقاتك محجوزة لمدة 24 ساعة حتى انتهاء الضمان، والعمولة 10%.")
             send(ADMIN_ID,f"🔐 <b>بيع حساب بضمان 24 ساعة</b>\nالحساب: {esc(order['name'])}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالمبلغ: {esc(format_currency_amount(order['price'],order.get('buyer_currency','EGP')))}\nينتهي الضمان: {esc(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime(order['escrow_until'])))}\nالطلب: <code>{esc(order['oid'])}</code>")
         else:
             edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\\n\\n🛒 {esc(order['name'])}\\n💰 {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
-            send(ADMIN_ID, f"📦 <b>طلب شراء جديد</b>\\n\\n🛒 {esc(order['name'])}\\n💰 المشتري: {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\\n💵 البائع: {esc(format_currency_amount(order.get('seller_gross',order['price']), order.get('seller_currency','EGP')))}\\n🆔 ID العميل: {esc(uid)}\\n📦 ID المنتج: {esc(pid)}")
+            send(ADMIN_ID, f"📦 <b>طلب شراء جديد</b>\\n\\n🆔 <b>ID المشتري:</b> <code>{esc(uid)}</code>\\n🛒 {esc(order['name'])}\\n💰 المشتري: {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\\n💵 البائع: {esc(format_currency_amount(order.get('seller_gross',order['price']), order.get('seller_currency','EGP')))}\\n🆔 ID العميل: {esc(uid)}\\n📦 ID المنتج: {esc(pid)}")
     elif data=="menu_topup":
         if get_user_currency(uid) != "EGP":
             edit(chat_id, msg_id, "🌍 شحن المحافظ بالدولار غير متاح حاليًا؛ لم يتم عرض وسائل شحن مصرية على حسابك."); return
@@ -4044,7 +4044,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         kb=[]
         for item in lst:
             oid=str(item["oid"])
-            kb.append([{"text":f"✅ قبول {esc(item.get('platform',''))} - {esc(format_currency_amount(item.get('price',0),item.get('price_currency','EGP')))}","callback_data":f"as_ok:{oid}"},{"text":"❌ رفض","callback_data":f"as_no:{oid}"}])
+            kb.append([{"text":f"✅ قبول {esc(item.get('platform',''))} - {esc(format_currency_amount(item.get('price',0),item.get('price_currency','EGP')))} — 🆔 {esc(item.get('uid','غير متاح'))}","callback_data":f"as_ok:{oid}"},{"text":"❌ رفض","callback_data":f"as_no:{oid}"}])
         edit(chat_id, msg_id, "⏳ <b>بيع معلق:</b>", kb)
         for item in lst:
             credentials=decrypt_account_credentials(item.get("credentials_enc")) or {}
@@ -4090,7 +4090,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         kb=[]
         for item in lst:
             oid=str(item["oid"])
-            kb.append([{"text":f"✅ {esc(item['amount'])} ج - {esc(item['uid'])}","callback_data":f"at_ok:{oid}"},{"text":"❌","callback_data":f"at_no:{oid}"}])
+            kb.append([{"text":f"✅ شحن {esc(item['amount'])} ج — 🆔 {esc(item.get('uid','غير متاح'))}","callback_data":f"at_ok:{oid}"},{"text":"❌","callback_data":f"at_no:{oid}"}])
         edit(chat_id, msg_id, "⏳ <b>شحن معلق:</b>", kb)
     elif data.startswith("at_ok:") or data.startswith("at_no:"):
         if not redis or REDIS_DOWN:
@@ -4117,7 +4117,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         kb=[]
         for item in lst:
             oid=str(item["oid"])
-            kb.append([{"text":f"✅ {esc(item['amount'])} ج - {esc(item['uid'])}","callback_data":f"aw_ok:{oid}"},{"text":"❌","callback_data":f"aw_no:{oid}"}])
+            kb.append([{"text":f"✅ سحب {esc(item['amount'])} ج — 🆔 {esc(item.get('uid','غير متاح'))}","callback_data":f"aw_ok:{oid}"},{"text":"❌","callback_data":f"aw_no:{oid}"}])
         edit(chat_id, msg_id, "⏳ <b>طلبات سحب معلقة:</b>\n\n⚠️ <b>مهم:</b> حوّل المبلغ يدويًا للمستخدم أولًا، وبعد نجاح التحويل فقط اضغط زر التأكيد. زر التأكيد يسجل إتمام السحب ولا ينفذ تحويلًا ماليًا تلقائيًا.", kb)
     elif data.startswith("aw_ok:") or data.startswith("aw_no:"):
         if not redis or REDIS_DOWN:
@@ -4544,7 +4544,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             return
         clear_state(uid)
         send(chat_id, f"⏳ اتبعت للأدمن وفي انتظار التأكيد.\n\nلو مستعجل تواصل مع الدعم: {SUPPORT}")
-        send(ADMIN_ID, f"💰 شحن جديد\nمن: {esc(uid)}\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nإثبات: {esc(text[:100])}")
+        send(ADMIN_ID, f"💰 شحن جديد\n🆔 <b>ID المستخدم:</b> <code>{esc(uid)}</code>\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nإثبات: {esc(text[:100])}")
     elif step=="sell_platform":
         found=find_cat(text, include_hidden=False)
         if not found:
@@ -4585,7 +4585,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             return
         clear_state(uid)
         send(chat_id, "⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>\n⚠ غير الباسورد بعد البيع، ومتشاركش باسوردك الحقيقي في أي مكان تاني.")
-        send(ADMIN_ID, f"💸 <b>طلب بيع حساب جديد في انتظار المراجعة</b>\nالمنصة: {esc(st.get('platform',''))}\nالسعر: {esc(format_currency_amount(st.get('price',0),get_user_currency(uid) or 'EGP'))}\nالبائع: {esc(uid)}\nافتح قسم البيع المعلق من لوحة الأدمن لمراجعة البيانات المشفرة.")
+        send(ADMIN_ID, f"💸 <b>طلب بيع حساب جديد في انتظار المراجعة</b>\n🆔 <b>ID البائع:</b> <code>{esc(uid)}</code>\nالمنصة: {esc(st.get('platform',''))}\nالسعر: {esc(format_currency_amount(st.get('price',0),get_user_currency(uid) or 'EGP'))}\nالبائع: {esc(uid)}\nافتح قسم البيع المعلق من لوحة الأدمن لمراجعة البيانات المشفرة.")
     elif step=="withdraw_amount":
         raw_amount=text.strip()
         if not raw_amount.isdecimal():
@@ -4622,7 +4622,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             return
         clear_state(uid)
         send(chat_id, "⏳ اتبعت للأدمن وتم حجز المبلغ من أرباحك.")
-        send(ADMIN_ID, f"🏧 سحب\nمن: {esc(uid)}\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nالرقم: {esc(text.strip()[:20])}")
+        send(ADMIN_ID, f"🏧 سحب\n🆔 <b>ID المستخدم:</b> <code>{esc(uid)}</code>\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nالرقم: {esc(text.strip()[:20])}")
     elif step=="add_name": st["name"]=text.strip()[:80]; st["step"]="add_cat"; save_state(uid, st); send(chat_id, "ابعت اسم القسم بالانجليزي؟ مثال: TikTok"); return
     elif step=="add_cat":
         found=find_cat(text, include_hidden=True)
@@ -8210,15 +8210,15 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 if rollback==1:
                     edit(chat_id,msg_id,"⚠️ تعذر جدولة ضمان الـ24 ساعة. تم إلغاء الشراء وإرجاع المبلغ بالكامل؛ لم يتم تسليم الحساب.")
                     return
-                send(ADMIN_ID,f"🚨 تعذر جدولة ضمان الحساب {esc(order.get('oid'))} وفشل الإلغاء الآمن. راجع الطلب فورًا.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
+                send(ADMIN_ID,f"🚨 تعذر جدولة ضمان الحساب {esc(order.get('oid'))} وفشل الإلغاء الآمن.\\n🆔 <b>ID المشتري:</b> <code>{esc(order.get('uid','غير متاح'))}</code>\\n🆔 <b>ID البائع:</b> <code>{esc(order.get('seller','غير متاح'))}</code>\\nراجع الطلب فورًا.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
             elif scheduled=="uncertain":
-                send(ADMIN_ID,f"⚠️ نتيجة جدولة ضمان الحساب {esc(order.get('oid'))} غير مؤكدة. اضغط لإعادة الجدولة الآمنة أو تحقق من QStash.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
+                send(ADMIN_ID,f"⚠️ نتيجة جدولة ضمان الحساب {esc(order.get('oid'))} غير مؤكدة.\\n🆔 <b>ID المشتري:</b> <code>{esc(order.get('uid','غير متاح'))}</code>\\n🆔 <b>ID البائع:</b> <code>{esc(order.get('seller','غير متاح'))}</code>\\nاضغط لإعادة الجدولة الآمنة أو تحقق من QStash.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
             edit(chat_id,msg_id,"✅ <b>تم شراء الحساب وحجز المبلغ في الضمان لمدة 24 ساعة.</b>\n\nبيانات الحساب أصبحت متاحة في «📋 طلباتي». يمكنك الإبلاغ عن مشكلة خلال مدة الضمان.")
             send(str(order["seller"]),f"💰 تم بيع حسابك {esc(order['name'])}. مستحقاتك محجوزة لمدة 24 ساعة حتى انتهاء الضمان، والعمولة 10%.")
             send(ADMIN_ID,f"🔐 <b>بيع حساب بضمان 24 ساعة</b>\nالحساب: {esc(order['name'])}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالمبلغ: {esc(format_currency_amount(order['price'],order.get('buyer_currency','EGP')))}\nينتهي الضمان: {esc(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime(order['escrow_until'])))}\nالطلب: <code>{esc(order['oid'])}</code>")
         else:
             edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\\n\\n🛒 {esc(order['name'])}\\n💰 {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
-            send(ADMIN_ID, f"📦 <b>طلب شراء جديد</b>\\n\\n🛒 {esc(order['name'])}\\n💰 المشتري: {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\\n💵 البائع: {esc(format_currency_amount(order.get('seller_gross',order['price']), order.get('seller_currency','EGP')))}\\n🆔 ID العميل: {esc(uid)}\\n📦 ID المنتج: {esc(pid)}")
+            send(ADMIN_ID, f"📦 <b>طلب شراء جديد</b>\\n\\n🆔 <b>ID المشتري:</b> <code>{esc(uid)}</code>\\n🛒 {esc(order['name'])}\\n💰 المشتري: {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\\n💵 البائع: {esc(format_currency_amount(order.get('seller_gross',order['price']), order.get('seller_currency','EGP')))}\\n🆔 ID العميل: {esc(uid)}\\n📦 ID المنتج: {esc(pid)}")
     elif data=="menu_topup":
         if get_user_currency(uid) != "EGP":
             edit(chat_id, msg_id, "🌍 شحن المحافظ بالدولار غير متاح حاليًا؛ لم يتم عرض وسائل شحن مصرية على حسابك."); return
@@ -8254,7 +8254,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         kb=[]
         for item in lst:
             oid=str(item["oid"])
-            kb.append([{"text":f"✅ قبول {esc(item.get('platform',''))} - {esc(format_currency_amount(item.get('price',0),item.get('price_currency','EGP')))}","callback_data":f"as_ok:{oid}"},{"text":"❌ رفض","callback_data":f"as_no:{oid}"}])
+            kb.append([{"text":f"✅ قبول {esc(item.get('platform',''))} - {esc(format_currency_amount(item.get('price',0),item.get('price_currency','EGP')))} — 🆔 {esc(item.get('uid','غير متاح'))}","callback_data":f"as_ok:{oid}"},{"text":"❌ رفض","callback_data":f"as_no:{oid}"}])
         edit(chat_id, msg_id, "⏳ <b>بيع معلق:</b>", kb)
         for item in lst:
             credentials=decrypt_account_credentials(item.get("credentials_enc")) or {}
@@ -8300,7 +8300,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         kb=[]
         for item in lst:
             oid=str(item["oid"])
-            kb.append([{"text":f"✅ {esc(item['amount'])} ج - {esc(item['uid'])}","callback_data":f"at_ok:{oid}"},{"text":"❌","callback_data":f"at_no:{oid}"}])
+            kb.append([{"text":f"✅ شحن {esc(item['amount'])} ج — 🆔 {esc(item.get('uid','غير متاح'))}","callback_data":f"at_ok:{oid}"},{"text":"❌","callback_data":f"at_no:{oid}"}])
         edit(chat_id, msg_id, "⏳ <b>شحن معلق:</b>", kb)
     elif data.startswith("at_ok:") or data.startswith("at_no:"):
         if not redis or REDIS_DOWN:
@@ -8327,7 +8327,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         kb=[]
         for item in lst:
             oid=str(item["oid"])
-            kb.append([{"text":f"✅ {esc(item['amount'])} ج - {esc(item['uid'])}","callback_data":f"aw_ok:{oid}"},{"text":"❌","callback_data":f"aw_no:{oid}"}])
+            kb.append([{"text":f"✅ سحب {esc(item['amount'])} ج — 🆔 {esc(item.get('uid','غير متاح'))}","callback_data":f"aw_ok:{oid}"},{"text":"❌","callback_data":f"aw_no:{oid}"}])
         edit(chat_id, msg_id, "⏳ <b>طلبات سحب معلقة:</b>\n\n⚠️ <b>مهم:</b> حوّل المبلغ يدويًا للمستخدم أولًا، وبعد نجاح التحويل فقط اضغط زر التأكيد. زر التأكيد يسجل إتمام السحب ولا ينفذ تحويلًا ماليًا تلقائيًا.", kb)
     elif data.startswith("aw_ok:") or data.startswith("aw_no:"):
         if not redis or REDIS_DOWN:
@@ -8809,7 +8809,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             return
         clear_state(uid)
         send(chat_id, f"⏳ اتبعت للأدمن وفي انتظار التأكيد.\n\nلو مستعجل تواصل مع الدعم: {SUPPORT}")
-        send(ADMIN_ID, f"💰 شحن جديد\nمن: {esc(uid)}\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nإثبات: {esc(text[:100])}")
+        send(ADMIN_ID, f"💰 شحن جديد\n🆔 <b>ID المستخدم:</b> <code>{esc(uid)}</code>\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nإثبات: {esc(text[:100])}")
     elif step=="sell_platform":
         found=find_cat(text, include_hidden=False)
         if not found:
@@ -8850,7 +8850,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             return
         clear_state(uid)
         send(chat_id, "⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>\n⚠ غير الباسورد بعد البيع، ومتشاركش باسوردك الحقيقي في أي مكان تاني.")
-        send(ADMIN_ID, f"💸 <b>طلب بيع حساب جديد في انتظار المراجعة</b>\nالمنصة: {esc(st.get('platform',''))}\nالسعر: {esc(format_currency_amount(st.get('price',0),get_user_currency(uid) or 'EGP'))}\nالبائع: {esc(uid)}\nافتح قسم البيع المعلق من لوحة الأدمن لمراجعة البيانات المشفرة.")
+        send(ADMIN_ID, f"💸 <b>طلب بيع حساب جديد في انتظار المراجعة</b>\n🆔 <b>ID البائع:</b> <code>{esc(uid)}</code>\nالمنصة: {esc(st.get('platform',''))}\nالسعر: {esc(format_currency_amount(st.get('price',0),get_user_currency(uid) or 'EGP'))}\nالبائع: {esc(uid)}\nافتح قسم البيع المعلق من لوحة الأدمن لمراجعة البيانات المشفرة.")
     elif step=="withdraw_amount":
         raw_amount=text.strip()
         if not raw_amount.isdecimal():
@@ -8887,7 +8887,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             return
         clear_state(uid)
         send(chat_id, "⏳ اتبعت للأدمن وتم حجز المبلغ من أرباحك.")
-        send(ADMIN_ID, f"🏧 سحب\nمن: {esc(uid)}\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nالرقم: {esc(text.strip()[:20])}")
+        send(ADMIN_ID, f"🏧 سحب\n🆔 <b>ID المستخدم:</b> <code>{esc(uid)}</code>\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nالرقم: {esc(text.strip()[:20])}")
     elif step=="add_name": st["name"]=text.strip()[:80]; st["step"]="add_cat"; save_state(uid, st); send(chat_id, "ابعت اسم القسم بالانجليزي؟ مثال: TikTok"); return
     elif step=="add_cat":
         found=find_cat(text, include_hidden=True)
