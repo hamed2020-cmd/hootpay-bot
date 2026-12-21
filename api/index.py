@@ -6702,7 +6702,7 @@ end
 local ok_item, item = pcall(cjson.decode, ARGV[1])
 if not ok_item or type(item) ~= 'table' then return -1 end
 table.insert(items, 1, item)
-while #items > 50 do table.remove(items) end
+while #items > 5 do table.remove(items) end
 redis.call('SET', KEYS[1], cjson.encode(items))
 return #items
 """
@@ -6777,7 +6777,7 @@ def show_user_notifications(chat_id, uid, page=0, message_id=None):
             send(chat_id, text_value)
         return
     notifications = get_user_notifications(uid)
-    page_size = 10
+    page_size = 5
     page_count = max(1, (len(notifications) + page_size - 1) // page_size)
     try:
         page = max(0, min(int(page), page_count - 1))
