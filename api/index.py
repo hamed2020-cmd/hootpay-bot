@@ -1151,7 +1151,14 @@ UI_TRANSLATIONS = {
 "اتخصمت من رصيدك": {"en":"was deducted from your balance","fr":"a été déduit de votre solde","de":"wurde von deinem Guthaben abgezogen","es":"se descontó de tu saldo","tr":"bakiyenizden düşüldü","pt":"foi descontado do seu saldo","ru":"списано с вашего баланса"},
 "في انتظار التنفيذ اليدوي من الإدارة.": {"en":"Awaiting manual fulfillment by the administrator.","fr":"En attente de traitement manuel par l’administrateur.","de":"Wartet auf manuelle Ausführung durch den Administrator.","es":"Pendiente de ejecución manual por parte del administrador.","tr":"Yönetici tarafından manuel işlem bekleniyor.","pt":"Aguardando execução manual pelo administrador.","ru":"Ожидает ручного выполнения администратором."},
 "🛒 <b>المنتج:</b>": {"en":"🛒 <b>Product:</b>","fr":"🛒 <b>Produit :</b>","de":"🛒 <b>Produkt:</b>","es":"🛒 <b>Producto:</b>","tr":"🛒 <b>Ürün:</b>","pt":"🛒 <b>Produto:</b>","ru":"🛒 <b>Товар:</b>"},
-"💰 <b>المبلغ على المشتري:</b>": {"en":"💰 <b>Buyer amount:</b>","fr":"💰 <b>Montant pour l’acheteur :</b>","de":"💰 <b>Betrag für Käufer:</b>","es":"💰 <b>Importe para el comprador:</b>","tr":"💰 <b>Alıcı tutarı:</b>","pt":"💰 <b>Valor para o comprador:</b>","ru":"💰 <b>Сумма для покупателя:</b>"}
+"💰 <b>المبلغ على المشتري:</b>": {"en":"💰 <b>Buyer amount:</b>","fr":"💰 <b>Montant pour l’acheteur :</b>","de":"💰 <b>Betrag für Käufer:</b>","es":"💰 <b>Importe para el comprador:</b>","tr":"💰 <b>Alıcı tutarı:</b>","pt":"💰 <b>Valor para o comprador:</b>","ru":"💰 <b>Сумма для покупателя:</b>"},
+"الحالة: في انتظار التنفيذ اليدوي من الإدارة.": {"en":"Status: Awaiting manual fulfillment by the administrator.","fr":"Statut : en attente de traitement manuel par l’administrateur.","de":"Status: Wartet auf manuelle Ausführung durch den Administrator.","es":"Estado: pendiente de ejecución manual por parte del administrador.","tr":"Durum: yönetici tarafından manuel işlem bekleniyor.","pt":"Status: aguardando execução manual pelo administrador.","ru":"Статус: ожидает ручного выполнения администратором."},
+"📦 <b>طلب BoomPay يدوي جديد</b>": {"en":"📦 <b>New manual BoomPay order</b>","fr":"📦 <b>Nouvelle commande BoomPay manuelle</b>","de":"📦 <b>Neue manuelle BoomPay-Bestellung</b>","es":"📦 <b>Nuevo pedido manual de BoomPay</b>","tr":"📦 <b>Yeni manuel BoomPay siparişi</b>","pt":"📦 <b> novo pedido manual do BoomPay</b>","ru":"📦 <b>Новый заказ BoomPay для ручной обработки</b>"},
+"سعر العميل: ": {"en":"Customer price: ","fr":"Prix client : ","de":"Kundenpreis: ","es":"Precio del cliente: ","tr":"Müşteri fiyatı: ","pt":"Preço do cliente: ","ru":"Цена клиента: "},
+"العميل: ": {"en":"Customer: ","fr":"Client : ","de":"Kunde: ","es":"Cliente: ","tr":"Müşteri: ","pt":"Cliente: ","ru":"Клиент: "},
+"تكلفة المزود: ": {"en":"Provider cost: ","fr":"Coût fournisseur : ","de":"Anbieterkosten: ","es":"Coste del proveedor: ","tr":"Sağlayıcı maliyeti: ","pt":"Custo do provedor: ","ru":"Стоимость поставщика: "},
+"مرجع تحويل محفظة العميل: ": {"en":"Customer wallet conversion rate: ","fr":"Taux de conversion du portefeuille client : ","de":"Umrechnungskurs der Kunden-Wallet: ","es":"Tipo de cambio de la billetera del cliente: ","tr":"Müşteri cüzdanı dönüşüm kuru: ","pt":"Taxa de conversão da carteira do cliente: ","ru":"Курс конвертации кошелька клиента: "},
+"بيانات العميل محفوظة مشفرة.": {"en":"Customer data is stored encrypted.","fr":"Les données du client sont stockées sous forme chiffrée.","de":"Kundendaten werden verschlüsselt gespeichert.","es":"Los datos del cliente se almacenan cifrados.","tr":"Müşteri verileri şifrelenmiş olarak saklanır.","pt":"Os dados do cliente são armazenados criptografados.","ru":"Данные клиента хранятся в зашифрованном виде."}
 }
 def telegram_language(uid):
     if uid is None or str(uid).strip() == "":
@@ -9398,7 +9405,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
                 clear_state(uid); send(chat_id,"⚠️ تعذر تشفير البيانات بأمان. لم يتم حجز أي مبلغ."); return
             st.pop("values",None); st["values_enc"]=encrypted_values
             st["field_index"]=field_index; save_state(uid,st)
-            send(chat_id,f"📝 اكتب قيمة: <b>{esc(fields[field_index])}</b>"); return
+            send(chat_id, localize_telegram_payload(uid, "📝 اكتب قيمة: <b>") + esc(fields[field_index]) + "</b>"); return
         version=str(st.get("catalog_version","")); products=snapshot.get("products",[]) if snapshot else []
         try: product_index=int(st.get("product_index",-1))
         except (TypeError,ValueError): product_index=-1
@@ -9426,7 +9433,10 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ.","scheduler":"⚠️ تعذر تشغيل التنفيذ التلقائي، وتم إلغاء الحجز وإرجاع المبلغ.","scheduler_rollback_failed":"⚠️ تعذر تشغيل التنفيذ التلقائي أو تأكيد الاسترداد. طلبك يحتاج مراجعة الدعم؛ لا تعاود الشراء.","scheduler_uncertain":"⏳ تعذر تأكيد استجابة نظام التنفيذ. تم الاحتفاظ بالحجز لحين التحقق؛ لا تعاود الشراء."}
             send(chat_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
         clear_state(uid)
-        send(chat_id,"✅ تم استلام طلبك وحجز "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+".\\nالمنتج: "+esc(order["name"])+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.")
+        send(chat_id, localize_telegram_payload(uid, "تم استلام طلبك وحجز ") + esc(format_currency_amount(order["price"], order.get("price_currency", "EGP"))) + ".\\n"
+             + localize_telegram_payload(uid, "المنتج: ") + esc(order["name"]) + "\\n"
+             + localize_telegram_payload(uid, "رقم الطلب: ") + "<code>" + esc(order["oid"]) + "</code>\\n"
+             + localize_telegram_payload(uid, "الحالة: في انتظار التنفيذ اليدوي من الإدارة."))
         send(ADMIN_ID,"📦 <b>طلب BoomPay يدوي جديد</b>\\nالمنتج: "+esc(order["name"])+"\\nسعر العميل: "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+"\\nالعميل: "+esc(uid)+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nتكلفة المزود: $"+esc(order["provider_usd"])+"\\nمرجع تحويل محفظة العميل: "+esc(order.get("wallet_fx_rate",1))+" بتاريخ "+esc(order.get("wallet_fx_date",""))+"\\nبيانات العميل محفوظة مشفرة.")
         return
     if step=="boompay_base_url":
