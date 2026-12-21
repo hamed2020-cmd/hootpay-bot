@@ -309,7 +309,8 @@ class MarketplaceCurrencyTests(unittest.TestCase):
         message = send_message.call_args.args[1]
         self.assertIn("المحادثة الخاصة", message)
         self.assertNotIn("encrypted-secret", message)
-        self.assertNotIn("بيانات الحساب", message)
+        self.assertNotIn("اسم المستخدم:", message)
+        self.assertNotIn("كلمة المرور:", message)
 
     def test_account_public_card_is_allowlisted_and_hides_access_credentials(self):
         product = {
