@@ -2462,7 +2462,7 @@ def account_listing_in_stock(product):
         return False
 
 def get_account_products(category=None):
-    products = [p for p in get_all_account_products() if account_listing_in_stock(p)]
+    products = [p for p in get_all_account_products() if account_listing_in_stock(p) and p.get("account_credentials_enc")]
     if category is not None:
         products = [p for p in products if str(p.get("cat", "")).strip() == str(category).strip()]
     return products
