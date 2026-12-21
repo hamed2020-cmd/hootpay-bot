@@ -492,7 +492,15 @@ def _format_orders(bot, uid, client, user, query_text=""):
 
 def _format_financial_status(bot, uid, client, kind, query_text=""):
     key = "hootpay:pending_topup" if kind == "topup" else "hootpay:pending_withdraw"
-    items = _own_items(client, key, uid)
+    history = _read_json(client, f"hootpay:financial:history:{str(uid)}", [])
+    history = [item for item in history if isinstance(item, dict) and str(item.get("uid", "")) == str(uid)] if isinstance(history, list) else []
+    pending = _own_items(client, key, uid)
+    by_id = {str(item.get("oid") or item.get("order_id") or ""): item for item in history if item.get("oid") or item.get("order_id")}
+    for item in pending:
+        transaction_id = str(item.get("oid") or item.get("order_id") or "")
+        if transaction_id and transaction_id not in by_id:
+            by_id[transaction_id] = item
+    items = list(by_id.values())[-10:]
     reference = re.search(r"(?:#|\bID\s*[:#]?\s*|رقم\s*(?:العملية\s*)?)\s*([A-Za-z0-9_-]{4,80})", str(query_text or ""), re.IGNORECASE)
     if reference:
         requested = reference.group(1)

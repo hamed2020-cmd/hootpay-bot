@@ -6054,6 +6054,25 @@ for _,existing in ipairs(list) do
 end
 table.insert(list,item)
 redis.call('SET',KEYS[1],cjson.encode(list))
+
+local uid=tostring(item.uid or '')
+if uid ~= '' then
+    local history_key='hootpay:financial:history:' .. uid
+    local history_raw=redis.call('GET',history_key)
+    local history={}
+    if history_raw then
+        local ok,decoded=pcall(cjson.decode,history_raw)
+        if ok and type(decoded)=='table' then history=decoded end
+    end
+    table.insert(history,{
+        uid=uid,oid=tostring(item.oid or ''),kind='topup',
+        amount=amount,currency=currency,method=tostring(item.method or ''),
+        status='pending',created_at=item.created_at or item.time
+    })
+    while #history > 50 do table.remove(history,1) end
+    redis.call('SET',history_key,cjson.encode(history))
+end
+
 return 1
 """
 
@@ -6087,6 +6106,25 @@ table.insert(list,item)
 user.earnings=math.floor((earnings-amount)*100+0.5)/100
 redis.call('SET',KEYS[1],cjson.encode(user))
 redis.call('SET',KEYS[2],cjson.encode(list))
+
+local uid=tostring(item.uid or '')
+if uid ~= '' then
+    local history_key='hootpay:financial:history:' .. uid
+    local history_raw=redis.call('GET',history_key)
+    local history={}
+    if history_raw then
+        local ok,decoded=pcall(cjson.decode,history_raw)
+        if ok and type(decoded)=='table' then history=decoded end
+    end
+    table.insert(history,{
+        uid=uid,oid=tostring(item.oid or ''),kind='withdraw',
+        amount=amount,currency=currency,method=tostring(item.method or ''),
+        status='pending',created_at=item.created_at or item.time
+    })
+    while #history > 50 do table.remove(history,1) end
+    redis.call('SET',history_key,cjson.encode(history))
+end
+
 return 1
 """
 
@@ -6124,6 +6162,35 @@ end
 table.remove(list,idx)
 redis.call('SET',KEYS[2],cjson.encode(list))
 redis.call('SET',KEYS[1],action)
+
+local uid=tostring(item.uid or '')
+if uid ~= '' then
+    local history_key='hootpay:financial:history:' .. uid
+    local history_raw=redis.call('GET',history_key)
+    local history={}
+    if history_raw then
+        local ok,decoded=pcall(cjson.decode,history_raw)
+        if ok and type(decoded)=='table' then history=decoded end
+    end
+    local record=nil
+    for _,candidate in ipairs(history) do
+        if tostring(candidate.oid or '')==tostring(item.oid or '') then record=candidate break end
+    end
+    if not record then
+        record={
+            uid=uid,oid=tostring(item.oid or ''),kind=ARGV[3],
+            amount=tonumber(item.amount) or 0,
+            currency=string.upper(tostring(item.currency or item.price_currency or 'EGP')),
+            method=tostring(item.method or ''),
+            created_at=item.created_at or item.time
+        }
+        table.insert(history,record)
+    end
+    record.status=action=='approve' and 'approved' or 'rejected'
+    while #history > 50 do table.remove(history,1) end
+    redis.call('SET',history_key,cjson.encode(history))
+end
+
 return 1
 """
 

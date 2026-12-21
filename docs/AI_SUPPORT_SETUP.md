@@ -19,7 +19,7 @@ The AI support feature uses the existing Flask/Telegram webhook and existing Ups
 - The assistant cannot create/cancel orders, change balances, issue refunds, approve transactions, or change account data.
 - Conversation state and the last 16 messages are stored in Redis under hootpay:ai_support:* keys with a four-hour TTL. Private account-answer turns are retained for the session but filtered out before any later Groq request.
 - Successful support replies are limited to 10 per Telegram user per UTC day. A failed Groq request or failed Telegram delivery rolls back the reserved usage count.
-- The current bot data model keeps pending top-up/withdrawal records but does not expose a complete queryable history of completed financial transactions; the assistant says so rather than guessing.
+- New top-up and withdrawal submissions now create a bounded per-user financial history in the same Redis database; admin approve/reject actions update its status atomically with the existing financial review script. Existing completed transactions from before this feature cannot be reconstructed, so the assistant reports them as unavailable rather than guessing.
 
 ## Deployment checklist
 
