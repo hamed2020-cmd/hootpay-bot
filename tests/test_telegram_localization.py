@@ -89,5 +89,37 @@ class TelegramLocalizationTests(unittest.TestCase):
             self.assertEqual(bot.localize_telegram_payload("123", description), description)
 
 
+    def test_final_telegram_sender_applies_localization_and_newline_normalization(self):
+        response = type("Response", (), {"ok": True, "json": lambda self: {"ok": True}})()
+        with patch.object(bot, "get_user", return_value={"telegram_language_code": "fr"}), patch.object(
+            bot.requests, "post", return_value=response
+        ) as post:
+            self.assertTrue(bot.tg("sendMessage", {
+                "chat_id": 123,
+                "text": "افتح 🏠 القائمة لاختيار القسم والمنتج.\\n\\nلا توجد منتجات متاحة في هذا القسم.",
+                "reply_markup": {"inline_keyboard": [[{
+                    "text": "🛒 شراء الآن",
+                    "callback_data": "buy:product:7",
+                }]]},
+            }))
+        payload = post.call_args.kwargs["json"]
+        self.assertIn("Ouvrez 🏠 Accueil", payload["text"])
+        self.assertIn("\\n\\n", payload["text"])
+        self.assertNotIn("\\\\n", payload["text"])
+        button = payload["reply_markup"]["inline_keyboard"][0][0]
+        self.assertEqual(button["text"], "🛒 Acheter")
+        self.assertEqual(button["callback_data"], "buy:product:7")
+
+    def test_notification_text_is_localized_without_translating_admin_custom_message(self):
+        custom_message = "Your custom promotion: SUPER-SALE-20"
+        with patch.object(bot, "get_user", return_value={"telegram_language_code": "es"}):
+            payload = bot.localize_telegram_payload("123", {
+                "chat_id": 123,
+                "text": "🔔 <b>رسالة من إدارة Hoot Pay</b>\\n" + custom_message,
+            })
+        self.assertIn("Mensaje de la administración", payload["text"])
+        self.assertIn(custom_message, payload["text"])
+
+
 if __name__ == "__main__":
     unittest.main()
