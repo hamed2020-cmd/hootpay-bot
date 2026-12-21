@@ -1105,11 +1105,9 @@ def localize_telegram_payload(chat_id, value):
     if isinstance(value, list):
         return [localize_telegram_payload(chat_id, item) for item in value]
     if isinstance(value, str):
-        for source in sorted(UI_TRANSLATIONS, key=len, reverse=True):
-            replacement = UI_TRANSLATIONS[source].get(language)
-            if replacement:
-                value = value.replace(source, replacement)
-        return value
+        # Translate only complete bot-owned UI strings. Substring replacement can
+        # corrupt customer descriptions, credentials, product data, or admin-authored notices.
+        return UI_TRANSLATIONS.get(value, {}).get(language, value)
     return value
 
 def remember_telegram_language(uid, telegram_user):
