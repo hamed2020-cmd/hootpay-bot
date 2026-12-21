@@ -609,6 +609,16 @@ class UserNotificationTests(unittest.TestCase):
         self.assertFalse(item["read"])
         self.assertIn("while #items > 5", script)
 
+    def test_boompay_purchase_button_uses_user_language_and_wallet_price(self):
+        user = {"telegram_language_code": "ar"}
+        item = {"name": "CapCut Pro", "customer_price_egp": 165}
+        with patch.object(bot, "get_user", return_value=user), \
+             patch.object(bot, "get_user_currency", return_value="EGP"), \
+             patch.object(bot, "boompay_display_price", return_value="165.00 ج.م"):
+            buy, back = bot.localized_boompay_action_labels("123456", item)
+        self.assertEqual(buy, "🛒 شراء الآن • 165.00 ج.م")
+        self.assertEqual(back, "⬅️ رجوع للقسم")
+
     def test_restock_broadcast_message_is_localized_and_escapes_product_name(self):
         product = {"name": "ChatGPT <Business>"}
         ar, ar_button = bot._broadcast_product_text(product, "ar")
