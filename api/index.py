@@ -9640,31 +9640,31 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         return
     if step=="topup_amount":
         if get_user_currency(uid) != "EGP":
-            clear_state(uid); send(chat_id, "⚠️ وسائل الشحن الحالية متاحة لمحافظ الجنيه المصري فقط."); return
+            clear_state(uid); send(chat_id, localize_telegram_payload(uid, "⚠️ وسائل الشحن الحالية متاحة لمحافظ الجنيه المصري فقط.")); return
         amt=valid_amount(text)
-        minimum = get_minimum_topup("EGP")
-        if amt is None: send(chat_id, "اكتب مبلغًا صحيحًا أكبر من صفر."); return
+        minimum=get_minimum_topup("EGP")
+        if amt is None:
+            send(chat_id, localize_telegram_payload(uid, "اكتب مبلغًا صحيحًا أكبر من صفر.")); return
         if amt < minimum:
-            send(chat_id, f"❌ الحد الأدنى للشحن حاليًا {format_currency_amount(minimum, 'EGP')}. اكتب مبلغًا مساويًا له أو أكبر."); return
-            st["amount"]=amt; st["currency"]="EGP"; st["step"]="topup_proof"; save_state(uid, st)
-            num=VOD_NUMBER if st["method"]=="فودافون كاش" else ETS_NUMBER
-            send(chat_id, localize_telegram_payload(uid, "🟣 حول ") + esc(amt) + localize_telegram_payload(uid, " ج على الرقم ده:") + "\\n" + num + "\\n\\n" + localize_telegram_payload(uid, "بعد ما تحول، هتجيلك رسالة فيها رقم العملية، انسخه وابعته هنا:"))
+            send(chat_id, localize_telegram_payload(uid, "❌ الحد الأدنى للشحن حاليًا ") + format_currency_amount(minimum, "EGP") + ". " + localize_telegram_payload(uid, "اكتب مبلغًا مساويًا له أو أكبر.")); return
+        st["amount"]=amt; st["currency"]="EGP"; st["step"]="topup_proof"; save_state(uid, st)
+        num=VOD_NUMBER if st["method"]=="فودافون كاش" else ETS_NUMBER
+        send(chat_id, localize_telegram_payload(uid, "🟣 حول ") + esc(amt) + localize_telegram_payload(uid, " ج على الرقم ده:") + "\\n" + num + "\\n\\n" + localize_telegram_payload(uid, "بعد ما تحول، هتجيلك رسالة فيها رقم العملية، انسخه وابعته هنا:"))
     elif step=="topup_proof":
         if get_user_currency(uid) != "EGP":
-            clear_state(uid); send(chat_id, "⚠️ وسائل الشحن الحالية متاحة لمحافظ الجنيه المصري فقط."); return
-        current_minimum = get_minimum_topup("EGP")
+            clear_state(uid); send(chat_id, localize_telegram_payload(uid, "⚠️ وسائل الشحن الحالية متاحة لمحافظ الجنيه المصري فقط.")); return
+        current_minimum=get_minimum_topup("EGP")
         if float(st.get("amount") or 0) < current_minimum:
-            st["step"] = "topup_amount"
-            save_state(uid, st)
-            send(chat_id, f"⚠️ تم تحديث الحد الأدنى للشحن إلى {format_currency_amount(current_minimum, 'EGP')}. اكتب مبلغًا جديدًا مساويًا للحد أو أكبر.")
+            st["step"]="topup_amount"; save_state(uid, st)
+            send(chat_id, localize_telegram_payload(uid, "⚠️ تم تحديث الحد الأدنى للشحن إلى ") + format_currency_amount(current_minimum, "EGP") + ". " + localize_telegram_payload(uid, "اكتب مبلغًا جديدًا مساويًا للحد أو أكبر."))
             return
         item={"oid":uuid.uuid4().hex[:16],"uid":uid,"amount":st["amount"],"currency":st.get("currency","EGP"),"method":st["method"],"proof":text[:100]}
         if not submit_topup_atomic(item):
-            send(chat_id,"⚠️ طلب الشحن ده موجود بالفعل وفي انتظار المراجعة، أو تعذر الاتصال بقاعدة البيانات. راجع طلباتك قبل إعادة الإرسال.")
+            send(chat_id, localize_telegram_payload(uid, "⚠️ طلب الشحن ده موجود بالفعل وفي انتظار المراجعة، أو تعذر الاتصال بقاعدة البيانات. راجع طلباتك قبل إعادة الإرسال."))
             return
         clear_state(uid)
         send(chat_id, localize_telegram_payload(uid, "⏳ اتبعت للأدمن وفي انتظار التأكيد.") + "\\n\\n" + localize_telegram_payload(uid, "لو مستعجل تواصل مع الدعم: ") + SUPPORT)
-        send(ADMIN_ID, f"💰 شحن جديد\n🆔 <b>ID المستخدم:</b> <code>{esc(uid)}</code>\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nإثبات: {esc(text[:100])}")
+        send(ADMIN_ID, f"💰 شحن جديد\\n🆔 <b>ID المستخدم:</b> <code>{esc(uid)}</code>\\nالمبلغ: {esc(st['amount'])} ج\\nالطريقة: {esc(st['method'])}\\nإثبات: {esc(text[:100])}")
     elif step=="sell_platform":
         found=find_cat(text, include_hidden=False)
         if not found:
@@ -9672,70 +9672,81 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             send(chat_id, localize_telegram_payload(uid, "❌ مش لاقي قسم للمنصة دي.") + "\\n\\n"
                  + localize_telegram_payload(uid, "اكتب اسم منصة موجودة من الأقسام المتاحة:") + " "
                  + esc(", ".join(cats)) + "\\n\\n"
-                 + localize_telegram_payload(uid, "<b>1/6 - الحساب تابع لأي منصة؟</b>")); return
-            st["platform"]=found; st["step"]="sell_username"; save_state(uid, st)
-            send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n" + localize_telegram_payload(uid, "<b>2/6 - اليوزر أو الإيميل؟</b>"))
+                 + localize_telegram_payload(uid, "<b>1/6 - الحساب تابع لأي منصة؟</b>"))
+            return
+        st["platform"]=found; st["step"]="sell_username"; save_state(uid, st)
+        send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n" + localize_telegram_payload(uid, "<b>2/6 - اليوزر أو الإيميل؟</b>"))
     elif step=="sell_username":
         username=text.strip()
         if not username:
-            send(chat_id, "❌ اسم المستخدم أو الإيميل مطلوب. ابعته مرة تانية.")
+            send(chat_id, localize_telegram_payload(uid, "❌ اسم المستخدم أو الإيميل مطلوب. ابعته مرة تانية."))
             return
-            st["username"]=username[:100]; st["step"]="sell_password"; save_state(uid, st); send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n" + localize_telegram_payload(uid, "<b>3/6 - الباسورد؟</b>"))
+        st["username"]=username[:100]; st["step"]="sell_password"; save_state(uid, st)
+        send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n" + localize_telegram_payload(uid, "<b>3/6 - الباسورد؟</b>"))
     elif step=="sell_password":
         password=text.strip()
         if not password:
-            send(chat_id, "❌ كلمة المرور مطلوبة. ابعتها مرة تانية.")
+            send(chat_id, localize_telegram_payload(uid, "❌ كلمة المرور مطلوبة. ابعتها مرة تانية."))
             return
-            st["password"]=password[:100]; st["step"]="sell_recovery"; save_state(uid, st)
-            send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n" + localize_telegram_payload(uid, "<b>4/6 - إيميل الريكفري أو 2FA؟</b>") + "\\n" + localize_telegram_payload(uid, "لو مفيش اكتب: مفيش"))
+        st["password"]=password[:100]; st["step"]="sell_recovery"; save_state(uid, st)
+        send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n"
+             + localize_telegram_payload(uid, "<b>4/6 - إيميل الريكفري أو 2FA؟</b>") + "\\n"
+             + localize_telegram_payload(uid, "لو مفيش اكتب: مفيش"))
     elif step=="sell_recovery":
-            st["recovery"]=text.strip()[:100]; st["step"]="sell_price"; save_state(uid, st)
-            currency_label = esc(get_user_currency(uid) or localize_telegram_payload(uid, "غير متاح"))
-            send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n" + localize_telegram_payload(uid, "<b>5/6 - السعر بعملة محفظتك؟</b>") + f" ({currency_label})")
+        st["recovery"]=text.strip()[:100]; st["step"]="sell_price"; save_state(uid, st)
+        currency_label=esc(get_user_currency(uid) or localize_telegram_payload(uid, "غير متاح"))
+        send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n"
+             + localize_telegram_payload(uid, "<b>5/6 - السعر بعملة محفظتك؟</b>") + f" ({currency_label})")
     elif step=="sell_price":
         price=money_amount(text)
-        if price is None: send(chat_id, "اكتب سعرًا صحيحًا أكبر من صفر."); return
-            st["price"]=price; st["step"]="sell_desc"; save_state(uid, st)
-            currency_label = esc(get_user_currency(uid) or localize_telegram_payload(uid, "غير متاح"))
-            send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n" + localize_telegram_payload(uid, "السعر بعملة محفظتك: ") + currency_label + "\\n"
-                 + localize_telegram_payload(uid, "<b>6/6 - وصف الحساب؟</b>") + "\\n" + localize_telegram_payload(uid, "⚠️ اكتب وصفًا عامًا فقط، ولا تضع أي بيانات دخول أو استرداد لأنها ستظهر للمشترين."))
+        if price is None:
+            send(chat_id, localize_telegram_payload(uid, "اكتب سعرًا صحيحًا أكبر من صفر.")); return
+        st["price"]=price; st["step"]="sell_desc"; save_state(uid, st)
+        currency_label=esc(get_user_currency(uid) or localize_telegram_payload(uid, "غير متاح"))
+        send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n"
+             + localize_telegram_payload(uid, "السعر بعملة محفظتك: ") + currency_label + "\\n"
+             + localize_telegram_payload(uid, "<b>6/6 - وصف الحساب؟</b>") + "\\n"
+             + localize_telegram_payload(uid, "⚠️ اكتب وصفًا عامًا فقط، ولا تضع أي بيانات دخول أو استرداد لأنها ستظهر للمشترين."))
     elif step=="sell_desc":
         if not can_user_sell(uid) or not get_user_currency(uid):
-            clear_state(uid); send(chat_id, "⚠️ لم يعد حسابك مؤهلًا للبيع أو تعذر تحديد عملة محفظتك."); return
+            clear_state(uid); send(chat_id, localize_telegram_payload(uid, "⚠️ لم يعد حسابك مؤهلًا للبيع أو تعذر تحديد عملة محفظتك.")); return
         st["desc"]=text.strip()[:300]
         item={"oid":uuid.uuid4().hex[:16],"uid":uid,"platform":st.get("platform",""),"username":st.get("username",""),"password":st.get("password",""),"recovery":st.get("recovery",""),"price":st.get("price",100),"price_currency":get_user_currency(uid),"desc":st.get("desc","")}
         sell_result=submit_pending_sell_atomic(item)
         if sell_result != 1:
             if sell_result == -1:
-                send(chat_id, "⚠️ الحساب ده موجود بالفعل في طلب بيع معلق أو في المتجر. مينفعش تعرض نفس الحساب للبيع مرتين.")
+                send(chat_id, localize_telegram_payload(uid, "⚠️ الحساب ده موجود بالفعل في طلب بيع معلق أو في المتجر. مينفعش تعرض نفس الحساب للبيع مرتين."))
             elif sell_result == -3:
-                send(chat_id, "⚠️ إعداد تشفير بيانات الحساب غير جاهز. لم يتم حفظ بياناتك؛ تواصل مع الدعم.")
+                send(chat_id, localize_telegram_payload(uid, "⚠️ إعداد تشفير بيانات الحساب غير جاهز. لم يتم حفظ بياناتك؛ تواصل مع الدعم."))
             else:
-                send(chat_id, "⚠️ تعذر حفظ طلب البيع بأمان بسبب مشكلة في قاعدة البيانات. لم يتم إرسال الطلب؛ حاول مرة أخرى لاحقًا.")
+                send(chat_id, localize_telegram_payload(uid, "⚠️ تعذر حفظ طلب البيع بأمان بسبب مشكلة في قاعدة البيانات. لم يتم إرسال الطلب؛ حاول مرة أخرى لاحقًا."))
             return
         clear_state(uid)
-        send(chat_id, localize_telegram_payload(uid, "⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>") + "\\n" + localize_telegram_payload(uid, "⚠ غير الباسورد بعد البيع، ومتشاركش باسوردك الحقيقي في أي مكان تاني."))
-        send(ADMIN_ID, f"💸 <b>طلب بيع حساب جديد في انتظار المراجعة</b>\n🆔 <b>ID البائع:</b> <code>{esc(uid)}</code>\nالمنصة: {esc(st.get('platform',''))}\nالسعر: {esc(format_currency_amount(st.get('price',0),get_user_currency(uid) or 'EGP'))}\nالبائع: {esc(uid)}\nافتح قسم البيع المعلق من لوحة الأدمن لمراجعة البيانات المشفرة.")
+        send(chat_id, localize_telegram_payload(uid, "⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>") + "\\n"
+             + localize_telegram_payload(uid, "⚠ غير الباسورد بعد البيع، ومتشاركش باسوردك الحقيقي في أي مكان تاني."))
+        send(ADMIN_ID, f"💸 <b>طلب بيع حساب جديد في انتظار المراجعة</b>\\n🆔 <b>ID البائع:</b> <code>{esc(uid)}</code>\\nالمنصة: {esc(st.get('platform',''))}\\nالسعر: {esc(format_currency_amount(st.get('price',0),get_user_currency(uid) or 'EGP'))}\\nالبائع: {esc(uid)}\\nافتح قسم البيع المعلق من لوحة الأدمن لمراجعة البيانات المشفرة.")
     elif step=="withdraw_amount":
         raw_amount=text.strip()
         if not raw_amount.isdecimal():
-            send(chat_id, "❌ اكتب مبلغًا صحيحًا بدون كسور، وبداية من 100 جنيه."); return
+            send(chat_id, localize_telegram_payload(uid, "❌ اكتب مبلغًا صحيحًا بدون كسور، وبداية من 100 جنيه.")); return
         amt=int(raw_amount)
         if amt < 100 or amt % 100 != 0:
-            send(chat_id, "❌ الحد الأدنى للسحب 100 جنيه، ومبلغ السحب لازم يكون من مضاعفات 100 فقط: 100 أو 200 أو 300 وهكذا."); return
+            send(chat_id, localize_telegram_payload(uid, "❌ الحد الأدنى للسحب 100 جنيه، ومبلغ السحب لازم يكون من مضاعفات 100 فقط: 100 أو 200 أو 300 وهكذا.")); return
         if not redis or REDIS_DOWN:
-            send(chat_id,"⚠️ السحب متوقف مؤقتًا لحماية رصيدك بسبب عدم اتصال قاعدة البيانات.")
+            send(chat_id, localize_telegram_payload(uid, "⚠️ السحب متوقف مؤقتًا لحماية رصيدك بسبب عدم اتصال قاعدة البيانات."))
             return
         u=get_user(uid)
-            if amt>u["earnings"]:
-                send(chat_id, localize_telegram_payload(uid, "❌ أرباحك المتاحة ") + esc(format_currency_amount(u["earnings"], get_user_currency(uid) or "EGP")) + localize_telegram_payload(uid, " بس.")); return
-            st["amount"]=amt; st["step"]="withdraw_method"; save_state(uid, st); send(chat_id, localize_telegram_payload(uid, "اكتب فودافون أو اتصالات:"))
+        if amt>u["earnings"]:
+            send(chat_id, localize_telegram_payload(uid, "❌ أرباحك المتاحة ") + esc(format_currency_amount(u["earnings"],get_user_currency(uid) or "EGP")) + localize_telegram_payload(uid, " بس.")); return
+        st["amount"]=amt; st["step"]="withdraw_method"; save_state(uid, st)
+        send(chat_id, localize_telegram_payload(uid, "اكتب فودافون أو اتصالات:"))
     elif step=="withdraw_method":
         method=text.strip()[:20]
         if method not in ("فودافون","اتصالات","فودافون كاش","اتصالات كاش"):
-                send(chat_id, localize_telegram_payload(uid, "اكتب فودافون أو اتصالات."))
+            send(chat_id, localize_telegram_payload(uid, "اكتب فودافون أو اتصالات."))
             return
-            st["method"]=method; st["step"]="withdraw_number"; save_state(uid, st); send(chat_id, localize_telegram_payload(uid, "ابعت رقم الكاش:"))
+        st["method"]=method; st["step"]="withdraw_number"; save_state(uid, st)
+        send(chat_id, localize_telegram_payload(uid, "ابعت رقم الكاش:"))
     elif step=="withdraw_number":
         if not can_access_withdrawal(uid) or get_user_currency(uid) != "EGP":
             clear_state(uid); send(chat_id, "⚠️ لم يعد حسابك مؤهلًا للسحب أو أن وسيلة السحب بعملتك غير متاحة حاليًا."); return
