@@ -734,6 +734,24 @@ def get_user(uid):
     if "wallet_currency" not in u: u["wallet_currency"] = None
     return u
 def save_user(u): db_set(f"hootpay:user:{u['id']}", u)
+
+
+def remember_telegram_language(uid, telegram_user):
+    """Persist Telegram's current interface language for later localized broadcasts."""
+    if not isinstance(telegram_user, dict):
+        return False
+    language_code = str(telegram_user.get("language_code") or "").strip().lower()
+    if not language_code or len(language_code) > 16 or not re.fullmatch(r"[a-z]{2,3}(?:-[a-z0-9]{2,8})*", language_code):
+        return False
+    try:
+        user = get_user(str(uid))
+        if user.get("telegram_language_code") == language_code:
+            return True
+        user["telegram_language_code"] = language_code
+        save_user(user)
+        return True
+    except Exception:
+        return False
 def get_state(uid):
     s = db_get(f"hootpay:state:{uid}", {})
     if not isinstance(s, dict): return {}
@@ -3040,17 +3058,21 @@ def webhook():
 def handle(upd):
     if "message" in upd and isinstance(upd["message"].get("web_app_data"), dict):
         m=upd["message"]; uid=str(m.get("from",{}).get("id","")); chat_id=m.get("chat",{}).get("id")
-        if uid and chat_id is not None and check_rate(uid): process_country_webapp_message(uid,chat_id,m)
+        if uid and chat_id is not None and check_rate(uid):
+            remember_telegram_language(uid, m.get("from", {}))
+            process_country_webapp_message(uid,chat_id,m)
         return
     if "callback_query" in upd:
         q=upd["callback_query"]; uid=str(q["from"]["id"]); data=q.get("data",""); chat_id=q["message"]["chat"]["id"]; msg_id=q["message"]["message_id"]
         if not check_rate(uid): return
+        remember_telegram_language(uid, q.get("from", {}))
         tg("answerCallbackQuery", {"callback_query_id":q["id"]})
         if not is_country_confirmed(uid): send_country_prompt(chat_id); return
         handle_cb(uid, chat_id, msg_id, data, q.get("message", {}).get("chat", {}).get("type", "")); return
     if "message" in upd:
         m=upd["message"]; uid=str(m["from"]["id"]); chat_id=m["chat"]["id"]; text=m.get("text","") or ""
         if not check_rate(uid): return
+        remember_telegram_language(uid, m.get("from", {}))
         if text.startswith("/start"):
             send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>", bottom=True); clear_state(uid)
         elif not is_country_confirmed(uid):
