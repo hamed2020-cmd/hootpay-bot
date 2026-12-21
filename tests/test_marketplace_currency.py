@@ -619,6 +619,20 @@ class UserNotificationTests(unittest.TestCase):
         self.assertEqual(buy, "🛒 شراء الآن • 165.00 ج.م")
         self.assertEqual(back, "⬅️ رجوع للقسم")
 
+    def test_qstash_worker_dispatches_restock_broadcast_payload(self):
+        payload = {"type": "product_restock_broadcast", "job_id": "job123", "cursor": 25}
+        with patch.object(bot, "_qstash_configuration_ready", return_value=True), \\
+             patch.object(bot, "verify_qstash_request", return_value=True), \\
+             patch.object(bot, "process_product_restock_broadcast", return_value={"ok": True, "completed": True}) as process:
+            response = bot.app.test_client().post(
+                "/internal/boompay/qstash-worker",
+                data=json.dumps(payload),
+                headers={"Upstash-Signature": "test-signature"},
+                content_type="application/json",
+            )
+        self.assertEqual(response.status_code, 200)
+        process.assert_called_once_with("job123", 25)
+
     def test_restock_broadcast_message_is_localized_and_escapes_product_name(self):
         product = {"name": "ChatGPT <Business>"}
         ar, ar_button = bot._broadcast_product_text(product, "ar")
