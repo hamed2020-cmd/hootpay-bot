@@ -6118,7 +6118,7 @@ if uid ~= '' then
     end
     table.insert(history,{
         uid=uid,oid=tostring(item.oid or ''),kind='withdraw',
-        amount=amount,currency=currency,method=tostring(item.method or ''),
+        amount=amount,currency=string.upper(tostring(item.currency or item.price_currency or user.wallet_currency or 'EGP')),method=tostring(item.method or ''),
         status='pending',created_at=item.created_at or item.time
     })
     while #history > 50 do table.remove(history,1) end
