@@ -1386,7 +1386,7 @@ if not string.match(country, '^[A-Z][A-Z]$')
     or tostring(user.wallet_currency or '') ~= 'EGP' then return -3 end
 local amount=tonumber(ARGV[2]) or 0
 local earnings=tonumber(user.earnings) or 0
-if amount<=0 then return -2 end
+if amount < 100 or amount ~= math.floor(amount) or amount % 100 ~= 0 then return -5 end
 local raw=redis.call('GET',KEYS[2])
 local list=raw and cjson.decode(raw) or {}
 local item=cjson.decode(ARGV[1])
@@ -1464,9 +1464,12 @@ def submit_topup_atomic(item):
 def submit_withdraw_atomic(item):
     if not redis or REDIS_DOWN: return False, "database"
     try:
-        r=redis.eval(WITHDRAW_SUBMIT_LUA,keys=[f"hootpay:user:{item['uid']}","hootpay:pending_withdraw","hootpay:settings:withdrawal_scope"],args=[json.dumps(item,ensure_ascii=False),str(item["amount"])])
+        amount = float(item.get("amount"))
+        if not math.isfinite(amount) or not amount.is_integer() or amount < 100 or int(amount) % 100:
+            return False, "amount"
+        r=redis.eval(WITHDRAW_SUBMIT_LUA,keys=[f"hootpay:user:{item['uid']}","hootpay:pending_withdraw","hootpay:settings:withdrawal_scope"],args=[json.dumps(item,ensure_ascii=False),str(int(amount))])
         code=int(r)
-        return (True,None) if code==1 else (False,"duplicate" if code==2 else ("balance" if code==-2 else ("currency" if code==-3 else ("scope" if code==-4 else "database"))))
+        return (True,None) if code==1 else (False,"duplicate" if code==2 else ("balance" if code==-2 else ("currency" if code==-3 else ("scope" if code==-4 else ("amount" if code==-5 else "database")))))
     except Exception:
         print("WITHDRAW SUBMIT FAILED")
         return False, "database"
@@ -4007,7 +4010,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data=="menu_withdraw":
         if not can_access_withdrawal(uid): edit(chat_id, msg_id, "🇪🇬 السحب متاح للمصريين فقط حسب إعدادات الإدارة الحالية."); return
         if get_user_currency(uid) != "EGP": edit(chat_id, msg_id, "🌍 زر السحب متاح حسب إعدادات الإدارة، لكن السحب بالدولار غير مدعوم حاليًا. وسائل السحب المتاحة حاليًا فودافون كاش واتصالات كاش بالجنيه المصري."); return
-        save_state(uid, {"step":"withdraw_amount"}); edit(chat_id, msg_id, "🏧 اكتب المبلغ اللي عايز تسحبه:")
+        save_state(uid, {"step":"withdraw_amount"}); edit(chat_id, msg_id, "🏧 <b>اكتب مبلغ السحب بالجنيه:</b>\n\nالحد الأدنى 100 جنيه، والسحب بمضاعفات 100 فقط: 100 أو 200 أو 300 وهكذا.\nمثال: لو رصيدك 150 جنيه تقدر تسحب 100 وتسيب 50.")
     elif data=="admin_sell":
         if not redis or REDIS_DOWN:
             edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة، لا يمكن مراجعة طلبات البيع بأمان."); return
@@ -4565,8 +4568,12 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         send(chat_id, "⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>\n⚠ غير الباسورد بعد البيع، ومتشاركش باسوردك الحقيقي في أي مكان تاني.")
         send(ADMIN_ID, f"💸 <b>طلب بيع حساب جديد في انتظار المراجعة</b>\nالمنصة: {esc(st.get('platform',''))}\nالسعر: {esc(format_currency_amount(st.get('price',0),get_user_currency(uid) or 'EGP'))}\nالبائع: {esc(uid)}\nافتح قسم البيع المعلق من لوحة الأدمن لمراجعة البيانات المشفرة.")
     elif step=="withdraw_amount":
-        amt=valid_amount(text)
-        if amt is None: send(chat_id, "اكتب مبلغ أكبر من صفر"); return
+        raw_amount=text.strip()
+        if not raw_amount.isdigit():
+            send(chat_id, "❌ اكتب مبلغًا صحيحًا بدون كسور، ويكون 100 أو 200 أو 300 وهكذا."); return
+        amt=int(raw_amount)
+        if amt < 100 or amt % 100:
+            send(chat_id, "❌ الحد الأدنى للسحب 100 جنيه، ولازم المبلغ يكون من مضاعفات 100 فقط: 100 أو 200 أو 300 وهكذا."); return
         if not redis or REDIS_DOWN:
             send(chat_id,"⚠️ السحب متوقف مؤقتًا لحماية رصيدك بسبب عدم اتصال قاعدة البيانات.")
             return
