@@ -1,4 +1,4 @@
-"""Country eligibility tests for seller and withdrawal features."""
+"""Country eligibility and configurable marketplace selling scope tests."""
 import unittest
 from unittest.mock import patch
 
@@ -6,13 +6,13 @@ import api.index as bot
 
 
 class CountryAccessTests(unittest.TestCase):
-    def test_confirmed_egyptian_user_can_sell_and_withdraw(self):
+    def test_confirmed_egyptian_user_can_withdraw(self):
         with patch.object(bot, "get_user", return_value={
             "country_confirmed": True, "country_code": "EG"
         }):
             self.assertTrue(bot.is_egyptian_user("user-eg"))
 
-    def test_non_egyptian_user_cannot_sell_or_withdraw(self):
+    def test_non_egyptian_user_cannot_withdraw(self):
         for code in ("US", "SA", "AE", ""):
             with self.subTest(country_code=code):
                 with patch.object(bot, "get_user", return_value={
@@ -20,7 +20,7 @@ class CountryAccessTests(unittest.TestCase):
                 }):
                     self.assertFalse(bot.is_egyptian_user("user"))
 
-    def test_unconfirmed_egyptian_country_is_not_eligible(self):
+    def test_unconfirmed_egyptian_country_cannot_withdraw(self):
         with patch.object(bot, "get_user", return_value={
             "country_confirmed": False, "country_code": "EG"
         }):
@@ -35,7 +35,6 @@ class MarketplaceSellingScopeTests(unittest.TestCase):
     def test_scope_defaults_to_egypt_only_when_missing(self):
         class FakeRedis:
             def get(self, key):
-                self.asserted_key = key
                 return None
         with patch.object(bot, "redis", FakeRedis()), patch.object(bot, "REDIS_DOWN", False):
             self.assertEqual(bot.get_marketplace_selling_scope(), "egypt_only")
@@ -63,17 +62,23 @@ class MarketplaceSellingScopeTests(unittest.TestCase):
             self.assertFalse(bot.save_marketplace_selling_scope("worldwide"))
 
     def test_all_scope_allows_confirmed_non_egyptian_seller(self):
-        with patch.object(bot, "is_country_confirmed", return_value=True), \\
-             patch.object(bot, "get_marketplace_selling_scope", return_value="all"):
+        with (
+            patch.object(bot, "is_country_confirmed", return_value=True),
+            patch.object(bot, "get_marketplace_selling_scope", return_value="all"),
+        ):
             self.assertTrue(bot.can_user_sell("user-us"))
 
     def test_egypt_only_scope_blocks_non_egyptian_seller(self):
-        with patch.object(bot, "is_country_confirmed", return_value=True), \\
-             patch.object(bot, "get_marketplace_selling_scope", return_value="egypt_only"), \\
-             patch.object(bot, "is_egyptian_user", return_value=False):
+        with (
+            patch.object(bot, "is_country_confirmed", return_value=True),
+            patch.object(bot, "get_marketplace_selling_scope", return_value="egypt_only"),
+            patch.object(bot, "is_egyptian_user", return_value=False),
+        ):
             self.assertFalse(bot.can_user_sell("user-us"))
 
     def test_all_scope_still_requires_country_confirmation(self):
-        with patch.object(bot, "is_country_confirmed", return_value=False), \\
-             patch.object(bot, "get_marketplace_selling_scope", return_value="all"):
+        with (
+            patch.object(bot, "is_country_confirmed", return_value=False),
+            patch.object(bot, "get_marketplace_selling_scope", return_value="all"),
+        ):
             self.assertFalse(bot.can_user_sell("unconfirmed"))
