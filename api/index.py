@@ -663,14 +663,10 @@ def send_country_prompt(chat_id):
     send(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>\n\nتأكيد الدولة مطلوب مرة واحدة فقط. اضغط الزر لفتح صفحة التأكيد، وبعد نجاح الحفظ ستتمكن من استخدام البوت بشكل طبيعي.', [[{'text':'🌍 تأكيد الدولة والمتابعة','web_app':{'url':url}}]])
 
 def process_country_webapp_message(uid, chat_id, message):
-    if message.get('chat', {}).get('type') != 'private': send(chat_id, '⚠️ تأكيد الدولة متاح من المحادثة الخاصة مع البوت فقط.'); return
-    try: payload = json.loads(message.get('web_app_data', {}).get('data', ''))
-    except Exception: send(chat_id, '❌ بيانات التأكيد غير صالحة. افتح صفحة التأكيد وحاول مرة أخرى.'); return
-    if not isinstance(payload, dict) or payload.get('action') != 'confirm_country': send(chat_id, '❌ طلب التأكيد غير صالح.'); return
-    if not verify_telegram_webapp_init_data(payload.get('init_data', ''), uid): send(chat_id, '🔒 تعذر التحقق من جلسة تيليجرام. افتح صفحة التأكيد من زر البوت وحاول مرة أخرى.'); return
-    country = {key: payload.get(key) for key in ('country_code', 'country_name', 'currency')}
-    if not save_confirmed_country(uid, country): send(chat_id, '⚠️ لم نتمكن من حفظ الدولة بشكل دائم. لم يتم تفعيل الحساب؛ حاول مرة أخرى بعد التأكد من اتصال قاعدة البيانات.'); return
-    send(chat_id, '✅ <b>تم تأكيد دولتك وحفظها بنجاح!</b>\n\nالدولة: ' + esc(country['country_name']) + '\nعملة محفظة Hoot Pay: <b>' + esc(get_user_currency(uid) or 'غير متاحة') + '</b>\n\nتقدر تستخدم Hoot Pay دلوقتي، ومش هنطلب منك تأكيد الدولة مرة تانية.', bottom=True)
+    # Legacy Telegram WebAppData does not carry a trustworthy end-user IP country.
+    # Never accept a country code supplied by the client through this webhook path.
+    send(chat_id, '🔒 تأكيد الدولة متاح فقط من صفحة التأكيد الآمنة داخل البوت. افتح زر تأكيد الدولة وحاول مرة أخرى.')
+
 
 def get_user(uid):
     u = db_get(f"hootpay:user:{uid}", None)
@@ -2599,7 +2595,15 @@ def country_confirmation_route():
         uid = ''
     if not uid or not verify_telegram_webapp_init_data(init_data, uid):
         return jsonify({'ok':False,'message':'invalid_session'}), 403
-    country = {key: payload.get(key) for key in ('country_code','country_name','currency')}
+    # Trust only Vercel's edge-derived country header, never the client-supplied country code.
+    trusted_country_code = str(request.headers.get('x-vercel-ip-country', '')).strip().upper()
+    if not re.fullmatch(r'[A-Z]{2}', trusted_country_code):
+        return jsonify({'ok':False,'message':'country_detection_unavailable'}), 503
+    country = {
+        'country_code': trusted_country_code,
+        'country_name': str(payload.get('country_name') or trusted_country_code)[:80],
+        'currency': str(payload.get('currency') or '')[:3].upper(),
+    }
     if not save_confirmed_country(uid, country):
         return jsonify({'ok':False,'message':'save_failed'}), 503
     send(int(uid), '✅ <b>تم تأكيد دولتك وحفظها بنجاح!</b>\\n\\nالدولة: ' + esc(str(country['country_name'])) + '\\nعملة محفظة Hoot Pay: <b>' + esc(get_user_currency(uid) or 'غير متاحة') + '</b>\\n\\nتقدر تستخدم Hoot Pay دلوقتي، ومش هنطلب منك تأكيد الدولة مرة تانية.', bottom=True)
