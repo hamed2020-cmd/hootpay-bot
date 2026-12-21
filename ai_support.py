@@ -374,7 +374,7 @@ def _private_intent(text):
         return "withdraw_status"
     if re.search(r"(رصيد|balance|wallet|available\s+funds)", value):
         return "balance"
-    if re.search(r"(طلباتي|آخر\s*طلب|الطلب\s*(?:رقم|رقمه)|حالة\s*الطلب|متأخر|متأخره|اوردر|أوردر|my\s+orders?|last\s+order|order\s*(?:status|number|#|delayed|late)|delayed\s+order|late\s+order|track\s+my\s+order)", value):
+    if re.search(r"(طلباتي|آخر\s*طلب|الطلب\s*(?:رقم|رقمه)|حالة\s*الطلب|متأخر|متأخره|اوردر|أوردر|my\s+orders?|last\s+order|order\s*(?:status|number|id|#)|order\s+(?:is\s+)?(?:delayed|late)|delayed\s+order|late\s+order|track\s+my\s+order)", value):
         return "orders"
     return None
 
