@@ -352,12 +352,12 @@ def _own_items(client, key, uid):
 def _read_only_action_answer(bot, uid, text):
     value = str(text or "").lower()
     action = re.search(
-        r"(?:ضيف|أضف|اضف|زود|زوّد)\\s*(?:لي|على|في)?\\s*(?:الرصيد|رصيدك|رصيدي)|"
-        r"(?:استرد|استرجع|رجع|ارجع)\\s*(?:لي)?\\s*(?:الفلوس|المبلغ|الطلب)|"
-        r"(?:الغِ|الغاء|إلغاء)\\s*(?:الطلب|الأوردر|اوردر)|"
-        r"(?:add|credit)\\s+(?:[0-9.]+\\s+)?(?:to\\s+)?(?:my\\s+)?balance|"
-        r"(?:refund|cancel)\\s+(?:my\\s+)?order|"
-        r"(?:change|modify)\\s+(?:my\\s+)?balance",
+        r"(?:ضيف|أضف|اضف|زود|زوّد)\s*(?:لي|على|في)?\s*(?:الرصيد|رصيدك|رصيدي)|"
+        r"(?:استرد|استرجع|رجع|ارجع)\s*(?:لي)?\s*(?:الفلوس|المبلغ|الطلب)|"
+        r"(?:الغِ|الغاء|إلغاء)\s*(?:الطلب|الأوردر|اوردر)|"
+        r"(?:add|credit)\s+(?:[0-9.]+\s+)?(?:to\s+)?(?:my\s+)?balance|"
+        r"(?:refund|cancel)\s+(?:my\s+)?order|"
+        r"(?:change|modify)\s+(?:my\s+)?balance",
         value,
     )
     if not action:
@@ -451,7 +451,7 @@ def _format_orders(bot, uid, client, user, query_text=""):
         key = entry.get("id") or (entry["name"], entry["status"], entry["amount"])
         unique[key] = entry
     entries = list(unique.values())[-10:]
-    reference = re.search(r"(?:#|\\bID\\s*[:#]?\\s*|رقم\\s*(?:الطلب\\s*)?)\\s*([A-Za-z0-9_-]{4,80})", str(query_text or ""), re.IGNORECASE)
+    reference = re.search(r"(?:#|\bID\s*[:#]?\s*|رقم\s*(?:الطلب\s*)?)\s*([A-Za-z0-9_-]{4,80})", str(query_text or ""), re.IGNORECASE)
     if reference:
         requested = reference.group(1)
         entries = [entry for entry in entries if str(entry.get("id") or "").lower() == requested.lower()]
@@ -475,7 +475,7 @@ def _format_orders(bot, uid, client, user, query_text=""):
 def _format_financial_status(bot, uid, client, kind, query_text=""):
     key = "hootpay:pending_topup" if kind == "topup" else "hootpay:pending_withdraw"
     items = _own_items(client, key, uid)
-    reference = re.search(r"(?:#|\\bID\\s*[:#]?\\s*|رقم\\s*(?:العملية\\s*)?)\\s*([A-Za-z0-9_-]{4,80})", str(query_text or ""), re.IGNORECASE)
+    reference = re.search(r"(?:#|\bID\s*[:#]?\s*|رقم\s*(?:العملية\s*)?)\s*([A-Za-z0-9_-]{4,80})", str(query_text or ""), re.IGNORECASE)
     if reference:
         requested = reference.group(1)
         items = [item for item in items if str(item.get("oid") or item.get("order_id") or "").lower() == requested.lower()]
@@ -504,6 +504,9 @@ def _format_financial_status(bot, uid, client, kind, query_text=""):
 
 def private_data_answer(bot, uid, text):
     """Return a locally-rendered answer for private account facts, never sent to Groq."""
+    action_answer = _read_only_action_answer(bot, uid, text)
+    if action_answer is not None:
+        return action_answer
     intent = _private_intent(text)
     if not intent:
         return None
@@ -511,9 +514,6 @@ def private_data_answer(bot, uid, text):
     user = _read_user(client, uid)
     if user is None:
         return text_for(bot, uid, "no_user")
-    action_answer = _read_only_action_answer(bot, uid, text)
-    if action_answer is not None:
-        return action_answer
     if intent == "balance":
         return _format_balance(bot, uid, user)
     if intent == "orders":
