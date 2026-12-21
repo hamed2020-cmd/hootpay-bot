@@ -256,6 +256,27 @@ class MarketplaceCurrencyTests(unittest.TestCase):
         self.assertEqual(error, "escrow_not_configured")
         self.assertFalse(fake.called)
 
+    def test_withdrawal_submission_rejects_non_hundred_integer_amounts_before_redis(self):
+        class FakeRedis:
+            def __init__(self):
+                self.calls = []
+            def eval(self, *args, **kwargs):
+                self.calls.append((args, kwargs))
+                return 1
+
+        fake = FakeRedis()
+        item = {"uid": "withdraw-user", "amount": 100,
+                "method": "vodafone", "number": "01000000000"}
+        with patch.object(bot, "redis", fake), patch.object(bot, "REDIS_DOWN", False):
+            for invalid in (99, 150, 250, 100.5, 0, float("nan"), float("inf")):
+                item["amount"] = invalid
+                self.assertEqual(bot.submit_withdraw_atomic(item), (False, "amount"))
+            self.assertEqual(fake.calls, [])
+            item["amount"] = 100
+            self.assertEqual(bot.submit_withdraw_atomic(item), (True, None))
+            self.assertEqual(len(fake.calls), 1)
+            self.assertEqual(fake.calls[0][1]["args"][1], "100")
+
     def test_withdrawal_keyboard_respects_admin_scope(self):
         with patch.object(bot, "get_withdrawal_scope", return_value="egypt_only"), \
              patch.object(bot, "is_egyptian_user", side_effect=lambda uid: uid == "eg"):
