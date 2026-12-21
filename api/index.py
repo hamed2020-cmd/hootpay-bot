@@ -886,7 +886,9 @@ def process_marketplace_account_escrow_order(order_id, now=None):
     if not redis or REDIS_DOWN: return {"ok":False,"status":"database"}
     timestamp=int(time.time() if now is None else now)
     order=next((x for x in get_list("hootpay:pending_orders") if str(x.get("oid"))==str(order_id)),None)
-    if not order: return {"ok":True,"status":"already_processed"}
+    if not order:
+        marker=db_get(f"hootpay:marketplace:settlement:{order_id}",None)
+        return {"ok":True,"status":"already_processed"} if marker=="done" else {"ok":False,"status":"missing_pending_order"}
     if not order.get("account_sale"): return {"ok":False,"status":"not_account_sale"}
     if order.get("escrow_status")=="disputed": return {"ok":True,"status":"disputed"}
     if order.get("escrow_status")!="held": return {"ok":False,"status":"invalid_escrow_state"}
@@ -1056,7 +1058,7 @@ def purchase_product_atomic(uid, pid, oid):
         product = next((item for item in get_products() if str(item.get("id")) == str(pid)), None)
         if not product:
             return None, "product"
-        is_account_sale = bool(product.get("seller") and product.get("seller_platform"))
+        is_account_sale = bool(product.get("seller") and (product.get("seller_platform") or product.get("account_credentials_enc")))
         if is_account_sale:
             if not product.get("account_credentials_enc") or decrypt_account_credentials(product.get("account_credentials_enc")) is None:
                 return None, "account_credentials"
@@ -1072,7 +1074,7 @@ def purchase_product_atomic(uid, pid, oid):
             if not quote:
                 return None, "fx_unavailable"
             fx_rate, fx_date = quote["rate"], quote["date"]
-        rate=get_marketplace_commission_rate()
+        rate=10.0 if is_account_sale else get_marketplace_commission_rate()
         result=redis.eval(
             MARKETPLACE_PURCHASE_LUA,
             keys=[f"hootpay:user:{uid}", "hootpay:products", "hootpay:pending_orders",
