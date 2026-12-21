@@ -250,8 +250,12 @@ def canonical_main_menu_text(text, translations=None):
         for source, localized in translations.items():
             if value == source:
                 return source
-            if isinstance(localized, dict) and value in localized.values():
-                return source
+            if isinstance(localized, dict):
+                for label in localized.values():
+                    if value == label:
+                        return source
+                    if source == "🔔 إشعاراتي" and re.fullmatch(re.escape(label) + r"\\s+\\(\\d+\\)", value):
+                        return source
     return value
 
 def is_main_menu_command(uid, text, translations=None):
@@ -264,8 +268,11 @@ def is_main_menu_command(uid, text, translations=None):
                 continue
             if value == source:
                 return True
-            if isinstance(localized, dict) and value in localized.values():
-                return True
+            if isinstance(localized, dict):
+                if value in localized.values():
+                    return True
+                if source == "🔔 إشعاراتي" and any(re.fullmatch(re.escape(label) + r"\\s+\\(\\d+\\)", value) for label in localized.values()):
+                    return True
     return False
 
 def start_session(bot, uid, chat_id, chat_type="private"):
@@ -535,9 +542,19 @@ def private_data_answer(bot, uid, text):
         return _format_financial_status(bot, uid, client, "withdraw", text)
     return None
 
-def _public_catalog_context(client, text):
+def _display_price(function, item, uid):
+    if not callable(function):
+        return None
+    try:
+        value = function(item, uid)
+        return str(value)[:100] if value is not None else None
+    except Exception:
+        return None
+
+def _public_catalog_context(bot, uid, client, text):
     value = str(text or "").lower()
-    if not re.search(r"(سعر|أسعار|اسعار|منتج|خدمة|خدمات|قسم|كتالوج|price|prices|product|service|catalog|boompay)", value):
+    catalog_terms = r"(سعر|أسعار|اسعار|منتج|خدمة|خدمات|قسم|كتالوج|price|prices|product|service|catalog|boompay|canva|netflix|spotify|tiktok|instagram|youtube|shahid|chat\\s?gpt|gmail|notion|zoom|udemy|microsoft|facebook)"
+    if not re.search(catalog_terms, value):
         return {}
     regular = _read_json(client, "hootpay:products", [])
     boompay = _read_json(client, "hootpay:boompay:catalog", {})
@@ -549,7 +566,7 @@ def _public_catalog_context(client, text):
             safe_products.append({
                 "name": str(item.get("name") or "")[:100],
                 "category": str(item.get("cat") or "")[:80],
-                "price": _money(item.get("price"), str(item.get("price_currency") or "EGP").upper()) if item.get("price") is not None else None,
+                "display_price": _display_price(getattr(bot, "product_price_label", None), item, uid),
                 "stock": item.get("stock"),
                 "description": str(item.get("desc") or "")[:240],
             })
@@ -561,7 +578,7 @@ def _public_catalog_context(client, text):
             provider_products.append({
                 "name": str(item.get("name") or "")[:100],
                 "category": str(item.get("category_name") or item.get("category") or "")[:80],
-                "customer_price": _money(item.get("customer_price_egp"), "EGP") if item.get("customer_price_egp") is not None else None,
+                "customer_price": _display_price(getattr(bot, "boompay_display_price", None), item, uid),
                 "duration": str(item.get("duration") or "")[:80] or None,
                 "warranty": str(item.get("warranty") or "")[:80] or None,
                 "stock": item.get("stock"),
@@ -589,7 +606,7 @@ def _public_help_context(bot, uid, client, text):
     if re.search(r"(سحب|withdraw|payout)", str(text or "").lower()):
         scope = _read_json(client, "hootpay:settings:withdrawal_scope", "egypt_only")
         facts["withdrawal_audience"] = "all" if str(scope).lower() == "all" else "egypt_only"
-    facts.update(_public_catalog_context(client, text))
+    facts.update(_public_catalog_context(bot, uid, client, text))
     return {"language": language, "verified_public_facts": facts}
 
 def _redact_sensitive_text(value):
