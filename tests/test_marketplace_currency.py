@@ -335,5 +335,64 @@ class MarketplaceCurrencyTests(unittest.TestCase):
         self.assertEqual(fake.args[-3:], ["USD", "50", "2026-12-21"])
 
 
+    def test_account_escrow_worker_never_releases_a_disputed_order(self):
+        order = {
+            "oid": "escrow-1", "uid": "buyer", "seller": "seller",
+            "account_sale": True, "escrow_status": "disputed", "escrow_until": 1000,
+        }
+        with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), \\
+             patch.object(bot, "get_list", return_value=[order]), \\
+             patch.object(bot, "settle_marketplace_order_atomic") as settle, \\
+             patch.object(bot, "publish_marketplace_account_escrow_release") as publish:
+            result = bot.process_marketplace_account_escrow_order("escrow-1", now=2000)
+        self.assertEqual(result, {"ok": True, "status": "disputed"})
+        settle.assert_not_called()
+        publish.assert_not_called()
+
+    def test_account_escrow_worker_reschedules_without_early_payout(self):
+        order = {
+            "oid": "escrow-2", "uid": "buyer", "seller": "seller",
+            "account_sale": True, "escrow_status": "held", "escrow_until": 1900,
+        }
+        with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), \\
+             patch.object(bot, "get_list", return_value=[order]), \\
+             patch.object(bot, "publish_marketplace_account_escrow_release", return_value="accepted") as publish, \\
+             patch.object(bot, "settle_marketplace_order_atomic") as settle:
+            result = bot.process_marketplace_account_escrow_order("escrow-2", now=1500)
+        self.assertEqual(result, {"ok": True, "status": "rescheduled"})
+        publish.assert_called_once_with("escrow-2", 400)
+        settle.assert_not_called()
+
+    def test_account_escrow_worker_releases_only_after_deadline(self):
+        order = {
+            "oid": "escrow-3", "uid": "buyer", "seller": "seller",
+            "name": "Facebook", "account_sale": True, "escrow_status": "held",
+            "escrow_until": 1900, "seller_gross": 100, "seller_currency": "EGP",
+            "commission_rate": 10,
+        }
+        with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), \\
+             patch.object(bot, "get_list", return_value=[order]), \\
+             patch.object(bot, "settle_marketplace_order_atomic", return_value=1) as settle, \\
+             patch.object(bot, "send") as send_message:
+            result = bot.process_marketplace_account_escrow_order("escrow-3", now=1900)
+        self.assertEqual(result["status"], "released")
+        settle.assert_called_once_with(order, "done")
+        self.assertEqual(send_message.call_count, 2)
+        self.assertEqual(result["seller_net"], 90)
+
+    def test_account_escrow_worker_does_not_notify_success_when_settlement_fails(self):
+        order = {
+            "oid": "escrow-4", "uid": "buyer", "seller": "seller",
+            "account_sale": True, "escrow_status": "held", "escrow_until": 1900,
+        }
+        with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), \\
+             patch.object(bot, "get_list", return_value=[order]), \\
+             patch.object(bot, "settle_marketplace_order_atomic", return_value=0), \\
+             patch.object(bot, "send") as send_message:
+            result = bot.process_marketplace_account_escrow_order("escrow-4", now=1900)
+        self.assertEqual(result, {"ok": False, "status": "settlement_failed"})
+        send_message.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
