@@ -33,7 +33,6 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
         self.marker_key = self.prefix + ":settlement"
         self.client.set(self.user_key, json.dumps({
             "topup": 100, "earnings": 50, "held": 0, "orders": [],
-                    "wallet_currency": "EGP",
             "wallet_currency": "EGP"
         }))
         self.client.set(self.pending_key, "[]")
