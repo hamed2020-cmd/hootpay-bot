@@ -3405,7 +3405,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if action=="accept":
             cat=find_cat(pending.get("platform",""), include_hidden=True) or pending.get("platform","TikTok")
             product_id="u"+uuid.uuid4().hex[:12]
-            product={"id":product_id,"account_code":"ACC-"+uuid.uuid4().hex[:8].upper(),"name":f"{cat} - {pending.get('desc','حساب')[:25]}","cat":cat,"price":float(pending.get("price",100)),"price_currency":pending.get("price_currency") or "EGP","stock":1,"desc":pending.get("desc",""),"emoji":cat_emoji(cat),"seller":str(pending["uid"]),"seller_platform":pending.get("platform",""),"seller_username":pending.get("username","")}
+            product={"id":product_id,"account_code":"ACC-"+uuid.uuid4().hex[:12].upper(),"name":f"{cat} - {pending.get('desc','حساب')[:25]}","cat":cat,"price":float(pending.get("price",100)),"price_currency":pending.get("price_currency") or "EGP","stock":1,"desc":pending.get("desc",""),"emoji":cat_emoji(cat),"seller":str(pending["uid"]),"seller_platform":pending.get("platform",""),"seller_username":pending.get("username","")}
         result=review_pending_sell_atomic(oid, action, product)
         if result==1:
             send(str(pending["uid"]), "✅ تم قبول حسابك ونزوله في المتجر." if action=="accept" else "❌ تم رفض حسابك.")
