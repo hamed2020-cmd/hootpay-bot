@@ -2733,8 +2733,21 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None
         kb.append(navigation)
     return kb
 
+def normalize_telegram_payload(value, key=None):
+    """Convert accidentally escaped newline sequences in every user-visible Telegram text field."""
+    if isinstance(value, dict):
+        return {k: normalize_telegram_payload(v, k) for k, v in value.items()}
+    if isinstance(value, list):
+        return [normalize_telegram_payload(item) for item in value]
+    if isinstance(value, str) and key in {"text", "caption", "title", "description"}:
+        return (value.replace("\\\\r\\\\n", "\\n")
+                     .replace("\\\\n", "\\n")
+                     .replace("\\\\r", "\\n"))
+    return value
+
 def tg(m,d):
     try:
+        d = normalize_telegram_payload(d)
         response = requests.post(f"{API}/{m}", json=d, timeout=10)
         if not response.ok:
             return False
