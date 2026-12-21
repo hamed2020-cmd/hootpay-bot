@@ -472,6 +472,44 @@ def is_country_confirmed(uid):
     try: return get_user(uid).get('country_confirmed') is True
     except Exception: return False
 
+def is_egyptian_user(uid):
+    """Allow withdrawal features only for country-confirmed Egyptian accounts."""
+    try:
+        user = get_user(uid)
+        return user.get('country_confirmed') is True and str(user.get('country_code', '')).upper() == 'EG'
+    except Exception:
+        return False
+
+
+def get_marketplace_selling_scope():
+    """Return 'egypt_only' by default; unknown or unavailable settings fail closed."""
+    if not redis or REDIS_DOWN:
+        return 'egypt_only'
+    try:
+        value = redis.get('hootpay:settings:marketplace_selling_scope')
+        if isinstance(value, bytes): value = value.decode('utf-8')
+        return value if value in ('egypt_only', 'all') else 'egypt_only'
+    except Exception:
+        return 'egypt_only'
+
+
+def save_marketplace_selling_scope(scope):
+    if scope not in ('egypt_only', 'all') or not redis or REDIS_DOWN:
+        return False
+    try:
+        redis.set('hootpay:settings:marketplace_selling_scope', scope)
+        return True
+    except Exception:
+        return False
+
+
+def can_user_sell(uid):
+    if not is_country_confirmed(uid):
+        return False
+    scope = get_marketplace_selling_scope()
+    return scope == 'all' or is_egyptian_user(uid)
+
+
 def country_confirmation_page():
     return '''<!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark"><title>تأكيد دولة حسابك</title>
@@ -1515,15 +1553,28 @@ local user_raw=redis.call('GET',KEYS[3])
 if not user_raw then return -1 end
 local user=cjson.decode(user_raw)
 local action=ARGV[2]
+local submission_state=tostring(order.provider_submission_state or '')
+local provider_status=tostring(order.provider_order_status or ''):upper()
 if ARGV[6]=='manual' then
- local submission_state=tostring(order.provider_submission_state or '')
- local provider_status=tostring(order.provider_order_status or ''):upper()
  if submission_state=='submitting' or submission_state=='uncertain' then
   return -4
  end
  if submission_state=='accepted' then
   if action=='completed' and provider_status~='COMPLETED' then return -4 end
   if action=='completed' and tostring(order.provider_order_code or '')~=ARGV[3] then return -5 end
+  if action=='rejected' and provider_status~='FAILED' and provider_status~='CANCELLED' then return -4 end
+ end
+elseif ARGV[6]=='system' then
+ if not ARGV[7] or ARGV[7]=='' then
+  -- The only pre-submission system refund is a definite initial QStash rejection.
+  if action~='rejected' or submission_state~='not_submitted'
+      or ARGV[3]~='QSTASH_INITIAL_SCHEDULE_REJECTED' then return -4 end
+ else
+  -- Automated provider settlement must be tied atomically to the accepted
+  -- provider order and the status just persisted by the polling path.
+  if submission_state~='accepted' then return -4 end
+  if tostring(order.provider_order_code or '')~=ARGV[7] then return -5 end
+  if action=='completed' and provider_status~='COMPLETED' then return -4 end
   if action=='rejected' and provider_status~='FAILED' and provider_status~='CANCELLED' then return -4 end
  end
 end
@@ -1698,9 +1749,17 @@ def poll_boompay_provider_orders(limit=50):
             result["checked"] += 1
             oid = str(order.get("oid"))
             try:
-                provider_order = extract_order(client.get_order(str(order.get("provider_order_code"))))
+                requested_provider_code = str(order.get("provider_order_code") or "")
+                provider_order = extract_order(client.get_order(requested_provider_code))
+                # Never bind a response to a different Hoot Pay reservation.
+                if provider_order["code"] != requested_provider_code:
+                    result["errors"] += 1
+                    continue
                 status = provider_order["status"]
-                update_boompay_provider_status_atomic(oid, status)
+                # A failed durable status write must stop all financial settlement.
+                if not update_boompay_provider_status_atomic(oid, status):
+                    result["errors"] += 1
+                    continue
                 classification = classify_order_status(status)
                 if classification == "pending":
                     result["pending"] += 1
@@ -1713,11 +1772,13 @@ def poll_boompay_provider_orders(limit=50):
                         delivery = json.dumps(delivery, ensure_ascii=False, separators=(",", ":"))
                     if settle_boompay_order_atomic(oid, "completed",
                                                    reference=provider_order["code"],
-                                                   delivery=delivery) == 1:
+                                                   delivery=delivery,
+                                                   provider_code=provider_order["code"]) == 1:
                         result["completed"] += 1
                 elif classification == "failed":
                     if settle_boompay_order_atomic(oid, "rejected",
-                                                   reference=status) == 1:
+                                                   reference=status,
+                                                   provider_code=provider_order["code"]) == 1:
                         result["refunded"] += 1
                 else:
                     result["unknown"] += 1
@@ -1731,7 +1792,7 @@ def poll_boompay_provider_orders(limit=50):
         return {"ok": False, "error": "poll_failed"}
 
 
-def settle_boompay_order_atomic(oid, action, reference="", delivery="", manual=False):
+def settle_boompay_order_atomic(oid, action, reference="", delivery="", manual=False, provider_code=""):
     if not redis or REDIS_DOWN or action not in ("completed", "rejected"):
         return 0
     try:
@@ -1753,7 +1814,7 @@ def settle_boompay_order_atomic(oid, action, reference="", delivery="", manual=F
             BOOMPAY_SETTLE_LUA,
             keys=[f"hootpay:boompay:settlement:{oid}", BOOMPAY_PENDING_KEY,
                   f"hootpay:user:{order['uid']}", BOOMPAY_HISTORY_KEY],
-            args=[str(oid), action, str(reference)[:160], stored_delivery, str(int(time.time())), "manual" if manual else "system"]
+            args=[str(oid), action, str(reference)[:160], stored_delivery, str(int(time.time())), "manual" if manual else "system", str(provider_code)[:160]]
         ))
     except Exception:
         print("BOOMPAY SETTLEMENT FAILED")
@@ -2350,6 +2411,7 @@ def admin_panel(chat_id):
         [{"text":f"بيع معلق ({len(ps)})","callback_data":"admin_sell"},{"text":f"شحن معلق ({len(pt)})","callback_data":"admin_topup"}],
         [{"text":f"سحب معلق ({len(pw)})","callback_data":"admin_withdraw"},{"text":"➕ إضافة خدمة","callback_data":"admin_add"}],
         [{"text":f"💸 عمولة السوق: {get_marketplace_commission_rate():g}%","callback_data":"admin_commission"}],
+        [{"text":f"🌍 البيع: {'لجميع الدول' if get_marketplace_selling_scope() == 'all' else 'للمصريين فقط'} — تغيير","callback_data":"admin_sell_scope_toggle"}],
         [{"text":"🗂 تصنيف منتجات المتجر","callback_data":"admin_boompay_categories"}],
         [{"text":"🔐 إعدادات مزود BoomPay","callback_data":"admin_boompay"}],
         [{"text":"🔍 بحث ب ID مستخدم","callback_data":"admin_search"}],
@@ -2925,6 +2987,14 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         pid=data[11:]; save_state(uid, {"step":"edit_desc","pid":pid}); edit(chat_id, msg_id, "ابعت الوصف الجديد:")
     elif data=="admin_search":
         save_state(uid, {"step":"search_user"}); edit(chat_id, msg_id, "🔍 ابعت ID المستخدم اللي عايز تشوف منتجاته:\n\nالمستخدم بيلاقي الـ ID بتاعه في 👤 حسابي")
+    elif data=="admin_sell_scope_toggle":
+        current = get_marketplace_selling_scope()
+        target = 'egypt_only' if current == 'all' else 'all'
+        if not save_marketplace_selling_scope(target):
+            edit(chat_id, msg_id, "⚠️ تعذر حفظ إعداد البيع في قاعدة البيانات. لم يتم تغيير الوضع.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+            return
+        label = 'المصريون فقط' if target == 'egypt_only' else 'جميع الدول'
+        edit(chat_id, msg_id, f"✅ تم تغيير نطاق البيع إلى: <b>{label}</b>.\n\nالسحب ما زال للمصريين فقط، والشراء متاح للجميع.", [[{"text":"🔄 تغيير نطاق البيع مرة أخرى","callback_data":"admin_sell_scope_toggle"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
     elif data=="admin_back": admin_panel(chat_id)
     elif data=="menu_shop":
         kb=cats_kb()
@@ -2963,8 +3033,13 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data in ("topup_vod","topup_ets"):
         method="فودافون كاش" if data=="topup_vod" else "اتصالات كاش"; num=VOD_NUMBER if data=="topup_vod" else ETS_NUMBER; save_state(uid, {"step":"topup_amount","method":method}); edit(chat_id, msg_id, f"حول على الرقم ده:\n{num}\n\nاكتب المبلغ اللي عايز تشحنه بـ {method}:")
     elif data=="menu_sell":
+        if not can_user_sell(uid):
+            scope_message = "🇪🇬 خدمة بيع الحسابات متاحة للمصريين فقط حاليًا." if get_marketplace_selling_scope() == 'egypt_only' else "⚠️ لازم تأكد دولة حسابك قبل استخدام البيع."
+            edit(chat_id, msg_id, scope_message); return
         save_state(uid, {"step":"sell_platform"}); edit(chat_id, msg_id, "💸 <b>بيع حساب</b>\n\n<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>\nمثال: TikTok / Canva / Netflix")
-    elif data=="menu_withdraw": save_state(uid, {"step":"withdraw_amount"}); edit(chat_id, msg_id, "🏧 اكتب المبلغ اللي عايز تسحبه:")
+    elif data=="menu_withdraw":
+        if not is_egyptian_user(uid): edit(chat_id, msg_id, "🇪🇬 السحب متاح للمستخدمين المصريين فقط حاليًا عبر فودافون كاش واتصالات كاش."); return
+        save_state(uid, {"step":"withdraw_amount"}); edit(chat_id, msg_id, "🏧 اكتب المبلغ اللي عايز تسحبه:")
     elif data=="admin_sell":
         if not redis or REDIS_DOWN:
             edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة، لا يمكن مراجعة طلبات البيع بأمان."); return
@@ -3107,11 +3182,24 @@ def handle_text(uid, chat_id, text, chat_type=""):
     if text in ("👤 حسابي","حسابي"):
         u=get_user(uid); send(chat_id, f"👤 <b>حسابك</b>\n🆔 {esc(uid)}\n🟣 {esc(u['topup'])} ج\n🟢 {esc(u['earnings'])} ج\n🔒 محجوز: {esc(u.get('held',0))} ج"); return
     if text in ("💸 بيع","بيع"):
+        if not can_user_sell(uid):
+            scope_message = "🇪🇬 خدمة بيع الحسابات متاحة للمصريين فقط حاليًا." if get_marketplace_selling_scope() == 'egypt_only' else "⚠️ لازم تأكد دولة حسابك قبل استخدام البيع."
+            send(chat_id, scope_message); return
         save_state(uid, {"step":"sell_platform"}); send(chat_id, "💸 <b>بيع حساب</b>\n\n<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>\nمثال: TikTok / Canva / Netflix"); return
     if text in ("➕ شحن","شحن"): send(chat_id, "➕ <b>شحن رصيد</b>", [[{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}]]); return
-    if text in ("🏧 سحب","سحب"): save_state(uid, {"step":"withdraw_amount"}); send(chat_id, "🏧 اكتب المبلغ:"); return
+    if text in ("🏧 سحب","سحب"):
+        if not is_egyptian_user(uid): send(chat_id, "🇪🇬 السحب متاح للمستخدمين المصريين فقط حاليًا عبر فودافون كاش واتصالات كاش."); return
+        save_state(uid, {"step":"withdraw_amount"}); send(chat_id, "🏧 اكتب المبلغ:"); return
     if text in ("🆘 الدعم","الدعم"): send(chat_id, f"🆘 الدعم: {SUPPORT}"); return
     st=get_state(uid); step=st.get("step")
+    if step and step.startswith("withdraw_") and not is_egyptian_user(uid):
+        clear_state(uid)
+        send(chat_id, "🇪🇬 السحب متاح للمستخدمين المصريين فقط حاليًا.")
+        return
+    if step and step.startswith("sell_") and not can_user_sell(uid):
+        clear_state(uid)
+        send(chat_id, "🇪🇬 البيع متاح للمصريين فقط حاليًا، أو تأكد من دولة حسابك.")
+        return
     if not step: send(chat_id, "استخدم القائمة بالأسفل."); return
     if step=="boompay_customer_data":
         if chat_type != "private":
@@ -3359,6 +3447,8 @@ def handle_text(uid, chat_id, text, chat_type=""):
         if price is None: send(chat_id, "اكتب رقم أكبر من صفر"); return
         st["price"]=price; st["step"]="sell_desc"; save_state(uid, st); send(chat_id, "✅ تمام.\n\n<b>6/6 - وصف الحساب؟</b>")
     elif step=="sell_desc":
+        if not can_user_sell(uid):
+            clear_state(uid); send(chat_id, "⚠️ لم يعد حسابك مؤهلًا للبيع وفق إعدادات البلد الحالية."); return
         st["desc"]=text.strip()[:300]
         item={"oid":uuid.uuid4().hex[:16],"uid":uid,"platform":st.get("platform",""),"username":st.get("username",""),"password":st.get("password",""),"recovery":st.get("recovery",""),"price":st.get("price",100),"desc":st.get("desc","")}
         sell_result=submit_pending_sell_atomic(item)
@@ -3387,6 +3477,8 @@ def handle_text(uid, chat_id, text, chat_type=""):
             return
         st["method"]=method; st["step"]="withdraw_number"; save_state(uid, st); send(chat_id, "ابعت رقم الكاش:")
     elif step=="withdraw_number":
+        if not is_egyptian_user(uid):
+            clear_state(uid); send(chat_id, "🇪🇬 السحب متاح للمستخدمين المصريين فقط."); return
         item={"oid":uuid.uuid4().hex[:16],"uid":uid,"amount":st["amount"],"method":st["method"],"number":text.strip()[:20]}
         ok,error=submit_withdraw_atomic(item)
         if not ok:
