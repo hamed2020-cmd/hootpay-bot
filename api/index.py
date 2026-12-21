@@ -698,6 +698,8 @@ if action == 'done' then
     local seller_raw = redis.call('GET', KEYS[3])
     if not seller_raw then return -2 end
     seller = cjson.decode(seller_raw)
+    if tostring(seller.wallet_currency or '') ~= ARGV[15] then return -6 end
+    if tostring(buyer.wallet_currency or '') ~= ARGV[16] then return -7 end
     local total_raw = redis.call('GET', KEYS[4])
     total = total_raw and tonumber(cjson.decode(total_raw)) or 0
     local ledger_raw = redis.call('GET', KEYS[5])
@@ -716,7 +718,7 @@ if action == 'done' then
     buyer.orders = orders
     seller.earnings = math.floor(((tonumber(seller.earnings) or 0) + (tonumber(ARGV[6]) or 0)) * 100 + 0.5) / 100
     total = math.floor((total + (tonumber(ARGV[5]) or 0)) * 100 + 0.5) / 100
-    table.insert(ledger, {order=ARGV[1], seller=ARGV[12], gross=tonumber(ARGV[3]), rate=tonumber(ARGV[4]), commission=tonumber(ARGV[5]), seller_net=tonumber(ARGV[6]), time=tonumber(ARGV[13])})
+    table.insert(ledger, {order=ARGV[1], seller=ARGV[12], gross=tonumber(ARGV[3]), currency=ARGV[15], buyer_currency=ARGV[16], buyer_amount=price, fx_rate=tonumber(ARGV[17]), rate=tonumber(ARGV[4]), commission=tonumber(ARGV[5]), seller_net=tonumber(ARGV[6]), time=tonumber(ARGV[13])})
 else
     buyer.topup = (tonumber(buyer.topup) or 0) + (tonumber(ARGV[8]) or 0)
     buyer.earnings = (tonumber(buyer.earnings) or 0) + (tonumber(ARGV[9]) or 0)
@@ -750,21 +752,27 @@ def settle_marketplace_order_atomic(order, action):
         return 0
     try:
         order_id = str(order.get("oid") or f"legacy-{order.get('uid')}-{order.get('pid')}-{order.get('price')}")
-        gross = round(float(order.get("price", 0)), 2)
+        buyer_gross = round(float(order.get("price", 0)), 2)
+        gross = round(float(order.get("seller_gross", buyer_gross)), 2)
+        seller_currency = str(order.get("seller_currency") or "EGP").upper()
+        buyer_currency = str(order.get("buyer_currency") or "EGP").upper()
+        fx_rate = float(order.get("fx_rate", 1) or 1)
+        if seller_currency not in ("EGP", "USD") or buyer_currency not in ("EGP", "USD") or gross <= 0 or buyer_gross <= 0:
+            return 0
         rate = float(order.get("commission_rate", 10))
         if not 0 <= rate <= 100 or gross <= 0:
             return 0
         fee = round(gross * rate / 100, 2)
         seller_net = round(gross - fee, 2)
-        buyer_order = {"name": order.get("name", ""), "price": gross, "status": "done"}
+        buyer_order = {"name": order.get("name", ""), "price": buyer_gross, "currency": buyer_currency, "status": "done"}
         result = redis.eval(
             MARKETPLACE_SETTLEMENT_LUA,
             keys=[
                 f"hootpay:marketplace:settlement:{order_id}",
                 f"hootpay:user:{order['uid']}",
                 f"hootpay:user:{order['seller']}",
-                "hootpay:marketplace:commission_total",
-                "hootpay:marketplace:commission_ledger",
+                f"hootpay:marketplace:commission_total:{seller_currency}",
+                f"hootpay:marketplace:commission_ledger:{seller_currency}",
                 "hootpay:products",
                 "hootpay:pending_orders"
             ],
@@ -772,8 +780,9 @@ def settle_marketplace_order_atomic(order, action):
                 order_id, action, str(gross), str(rate), str(fee),
                 str(seller_net), json.dumps(buyer_order, ensure_ascii=False),
                 str(order.get("use_top", 0)), str(order.get("use_earn", 0)),
-                str(gross), str(order.get("pid", "")), str(order["seller"]),
-                str(int(time.time())), str(order.get("uid", ""))
+                str(buyer_gross), str(order.get("pid", "")), str(order["seller"]),
+                str(int(time.time())), str(order.get("uid", "")),
+                seller_currency, buyer_currency, str(fx_rate)
             ]
         )
         return int(result)
@@ -802,8 +811,27 @@ if not product then return -4 end
 if (tonumber(product.stock) or 0) <= 0 then return -2 end
 local seller = product.seller
 if seller ~= nil and seller ~= cjson.null and tostring(seller) == ARGV[1] then return -5 end
-local price = math.floor((tonumber(product.price) or 0) * 100 + 0.5) / 100
-if price <= 0 then return -6 end
+local seller_price = math.floor((tonumber(product.price) or 0) * 100 + 0.5) / 100
+if seller_price <= 0 then return -6 end
+local product_currency = tostring(product.price_currency or 'EGP')
+local buyer_currency = tostring(user.wallet_currency or '')
+if (product_currency ~= 'EGP' and product_currency ~= 'USD')
+    or (buyer_currency ~= 'EGP' and buyer_currency ~= 'USD')
+    or buyer_currency ~= ARGV[5] then return -7 end
+local fx_rate = tonumber(ARGV[6]) or 0
+local buyer_price = seller_price
+if product_currency ~= buyer_currency then
+    if fx_rate <= 0 then return -8 end
+    if product_currency == 'USD' and buyer_currency == 'EGP' then
+        buyer_price = math.floor((seller_price * fx_rate) * 100 + 0.5) / 100
+    elseif product_currency == 'EGP' and buyer_currency == 'USD' then
+        buyer_price = math.floor((seller_price / fx_rate) * 100 + 0.5) / 100
+    else
+        return -8
+    end
+end
+if buyer_price <= 0 then return -6 end
+local price = buyer_price
 local topup = tonumber(user.topup) or 0
 local earnings = tonumber(user.earnings) or 0
 if topup + earnings < price then return -1 end
@@ -815,7 +843,9 @@ user.held = math.floor(((tonumber(user.held) or 0) + price) * 100 + 0.5) / 100
 product.stock = (tonumber(product.stock) or 0) - 1
 local order = {
     oid=ARGV[3], uid=ARGV[1], pid=ARGV[2], name=tostring(product.name or ''),
-    price=price, use_top=use_top, use_earn=use_earn
+    price=price, buyer_currency=buyer_currency, seller_gross=seller_price,
+    seller_currency=product_currency, fx_rate=fx_rate,
+    fx_date=ARGV[7], use_top=use_top, use_earn=use_earn
 }
 if seller ~= nil and seller ~= cjson.null and tostring(seller) ~= '' then
     order.seller = tostring(seller)
@@ -832,12 +862,27 @@ def purchase_product_atomic(uid, pid, oid):
     if not redis or REDIS_DOWN:
         return None, "database"
     try:
-        get_user(str(uid))
+        buyer_currency = get_user_currency(str(uid))
+        if buyer_currency not in ("EGP", "USD"):
+            return None, "currency"
+        product = next((item for item in get_products() if str(item.get("id")) == str(pid)), None)
+        if not product:
+            return None, "product"
+        product_currency = str(product.get("price_currency") or "EGP").upper()
+        if product_currency not in ("EGP", "USD"):
+            return None, "currency"
+        if product_currency == buyer_currency:
+            fx_rate, fx_date = 1.0, ""
+        else:
+            quote = get_usd_egp_rate_cached()
+            if not quote:
+                return None, "fx_unavailable"
+            fx_rate, fx_date = quote["rate"], quote["date"]
         rate=get_marketplace_commission_rate()
         result=redis.eval(
             MARKETPLACE_PURCHASE_LUA,
             keys=[f"hootpay:user:{uid}", "hootpay:products", "hootpay:pending_orders"],
-            args=[str(uid), str(pid), str(oid), str(rate)]
+            args=[str(uid), str(pid), str(oid), str(rate), buyer_currency, str(fx_rate), str(fx_date)]
         )
         if isinstance(result, bytes): result=result.decode()
         if isinstance(result, str):
@@ -852,7 +897,7 @@ def purchase_product_atomic(uid, pid, oid):
         else:
             try: code=int(result)
             except Exception: return None, "failed"
-        return None, {-1:"balance", -2:"stock", -3:"user", -4:"product", -5:"self", -6:"price"}.get(code, "failed")
+        return None, {-1:"balance", -2:"stock", -3:"user", -4:"product", -5:"self", -6:"price", -7:"currency", -8:"fx_unavailable"}.get(code, "failed")
     except Exception:
         print("MARKETPLACE PURCHASE FAILED")
         return None, "database"
@@ -3118,6 +3163,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 "product":"المنتج مش موجود.",
                 "self":"❌ مينفعش تشتري الحساب اللي انت عارضه للبيع.",
                 "price":"⚠️ سعر المنتج غير صالح. تواصل مع الدعم.",
+                "currency":"⚠️ عملة المحفظة أو المنتج غير متوافقة. لم يتم الخصم.",
+                "fx_unavailable":"⚠️ سعر الصرف غير متاح حاليًا. لم يتم الخصم؛ حاول لاحقًا.",
                 "database":"⚠️ تعذر إتمام الشراء بأمان بسبب مشكلة في قاعدة البيانات. لم يتم تنفيذ العملية."
             }
             edit(chat_id, msg_id, messages.get(error, "⚠️ تعذر إتمام الشراء. حاول مرة أخرى."))
