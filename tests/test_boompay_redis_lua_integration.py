@@ -8,6 +8,7 @@ connect to production Redis and use a dedicated test database.
 import json
 import os
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 
 import redis
@@ -30,6 +31,7 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
         self.pending_key = self.prefix + ":pending"
         self.catalog_key = self.prefix + ":catalog"
         self.history_key = self.prefix + ":history"
+        self.profit_key = self.prefix + ":profit"
         self.marker_key = self.prefix + ":settlement"
         self.client.set(self.user_key, json.dumps({
             "topup": 100, "earnings": 50, "held": 0, "orders": [],
@@ -38,7 +40,7 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
         self.client.set(self.pending_key, "[]")
         self.client.set(self.catalog_key, json.dumps({"version": "v1"}))
         self.addCleanup(self.client.delete, self.user_key, self.pending_key,
-                        self.catalog_key, self.history_key, self.marker_key)
+                        self.catalog_key, self.history_key, self.profit_key, self.marker_key)
 
     def reserve(self, oid="order-1"):
         product = {
@@ -57,8 +59,8 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
 
     def settle(self, oid, action, reference="provider-ref", delivery="secret"):
         return self.client.eval(
-            bot.BOOMPAY_SETTLE_LUA, 4,
-            self.marker_key, self.pending_key, self.user_key, self.history_key,
+            bot.BOOMPAY_SETTLE_LUA, 5,
+            self.marker_key, self.pending_key, self.user_key, self.history_key, self.profit_key,
             oid, action, reference, delivery, "2000", "manual",
         )
 
@@ -77,6 +79,24 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
         self.assertEqual(user["held"], 0)
         self.assertEqual(self.settle("order-1", "rejected"), 2)
         self.assertEqual(json.loads(self.client.get(self.history_key))[0]["status"], "rejected")
+
+    def test_completed_boompay_order_is_counted_as_realized_profit_once(self):
+        self.reserve()
+        self.assertEqual(self.settle("order-1", "completed"), 1)
+        history = json.loads(self.client.get(self.history_key))
+        self.assertEqual(history[0]["provider"], "boompay")
+        self.assertEqual(history[0]["provider_usd"], "2.00")
+        self.assertEqual(history[0]["fx_rate"], "50")
+        self.assertEqual(history[0]["price"], 120)
+
+        def fake_db_get(key, default=None):
+            return history if key == bot.BOOMPAY_HISTORY_KEY else default
+
+        with patch.object(bot, "db_get", side_effect=fake_db_get):
+            totals, count, unclassified = bot.get_boompay_profit_totals()
+        self.assertEqual(totals, {"EGP": 20.0, "USD": 0.0})
+        self.assertEqual(count, 1)
+        self.assertEqual(unclassified, 0)
 
     def test_completion_moves_order_to_history_and_is_idempotent(self):
         self.reserve()
