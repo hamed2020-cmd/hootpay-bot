@@ -1158,7 +1158,12 @@ UI_TRANSLATIONS = {
 "العميل: ": {"en":"Customer: ","fr":"Client : ","de":"Kunde: ","es":"Cliente: ","tr":"Müşteri: ","pt":"Cliente: ","ru":"Клиент: "},
 "تكلفة المزود: ": {"en":"Provider cost: ","fr":"Coût fournisseur : ","de":"Anbieterkosten: ","es":"Coste del proveedor: ","tr":"Sağlayıcı maliyeti: ","pt":"Custo do provedor: ","ru":"Стоимость поставщика: "},
 "مرجع تحويل محفظة العميل: ": {"en":"Customer wallet conversion rate: ","fr":"Taux de conversion du portefeuille client : ","de":"Umrechnungskurs der Kunden-Wallet: ","es":"Tipo de cambio de la billetera del cliente: ","tr":"Müşteri cüzdanı dönüşüm kuru: ","pt":"Taxa de conversão da carteira do cliente: ","ru":"Курс конвертации кошелька клиента: "},
-"بيانات العميل محفوظة مشفرة.": {"en":"Customer data is stored encrypted.","fr":"Les données du client sont stockées sous forme chiffrée.","de":"Kundendaten werden verschlüsselt gespeichert.","es":"Los datos del cliente se almacenan cifrados.","tr":"Müşteri verileri şifrelenmiş olarak saklanır.","pt":"Os dados do cliente são armazenados criptografados.","ru":"Данные клиента хранятся в зашифрованном виде."}
+"بيانات العميل محفوظة مشفرة.": {"en":"Customer data is stored encrypted.","fr":"Les données du client sont stockées sous forme chiffrée.","de":"Kundendaten werden verschlüsselt gespeichert.","es":"Los datos del cliente se almacenan cifrados.","tr":"Müşteri verileri şifrelenmiş olarak saklanır.","pt":"Os dados do cliente são armazenados criptografados.","ru":"Данные клиента хранятся в зашифрованном виде."},
+"👤 <b>حساب": {"en":"👤 <b>Account","fr":"👤 <b>Compte","de":"👤 <b>Konto","es":"👤 <b>Cuenta","tr":"👤 <b>Hesap","pt":"👤 <b>Conta","ru":"👤 <b>Аккаунт"},
+"<b>ID المنتج:</b>": {"en":"<b>Product ID:</b>","fr":"<b>ID du produit :</b>","de":"<b>Produkt-ID:</b>","es":"<b>ID del producto:</b>","tr":"<b>Ürün ID:</b>","pt":"<b>ID do produto:</b>","ru":"<b>ID товара:</b>"},
+"<b>صاحبه:</b>": {"en":"<b>Owner:</b>","fr":"<b>Propriétaire :</b>","de":"<b>Inhaber:</b>","es":"<b>Propietario:</b>","tr":"<b>Sahibi:</b>","pt":"<b>Proprietário:</b>","ru":"<b>Владелец:</b>"},
+"📝 <b>وصف الحساب:</b>": {"en":"📝 <b>Account description:</b>","fr":"📝 <b>Description du compte :</b>","de":"📝 <b>Kontobeschreibung:</b>","es":"📝 <b>Descripción de la cuenta:</b>","tr":"📝 <b>Hesap açıklaması:</b>","pt":"📝 <b>Descrição da conta:</b>","ru":"📝 <b>Описание аккаунта:</b>"},
+"تأكد قبل الشراء، والاستلام عن طريق الدعم ": {"en":"Please check before purchasing. Delivery is handled through support: ","fr":"Veuillez vérifier avant l’achat. La livraison est assurée par l’assistance : ","de":"Bitte prüfe alles vor dem Kauf. Die Lieferung erfolgt über den Support: ","es":"Comprueba todo antes de comprar. La entrega se realiza a través del soporte: ","tr":"Satın almadan önce kontrol edin. Teslimat destek üzerinden yapılır: ","pt":"Confira antes de comprar. A entrega é feita pelo suporte: ","ru":"Проверьте всё перед покупкой. Доставка осуществляется через поддержку: "}
 }
 def telegram_language(uid):
     if uid is None or str(uid).strip() == "":
@@ -4343,7 +4348,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data.startswith("mprod:"):
         pid=data[6:]; p=next((x for x in get_products() if x["id"]==pid), None)
         if not p: edit(chat_id, msg_id, "المنتج مش موجود."); return
-        edit(chat_id, msg_id, product_card(p, show_admin=True), [
+        edit(chat_id, msg_id, product_card(p, show_admin=True, viewer_uid=uid), [
             [{"text":"🗑 حذف","callback_data":f"mdel:{pid}"}],
             [{"text":"💰 تعديل السعر","callback_data":f"medit_price:{pid}"},{"text":"📦 تعديل المخزون","callback_data":f"medit_stock:{pid}"}],
             [{"text":"✏ تعديل الاسم","callback_data":f"medit_name:{pid}"},{"text":"📝 تعديل الوصف","callback_data":f"medit_desc:{pid}"}],
@@ -5035,7 +5040,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         if not prods: send(chat_id, f"مفيش منتجات للمستخدم {esc(target)}"); return
         send(chat_id, f"🔍 لقيت {len(prods)} منتج للمستخدم {esc(target)}:")
         for p in prods:
-            send(chat_id, product_card(p, show_admin=True), [[{"text":"🗑 حذف","callback_data":f"mdel:{p['id']}"},{"text":"✏ تعديل","callback_data":f"mprod:{p['id']}"}]])
+            send(chat_id, product_card(p, show_admin=True, viewer_uid=uid), [[{"text":"🗑 حذف","callback_data":f"mdel:{p['id']}"},{"text":"✏ تعديل","callback_data":f"mprod:{p['id']}"}]])
         return
     if step=="admin_min_topup":
         if not is_admin(uid):
@@ -7499,14 +7504,15 @@ def accounts_categories_kb():
 
 def account_product_card(product, viewer_uid):
     # Deliberate allow-list: never render seller_username, credentials, recovery, or internal fields.
+    tr = lambda phrase: localize_telegram_payload(viewer_uid, phrase)
     category = str(product.get("cat", "حساب")).strip()
     description = str(product.get("desc", ""))[:300]
     code = str(product.get("account_code") or ("ACC-" + str(product.get("id", ""))[-10:].upper()))
-    return (f"👤 <b>حساب {esc(category)}</b>\\n"
-            f"🆔 <b>كود الحساب:</b> <code>{esc(code)}</code>\\n\\n"
-            f"💰 <b>السعر:</b> {esc(product_price_label(product, viewer_uid))}\\n\\n"
-            f"📝 <b>وصف الحساب:</b>\\n{esc(description)}\\n\\n"
-            "🔒 بيانات الدخول وكلمات المرور وبيانات الاسترداد غير معروضة للمشترين.")
+    return (tr("👤 <b>حساب") + " " + esc(category) + "</b>\\n"
+            + tr("🆔 <b>كود الحساب:</b>") + f" <code>{esc(code)}</code>\\n\\n"
+            + tr("💰 <b>السعر:</b>") + f" {esc(product_price_label(product, viewer_uid))}\\n\\n"
+            + tr("📝 <b>وصف الحساب:</b>") + f"\\n{esc(description)}\\n\\n"
+            + tr("🔒 بيانات الدخول وكلمات المرور وبيانات الاسترداد غير معروضة للمشترين."))
 
 
 def cats_kb():
@@ -7539,10 +7545,17 @@ def cats_kb():
     if row: kb.append(row)
     return kb
 def product_card(p, show_admin=False, viewer_uid=None):
-    status="🟢 متوفر" if p["stock"]>0 else "🔴 نفذ"
-    admin_info = f"\n🆔 <b>ID المنتج:</b> {esc(p['id'])}\n👤 <b>صاحبه:</b> {seller_label(p)}" if show_admin else ""
+    tr = lambda phrase: localize_telegram_payload(viewer_uid, phrase) if viewer_uid is not None else phrase
+    status=tr("🟢 متوفر") if p["stock"]>0 else tr("🔴 نفذ")
+    admin_info = ("\\n🆔 " + tr("<b>ID المنتج:</b>") + f" {esc(p['id'])}\\n👤 "
+                  + tr("<b>صاحبه:</b>") + f" {seller_label(p)}") if show_admin else ""
     price_label = product_price_label(p, viewer_uid)
-    return f"━━━━━━━━━━━━━━\n{esc(p['emoji'])} <b>{esc(p['name'])}</b>\n━━━━━━━━━━━━━━\n\n💰 <b>السعر:</b> {esc(price_label)}\n📦 <b>المخزون:</b> {esc(p['stock'])}  |  {status}\n📂 <b>القسم:</b> {esc(p['cat'])}{admin_info}\n\n📝 <b>الوصف:</b>\n{esc(p['desc'])}\n\n⚠ <b>تنبيه:</b>\nتأكد قبل الشراء، والاستلام عن طريق الدعم {SUPPORT}"
+    return ("━━━━━━━━━━━━━━\\n" + esc(p["emoji"]) + " <b>" + esc(p["name"]) + "</b>\\n━━━━━━━━━━━━━━\\n\\n"
+            + tr("💰 <b>السعر:</b>") + f" {esc(price_label)}\\n"
+            + tr("📦 <b>المخزون:</b>") + f" {esc(p['stock'])}  |  {status}\\n"
+            + tr("📂 <b>القسم:</b>") + f" {esc(p['cat'])}{admin_info}\\n\\n"
+            + tr("📝 <b>الوصف:</b>") + f"\\n{esc(p['desc'])}\\n\\n"
+            + tr("⚠ <b>تنبيه:</b>") + "\\n" + tr("تأكد قبل الشراء، والاستلام عن طريق الدعم ") + SUPPORT)
 
 
 def _qstash_configuration_ready():
@@ -8858,7 +8871,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data.startswith("mprod:"):
         pid=data[6:]; p=next((x for x in get_products() if x["id"]==pid), None)
         if not p: edit(chat_id, msg_id, "المنتج مش موجود."); return
-        edit(chat_id, msg_id, product_card(p, show_admin=True), [
+        edit(chat_id, msg_id, product_card(p, show_admin=True, viewer_uid=uid), [
             [{"text":"🗑 حذف","callback_data":f"mdel:{pid}"}],
             [{"text":"💰 تعديل السعر","callback_data":f"medit_price:{pid}"},{"text":"📦 تعديل المخزون","callback_data":f"medit_stock:{pid}"}],
             [{"text":"✏ تعديل الاسم","callback_data":f"medit_name:{pid}"},{"text":"📝 تعديل الوصف","callback_data":f"medit_desc:{pid}"}],
@@ -9633,7 +9646,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         if not prods: send(chat_id, f"مفيش منتجات للمستخدم {esc(target)}"); return
         send(chat_id, f"🔍 لقيت {len(prods)} منتج للمستخدم {esc(target)}:")
         for p in prods:
-            send(chat_id, product_card(p, show_admin=True), [[{"text":"🗑 حذف","callback_data":f"mdel:{p['id']}"},{"text":"✏ تعديل","callback_data":f"mprod:{p['id']}"}]])
+            send(chat_id, product_card(p, show_admin=True, viewer_uid=uid), [[{"text":"🗑 حذف","callback_data":f"mdel:{p['id']}"},{"text":"✏ تعديل","callback_data":f"mprod:{p['id']}"}]])
         return
     if step=="admin_min_topup":
         if not is_admin(uid):
