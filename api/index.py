@@ -9213,17 +9213,17 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     if text in ("📦 منتجاتي","منتجاتي"):
         products=get_seller_account_products(uid)
         if not products:
-            send(chat_id,"📦 <b>منتجاتي</b>\\nلم تعرض أي حساب للبيع حتى الآن."); return
+            send(chat_id, localize_telegram_payload(uid, "📦 <b>منتجاتي</b>") + "\\n" + localize_telegram_payload(uid, "لم تعرض أي حساب للبيع حتى الآن.")); return
         keyboard=[]
         for product in products:
             code=str(product.get("account_code") or ("ACC-"+str(product.get("id",""))[-10:].upper()))
             keyboard.append([{"text":f"👤 {str(product.get('cat','حساب')).strip()} — {product_price_label(product,uid)} — {code}","callback_data":f"myacc_prod:{product['id']}"}])
-        send(chat_id,f"📦 <b>منتجاتي</b>\\nالحسابات التي عرضتها للبيع ({len(products)}):",keyboard); return
+        send(chat_id, localize_telegram_payload(uid, "📦 <b>منتجاتي</b>") + "\\n" + localize_telegram_payload(uid, "الحسابات التي عرضتها للبيع") + f" ({len(products)}):", keyboard); return
     if text in ("👤 الحسابات","الحسابات"):
         kb = accounts_categories_kb()
         if len(kb) == 1:
-            send(chat_id, "👤 <b>قسم الحسابات</b>\\nلا توجد حسابات معروضة للبيع حاليًا.", kb); return
-        send(chat_id, "👤 <b>سوق الحسابات</b>\\nاختر المنصة التي تريد تصفح حساباتها:", kb); return
+            send(chat_id, localize_telegram_payload(uid, "👤 <b>قسم الحسابات</b>") + "\\n" + localize_telegram_payload(uid, "لا توجد حسابات معروضة للبيع حاليًا."), kb); return
+        send(chat_id, localize_telegram_payload(uid, "👤 <b>سوق الحسابات</b>") + "\\n" + localize_telegram_payload(uid, "اختر المنصة التي تريد تصفح حساباتها:"), kb); return
     if text in ("🏠 القائمة","القائمة"):
         kb=cats_kb()
         if not kb: send(chat_id, "🛒 <b>المتجر فاضي - مفيش منتجات خالص</b>"); return
@@ -9232,7 +9232,18 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         u=get_user(uid); currency=get_user_currency(uid) or "غير محددة"
         if currency not in ("EGP", "USD"):
             send(chat_id, "⚠️ عملة محفظتك غير مؤكدة. تواصل مع الدعم قبل أي عملية مالية."); return
-        send(chat_id, f"💰 <b>رصيدك</b> — العملة: <b>{currency}</b>\n\n🟣 شحن متاح: {format_currency_amount(u['topup'], currency)}\n🟢 أرباح متاحة: {format_currency_amount(u['earnings'], currency)}\n🔒 محجوز لطلبات معلقة: {format_currency_amount(u.get('held',0), currency)}\n\n🛒 المتاح للشراء = شحن + أرباح\n🏧 السحب: {('لجميع المستخدمين' if get_withdrawal_scope() == 'all' else 'للمصريين فقط')}. وسائل السحب الحالية بالجنيه المصري فقط."); return
+        withdrawal_scope = "لجميع المستخدمين" if get_withdrawal_scope() == "all" else "للمصريين فقط"
+        balance_text = (
+            localize_telegram_payload(uid, "💰 <b>رصيدك</b>") + " — "
+            + localize_telegram_payload(uid, "العملة: ") + f"<b>{currency}</b>\\n\\n"
+            + localize_telegram_payload(uid, "🟣 شحن متاح: ") + format_currency_amount(u["topup"], currency) + "\\n"
+            + localize_telegram_payload(uid, "🟢 أرباح متاحة: ") + format_currency_amount(u["earnings"], currency) + "\\n"
+            + localize_telegram_payload(uid, "🔒 محجوز لطلبات معلقة: ") + format_currency_amount(u.get("held", 0), currency) + "\\n\\n"
+            + localize_telegram_payload(uid, "🛒 المتاح للشراء = شحن + أرباح") + "\\n"
+            + localize_telegram_payload(uid, "🏧 السحب: ") + localize_telegram_payload(uid, withdrawal_scope) + ". "
+            + localize_telegram_payload(uid, "وسائل السحب الحالية بالجنيه المصري فقط.")
+        )
+        send(chat_id, balance_text); return
     if text in ("📋 طلباتي","طلباتي"):
         u=get_user(uid)
         po=[x for x in get_list("hootpay:pending_orders") if str(x.get("uid"))==str(uid)]
@@ -9278,7 +9289,14 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         send(chat_id, txt, report_buttons if report_buttons else None); return
     if text in ("👤 حسابي","حسابي"):
         u=get_user(uid); currency=get_user_currency(uid) or "غير محددة"
-        send(chat_id, f"👤 <b>حسابك</b>\n🆔 {esc(uid)}\n💱 العملة: <b>{currency}</b>\n🟣 شحن: {esc(format_currency_amount(u['topup'], currency)) if currency in ('EGP','USD') else 'غير متاح'}\n🟢 أرباح: {esc(format_currency_amount(u['earnings'], currency)) if currency in ('EGP','USD') else 'غير متاح'}\n🔒 محجوز: {esc(format_currency_amount(u.get('held',0), currency)) if currency in ('EGP','USD') else 'غير متاح'}"); return
+        account_text = (
+            localize_telegram_payload(uid, "👤 <b>حسابك</b>") + "\\n🆔 " + esc(uid)
+            + "\\n" + localize_telegram_payload(uid, "💱 العملة: ") + f"<b>{currency}</b>"
+            + "\\n" + localize_telegram_payload(uid, "🟣 شحن: ") + esc(format_currency_amount(u["topup"], currency) if currency in ("EGP", "USD") else localize_telegram_payload(uid, "غير متاح"))
+            + "\\n" + localize_telegram_payload(uid, "🟢 أرباح: ") + esc(format_currency_amount(u["earnings"], currency) if currency in ("EGP", "USD") else localize_telegram_payload(uid, "غير متاح"))
+            + "\\n" + localize_telegram_payload(uid, "🔒 محجوز: ") + esc(format_currency_amount(u.get("held", 0), currency) if currency in ("EGP", "USD") else localize_telegram_payload(uid, "غير متاح"))
+        )
+        send(chat_id, account_text); return
     if text in ("💸 بيع","بيع"):
         if not can_user_sell(uid) or not get_user_currency(uid):
             scope_message = "🇪🇬 خدمة بيع الحسابات متاحة للمصريين فقط حاليًا." if get_marketplace_selling_scope() == 'egypt_only' else "⚠️ لازم تأكد دولة حسابك قبل استخدام البيع."
@@ -9287,7 +9305,10 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             send(chat_id,"🔒 بيع الحسابات متاح في المحادثة الخاصة فقط."); return
         if account_credentials_fernet() is None:
             send(chat_id,"⚠️ تشفير بيانات الحساب غير مضبوط. لم نبدأ جمع بياناتك؛ تواصل مع الدعم."); return
-        save_state(uid, {"step":"sell_platform"}); send(chat_id, "💸 <b>بيع حساب</b>\n\n<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>\nمثال: TikTok / Canva / Netflix"); return
+        save_state(uid, {"step":"sell_platform"})
+        send(chat_id, localize_telegram_payload(uid, "💸 <b>بيع حساب</b>") + "\\n\\n"
+             + localize_telegram_payload(uid, "<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>") + "\\n"
+             + localize_telegram_payload(uid, "مثال: TikTok / Canva / Netflix")); return
     if text in ("➕ شحن","شحن"):
         if get_user_currency(uid) != "EGP":
             send(chat_id, "🌍 وسائل الشحن بالدولار غير متاحة حاليًا. لن يتم عرض وسائل دفع مصرية لحسابك."); return
