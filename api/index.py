@@ -3698,12 +3698,12 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 if rollback==1:
                     edit(chat_id,msg_id,"⚠️ تعذر جدولة ضمان الـ24 ساعة. تم إلغاء الشراء وإرجاع المبلغ بالكامل؛ لم يتم تسليم الحساب.")
                     return
-                send(ADMIN_ID,f"🚨 تعذر جدولة ضمان الحساب {esc(order.get('oid'))} وفشل الإلغاء الآمن. راجع الطلب فورًا.")
+                send(ADMIN_ID,f"🚨 تعذر جدولة ضمان الحساب {esc(order.get('oid'))} وفشل الإلغاء الآمن. راجع الطلب فورًا.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
             elif scheduled=="uncertain":
                 send(ADMIN_ID,f"⚠️ نتيجة جدولة ضمان الحساب {esc(order.get('oid'))} غير مؤكدة. اضغط لإعادة الجدولة الآمنة أو تحقق من QStash.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
-            edit(chat_id,msg_id,"✅ <b>تم شراء الحساب وحجز المبلغ في الضمان لمدة 24 ساعة.</b>\\n\\nبيانات الحساب أصبحت متاحة في «📋 طلباتي». يمكنك الإبلاغ عن مشكلة خلال مدة الضمان.")
+            edit(chat_id,msg_id,"✅ <b>تم شراء الحساب وحجز المبلغ في الضمان لمدة 24 ساعة.</b>\n\nبيانات الحساب أصبحت متاحة في «📋 طلباتي». يمكنك الإبلاغ عن مشكلة خلال مدة الضمان.")
             send(str(order["seller"]),f"💰 تم بيع حسابك {esc(order['name'])}. مستحقاتك محجوزة لمدة 24 ساعة حتى انتهاء الضمان، والعمولة 10%.")
-            send(ADMIN_ID,f"🔐 <b>بيع حساب بضمان 24 ساعة</b>\\nالحساب: {esc(order['name'])}\\nالمشتري: {esc(uid)}\\nالبائع: {esc(order.get('seller'))}\\nالمبلغ: {esc(format_currency_amount(order['price'],order.get('buyer_currency','EGP')))}\\nينتهي الضمان: {esc(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime(order['escrow_until'])))}\\nالطلب: <code>{esc(order['oid'])}</code>")
+            send(ADMIN_ID,f"🔐 <b>بيع حساب بضمان 24 ساعة</b>\nالحساب: {esc(order['name'])}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالمبلغ: {esc(format_currency_amount(order['price'],order.get('buyer_currency','EGP')))}\nينتهي الضمان: {esc(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime(order['escrow_until'])))}\nالطلب: <code>{esc(order['oid'])}</code>")
         else:
             edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\\n\\n🛒 {esc(order['name'])}\\n💰 {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
             send(ADMIN_ID, f"📦 <b>طلب شراء جديد</b>\\n\\n🛒 {esc(order['name'])}\\n💰 المشتري: {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\\n💵 البائع: {esc(format_currency_amount(order.get('seller_gross',order['price']), order.get('seller_currency','EGP')))}\\n🆔 ID العميل: {esc(uid)}\\n📦 ID المنتج: {esc(pid)}")
@@ -3931,14 +3931,14 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         save_state(uid, {"step":"withdraw_amount"}); send(chat_id, "🏧 اكتب المبلغ:"); return
     if text in ("🆘 الدعم","الدعم"): send(chat_id, f"🆘 الدعم: {SUPPORT}"); return
     st=get_state(uid); step=st.get("step")
+    if step in ("sell_username","sell_password","sell_recovery") and message_id:
+        telegram_delete_message(chat_id,message_id)
     if step and step.startswith("sell_") and st.get("_seller_credentials_error"):
         clear_state(uid); send(chat_id,"⚠️ تعذر استعادة بيانات البيع المشفرة. ألغينا الخطوة لحماية بياناتك؛ ابدأ من جديد بعد التأكد من إعداد التشفير."); return
     if step and step.startswith("sell_") and chat_type!="private":
         clear_state(uid)
         if message_id: telegram_delete_message(chat_id,message_id)
         send(chat_id,"🔒 تم إلغاء إدخال الحساب لأن بيانات البيع لا تُرسل إلا في المحادثة الخاصة."); return
-    if step in ("sell_username","sell_password","sell_recovery") and message_id:
-        telegram_delete_message(chat_id,message_id)
     if step and step.startswith("withdraw_") and (not can_access_withdrawal(uid) or get_user_currency(uid) != "EGP"):
         clear_state(uid)
         send(chat_id, "⚠️ لم يعد حسابك مؤهلًا للسحب أو أن وسيلة السحب بعملتك غير متاحة حاليًا.")
