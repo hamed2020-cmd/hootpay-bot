@@ -3387,10 +3387,10 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not order:
             edit(chat_id,msg_id,"الطلب غير موجود أو لم يعد تحت الضمان."); return
         remaining=max(0,int(order.get("escrow_until") or 0)-int(time.time()))
-        details=(f"🔐 <b>حساب تحت الضمان</b>\\nالحساب: {esc(order.get('name'))}\\nالكود: <code>{esc(order.get('account_code'))}</code>"
-                 f"\\nالمشتري: {esc(order.get('uid'))}\\nالبائع: {esc(order.get('seller'))}"
-                 f"\\nالمبلغ المحجوز: {esc(format_currency_amount(order.get('price',0),order.get('buyer_currency','EGP')))}"
-                 f"\\nالمتبقي: {remaining//3600} ساعة و{(remaining%3600)//60} دقيقة")
+        details=(f"🔐 <b>حساب تحت الضمان</b>\nالحساب: {esc(order.get('name'))}\nالكود: <code>{esc(order.get('account_code'))}</code>"
+                 f"\nالمشتري: {esc(order.get('uid'))}\nالبائع: {esc(order.get('seller'))}"
+                 f"\nالمبلغ المحجوز: {esc(format_currency_amount(order.get('price',0),order.get('buyer_currency','EGP')))}"
+                 f"\nالمتبقي: {remaining//3600} ساعة و{(remaining%3600)//60} دقيقة")
         edit(chat_id,msg_id,details,[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order_id}"}],[{"text":"⬅ حسابات تحت الضمان","callback_data":"admin_account_escrows"}]])
     elif data=="admin_account_disputes":
         disputes=[x for x in get_list("hootpay:pending_orders") if x.get("account_sale") and x.get("escrow_status")=="disputed"]
