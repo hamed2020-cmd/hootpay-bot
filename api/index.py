@@ -1338,7 +1338,7 @@ if currency ~= 'EGP' and currency ~= 'USD' then return -2 end
 local min_raw=redis.call('GET',KEYS[2])
 local minimum=min_raw and tonumber(min_raw) or (currency == 'EGP' and 50 or 1)
 local amount=tonumber(item.amount) or 0
-if minimum <= 0 or amount < minimum then return -3 end
+if minimum <= 0 or amount <= 0 or amount ~= amount or amount == math.huge or amount < minimum then return -3 end
 local raw=redis.call('GET',KEYS[1])
 local list=raw and cjson.decode(raw) or {}
 for _,existing in ipairs(list) do
@@ -1425,7 +1425,12 @@ def submit_topup_atomic(item):
     if not redis or REDIS_DOWN: return False
     try:
         currency = str(item.get("currency") or item.get("price_currency") or "EGP").upper()
-        if currency not in ("EGP", "USD"): return False
+        try:
+            amount = float(item.get("amount"))
+        except (TypeError, ValueError, OverflowError):
+            return False
+        if currency not in ("EGP", "USD") or not math.isfinite(amount) or amount <= 0:
+            return False
         r=redis.eval(
             TOPUP_SUBMIT_LUA,
             keys=["hootpay:pending_topup", f"hootpay:settings:minimum_topup:{currency}"],
