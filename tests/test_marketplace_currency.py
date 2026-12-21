@@ -140,7 +140,7 @@ class MarketplaceCurrencyTests(unittest.TestCase):
         self.assertTrue(any("TikTok (0)" in label for label in labels))
         self.assertTrue(any("Instagram (0)" in label for label in labels))
 
-    def test_my_products_lists_only_the_authenticated_sellers_active_accounts(self):
+    def test_my_products_lists_all_authenticated_seller_accounts_including_sold_out(self):
         products = [
             {"id": "mine-1", "seller": "seller-1", "cat": "Facebook", "stock": 1},
             {"id": "mine-sold", "seller": "seller-1", "cat": "Gmail", "stock": 0},
@@ -148,8 +148,9 @@ class MarketplaceCurrencyTests(unittest.TestCase):
             {"id": "admin-1", "seller": None, "cat": "Facebook", "stock": 1},
         ]
         with patch.object(bot, "get_products", return_value=products):
-            self.assertEqual([p["id"] for p in bot.get_seller_account_products("seller-1")], ["mine-1"])
+            self.assertEqual([p["id"] for p in bot.get_seller_account_products("seller-1")], ["mine-1", "mine-sold"])
             self.assertEqual([p["id"] for p in bot.get_seller_account_products("seller-2")], ["other-1"])
+            self.assertEqual([p["id"] for p in bot.get_account_products()], ["mine-1", "other-1"])
 
     def test_seller_description_update_passes_owner_to_atomic_lua(self):
         class FakeRedis:
