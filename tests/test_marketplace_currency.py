@@ -335,6 +335,30 @@ class MarketplaceCurrencyTests(unittest.TestCase):
         self.assertEqual(fake.args[-3:], ["USD", "50", "2026-12-21"])
 
 
+    def test_seller_platform_names_map_to_the_correct_existing_account_category(self):
+        categories = [
+            " Facebook", " Instagram", "Gmail", "TikTok", " Spotify",
+            " Microsoft", " Notion", " Zoom", " Udemy",
+            " 【entity-Canva¦canonical_name=Canva】",
+            " 【entity-Netflix¦canonical_name=Netflix】",
+        ]
+        aliases = {
+            "Facebook": " Facebook",
+            "فيسبوك": " Facebook",
+            "Instagram": " Instagram",
+            "انستجرام": " Instagram",
+            "Gmail": "Gmail",
+            "جيميل": "Gmail",
+            "TikTok": "TikTok",
+            "Canva": " 【entity-Canva¦canonical_name=Canva】",
+            "Netflix": " 【entity-Netflix¦canonical_name=Netflix】",
+        }
+        with patch.object(bot, "get_all_cats", return_value=categories), \
+             patch.object(bot, "get_hidden_cats", return_value=[]):
+            for supplied, expected in aliases.items():
+                with self.subTest(platform=supplied):
+                    self.assertEqual(bot.find_cat(supplied), expected)
+
     def test_seller_credentials_reject_empty_username_and_password(self):
         for step in ("sell_username", "sell_password"):
             with self.subTest(step=step), \
