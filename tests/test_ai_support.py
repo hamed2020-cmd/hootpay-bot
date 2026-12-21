@@ -248,7 +248,7 @@ class AISupportTests(unittest.TestCase):
             {"uid": "20002", "oid": "OTHER-1234", "name": "Private plan", "price": 999},
         ]))
         self.assertTrue(ai_support.handle_message(self.bot, self.uid, self.uid, "order ID OTHER-1234", "private"))
-        self.assertIn("couldn't find that order", self.bot.sent[-1][1])
+        self.assertIn("لم أجد رقم الطلب", self.bot.sent[-1][1])
         self.assertNotIn("Private plan", self.bot.sent[-1][1])
 
 
