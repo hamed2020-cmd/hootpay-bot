@@ -7278,11 +7278,14 @@ def show_user_notifications(chat_id, uid, page=0, message_id=None):
     start = page * page_size
     visible = notifications[start:start + page_size]
     if not visible:
-        body = "🔔 <b>صندوق الإشعارات</b>\\n\\nلا توجد إشعارات حتى الآن."
+        body = (localize_telegram_payload(uid, "🔔 <b>صندوق الإشعارات</b>")
+                + "\\n\\n" + localize_telegram_payload(uid, "لا توجد إشعارات حتى الآن."))
         keyboard = [[{"text": "⬅ لوحة الأدمن" if is_admin(uid) else "🏠 القائمة", "callback_data": "admin_back" if is_admin(uid) else "notifications_close"}]]
     else:
         unread = unread_user_notification_count(uid)
-        body = f"🔔 <b>إشعاراتك</b> — غير المقروء: {unread}\\nاختر إشعارًا لعرضه:"
+        body = (localize_telegram_payload(uid, "🔔 <b>إشعاراتك</b>") + " — "
+                + localize_telegram_payload(uid, "غير المقروء: ") + str(unread)
+                + "\\n" + localize_telegram_payload(uid, "اختر إشعارًا لعرضه:"))
         keyboard = []
         for item in visible:
             if not isinstance(item, dict):
@@ -7322,7 +7325,8 @@ def show_user_notification(chat_id, uid, notification_id, page=0, message_id=Non
         marked_read = mark_user_notification_read(uid, notification_id)
     stamp = int(item.get("created_at") or 0)
     date_label = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(stamp)) if stamp > 0 else "وقت غير محدد"
-    body = "🔔 <b>رسالة من إدارة Hoot Pay</b>\\n" + esc(date_label) + "\\n\\n" + esc(item.get("message", ""))
+    body = (localize_telegram_payload(uid, "🔔 <b>رسالة من إدارة Hoot Pay</b>")
+            + "\\n" + esc(date_label) + "\\n\\n" + esc(item.get("message", "")))
     keyboard = [[{"text": "⬅️ رجوع للإشعارات", "callback_data": f"notifications_page:{page}","style":"primary"}]]
     if message_id is not None:
         edit(chat_id, message_id, body, keyboard)
