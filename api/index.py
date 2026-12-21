@@ -2294,13 +2294,18 @@ def get_account_products(category=None):
 def accounts_categories_kb():
     products = get_account_products()
     counts = {}
+    # Keep the main account platforms visible even before the first listing arrives.
+    categories = [" Facebook", " Gmail", "TikTok", " Instagram"]
     for product in products:
         category = str(product.get("cat", "")).strip()
         if category:
+            categories.append(category)
             counts[category] = counts.get(category, 0) + 1
+    categories = list(dict.fromkeys(categories))
     keyboard, row = [], []
-    for category in sorted(counts, key=str.casefold):
-        row.append({"text": f"{cat_emoji(category)} {category} ({counts[category]})", "callback_data": f"acc_cat:{category}"})
+    for category in sorted(categories, key=str.casefold):
+        stored_category = next((str(p.get("cat", "")).strip() for p in products if str(p.get("cat", "")).strip() == category), category)
+        row.append({"text": f"{cat_emoji(category)} {category} ({counts.get(category, 0)})", "callback_data": f"acc_cat:{stored_category}"})
         if len(row) == 2:
             keyboard.append(row); row = []
     if row: keyboard.append(row)
