@@ -2892,6 +2892,7 @@ def admin_panel(chat_id):
     send(chat_id, f"🛠 <b>لوحة الأدمن</b>\n\n📦 طلبات شراء معلقة: {len(po)}\n🔐 حسابات تحت ضمان 24 ساعة: {len(held_accounts)}\n🚨 بلاغات الحسابات: {len(account_disputes)}\n🛍 طلبات BoomPay معلقة: {len(bp)}\n⏳ بيع معلق: {len(ps)}\n⏳ شحن معلق: {len(pt)}\n⏳ سحب معلق: {len(pw)}\n📦 إجمالي المنتجات: {len(get_products())}", [
         [{"text":f"📦 طلبات الشراء ({len(po)})","callback_data":"admin_orders"}],
         [{"text":f"🚨 بلاغات الحسابات ({len(account_disputes)})","callback_data":"admin_account_disputes"}],
+        [{"text":f"🔐 حسابات تحت الضمان ({len(held_accounts)})","callback_data":"admin_account_escrows"}],
         [{"text":"📂 إدارة الأقسام","callback_data":"admin_cats"}],
         [{"text":"🛠 إدارة المنتجات","callback_data":"admin_manage"}],
         [{"text":f"بيع معلق ({len(ps)})","callback_data":"admin_sell"},{"text":f"شحن معلق ({len(pt)})","callback_data":"admin_topup"}],
@@ -2907,7 +2908,7 @@ def admin_panel(chat_id):
     ])
 
 def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
-    admin_prefixes = ("admin_","adisp_release:","adisp_refund:","adisp_view:","aescrow_retry:","account_edit:","account_delete_confirm:","account_delete:","bp_admin_","bp_admin_done:","bp_admin_no:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
+    admin_prefixes = ("admin_","adisp_release:","adisp_refund:","adisp_view:","aescrow_view:","aescrow_retry:","account_edit:","account_delete_confirm:","account_delete:","bp_admin_","bp_admin_done:","bp_admin_no:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
     if data.startswith(admin_prefixes) and not is_admin(uid):
         edit(chat_id, msg_id, "❌ انت مش أدمن.")
         return
@@ -3370,6 +3371,27 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         cname=data[10:]; save_state(uid, {"step":"cat_emoji_edit","cat":cname}); edit(chat_id, msg_id, f"🎨 ابعت الايموجي الجديد لقسم {esc(cname)}:")
     elif data=="cat_add_new":
         save_state(uid, {"step":"cat_add_name"}); edit(chat_id, msg_id, "➕ ابعت اسم القسم الجديد بالانجليزي؟ مثال: TikTok")
+    elif data=="admin_account_escrows":
+        held=[x for x in get_list("hootpay:pending_orders") if x.get("account_sale") and x.get("escrow_status")=="held"]
+        if not held:
+            edit(chat_id,msg_id,"لا توجد حسابات تحت الضمان حاليًا.",[[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]]); return
+        kb=[]
+        for order in held:
+            oid=str(order.get("oid",""))
+            kb.append([{"text":f"🔐 {esc(order.get('name','حساب'))} — {esc(order.get('uid'))}","callback_data":f"aescrow_view:{oid}"}])
+        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
+        edit(chat_id,msg_id,f"🔐 <b>حسابات تحت ضمان 24 ساعة: {len(held)}</b>",kb)
+    elif data.startswith("aescrow_view:"):
+        order_id=data.split(":",1)[1]
+        order=next((x for x in get_list("hootpay:pending_orders") if str(x.get("oid"))==order_id and x.get("account_sale") and x.get("escrow_status")=="held"),None)
+        if not order:
+            edit(chat_id,msg_id,"الطلب غير موجود أو لم يعد تحت الضمان."); return
+        remaining=max(0,int(order.get("escrow_until") or 0)-int(time.time()))
+        details=(f"🔐 <b>حساب تحت الضمان</b>\\nالحساب: {esc(order.get('name'))}\\nالكود: <code>{esc(order.get('account_code'))}</code>"
+                 f"\\nالمشتري: {esc(order.get('uid'))}\\nالبائع: {esc(order.get('seller'))}"
+                 f"\\nالمبلغ المحجوز: {esc(format_currency_amount(order.get('price',0),order.get('buyer_currency','EGP')))}"
+                 f"\\nالمتبقي: {remaining//3600} ساعة و{(remaining%3600)//60} دقيقة")
+        edit(chat_id,msg_id,details,[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order_id}"}],[{"text":"⬅ حسابات تحت الضمان","callback_data":"admin_account_escrows"}]])
     elif data=="admin_account_disputes":
         disputes=[x for x in get_list("hootpay:pending_orders") if x.get("account_sale") and x.get("escrow_status")=="disputed"]
         if not disputes:
