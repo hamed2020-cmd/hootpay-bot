@@ -4683,7 +4683,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not item: edit(chat_id,msg_id,"الطلب اتعالج بالفعل أو لم يعد موجودًا."); return
         result=review_financial_atomic("topup",oid,action,str(item["uid"]))
         if result==1:
-            if action=="approve": send(str(item["uid"]), localize_telegram_payload(item["uid"], "تم شحن ") + esc(item["amount"]) + " EGP")
+            if action=="approve": send(str(item["uid"]), localize_telegram_payload(item["uid"], "تم شحن ") + esc(item["amount"]) + ("ج" if telegram_language(item["uid"]) == "ar" else " EGP"))
             edit(chat_id,msg_id,"✅ تم اعتماد الشحن." if action=="approve" else "❌ تم رفض الشحن.")
         elif result==2: edit(chat_id,msg_id,"الطلب اتعالج بالفعل.")
         else: edit(chat_id,msg_id,"⚠️ تعذر معالجة طلب الشحن. لم يتم اعتماد أي تغيير.")
@@ -4710,7 +4710,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not item: edit(chat_id,msg_id,"الطلب اتعالج بالفعل أو لم يعد موجودًا."); return
         result=review_financial_atomic("withdraw",oid,action,str(item["uid"]))
         if result==1:
-            if action=="approve": send(str(item["uid"]), localize_telegram_payload(item["uid"], "تم قبول سحب ") + esc(item["amount"]) + " EGP " + localize_telegram_payload(item["uid"], "على") + " " + esc(item["method"]) + " - " + esc(item["number"]))
+            if action=="approve": send(str(item["uid"]), localize_telegram_payload(item["uid"], "تم قبول سحب ") + esc(item["amount"]) + ("ج " if telegram_language(item["uid"]) == "ar" else " EGP ") + localize_telegram_payload(item["uid"], "على") + " " + esc(item["method"]) + " - " + esc(item["number"]))
             else: send(str(item["uid"]), localize_telegram_payload(item["uid"], "❌ تم رفض السحب وإرجاع المبلغ إلى أرباحك المتاحة."))
             edit(chat_id,msg_id,"✅ تم اعتماد السحب." if action=="approve" else "❌ تم رفض السحب وإرجاع الرصيد.")
         elif result==2: edit(chat_id,msg_id,"الطلب اتعالج بالفعل.")
