@@ -7207,6 +7207,111 @@ def boompay_worker_endpoint():
     return jsonify(result), (200 if result.get("ok") else 503)
 
 
+def _broadcast_product_text(product, language):
+    name = esc(product.get("name") or "Product")
+    translations = {
+        "ar": ("✅ <b>المنتج متاح من جديد!</b>", "اضغط الزر بالأسفل لعرض المنتج.", "📦 عرض المنتج"),
+        "en": ("✅ <b>Back in stock!</b>", "Tap the button below to view this product.", "📦 View product"),
+        "fr": ("✅ <b>De nouveau disponible !</b>", "Appuyez ci-dessous pour voir le produit.", "📦 Voir le produit"),
+        "es": ("✅ <b>¡Disponible de nuevo!</b>", "Pulsa abajo para ver el producto.", "📦 Ver producto"),
+        "de": ("✅ <b>Wieder verfügbar!</b>", "Tippe unten, um das Produkt anzusehen.", "📦 Produkt ansehen"),
+        "tr": ("✅ <b>Yeniden stokta!</b>", "Ürünü görmek için aşağıya dokunun.", "📦 Ürünü görüntüle"),
+        "pt": ("✅ <b>Disponível novamente!</b>", "Toque abaixo para ver o produto.", "📦 Ver produto"),
+        "ru": ("✅ <b>Снова в наличии!</b>", "Нажмите ниже, чтобы посмотреть товар.", "📦 Посмотреть товар"),
+    }
+    title, instruction, button = translations.get(language, translations["en"])
+    return title + "\\n\\n📦 " + name + "\\n\\n" + instruction, button
+
+
+def start_product_restock_broadcast(product_id, admin_uid):
+    if not redis or REDIS_DOWN or not _qstash_configuration_ready():
+        return False, "⚠️ قاعدة البيانات أو QStash غير جاهز. لم يبدأ الإعلان."
+    product = next((p for p in get_products() if str(p.get("id")) == str(product_id)), None)
+    if not product or int(product.get("stock", 0) or 0) <= 0:
+        return False, "⚠️ المنتج غير موجود أو مخزونه صفر. لم يتم إرسال إعلان."
+    job_id = uuid.uuid4().hex
+    job = {"id": job_id, "product_id": str(product_id), "admin_uid": str(admin_uid),
+           "status": "queued", "sent": 0, "failed": 0, "skipped": 0,
+           "created_at": int(time.time()), "updated_at": int(time.time())}
+    try:
+        db_set("hootpay:broadcast:job:" + job_id, job)
+        result = publish_qstash_payload({"type": "product_restock_broadcast", "job_id": job_id, "cursor": 0},
+                                        "hootpay-restock-" + job_id + "-0")
+        if result != "accepted":
+            job["status"] = "publish_uncertain" if result == "uncertain" else "publish_failed"
+            db_set("hootpay:broadcast:job:" + job_id, job)
+            return False, "⚠️ لم أستطع تأكيد جدولة الإعلان. لم أبدأ الإرسال حتى لا تتكرر الرسائل. راجع حالة QStash قبل إعادة المحاولة."
+        return True, job_id
+    except Exception:
+        return False, "⚠️ تعذر حفظ مهمة الإعلان. لم يبدأ الإرسال."
+
+
+def process_product_restock_broadcast(job_id, cursor=0, batch_size=25):
+    if not redis or REDIS_DOWN:
+        return {"ok": False, "error": "redis_unavailable"}
+    key = "hootpay:broadcast:job:" + str(job_id)
+    job = db_get(key, None)
+    if not isinstance(job, dict) or job.get("status") in ("completed", "cancelled"):
+        return {"ok": True, "ignored": True}
+    product = next((p for p in get_products() if str(p.get("id")) == str(job.get("product_id"))), None)
+    if not product or int(product.get("stock", 0) or 0) <= 0:
+        job["status"] = "product_unavailable"
+        job["updated_at"] = int(time.time())
+        db_set(key, job)
+        return {"ok": True, "stopped": True}
+    try:
+        next_cursor, keys = redis.scan(cursor=int(cursor), match="hootpay:user:*", count=batch_size)
+        if isinstance(next_cursor, bytes): next_cursor = next_cursor.decode("utf-8")
+        if not isinstance(keys, (list, tuple)): keys = []
+        for raw_key in keys:
+            if isinstance(raw_key, bytes): raw_key = raw_key.decode("utf-8")
+            uid = str(raw_key).removeprefix("hootpay:user:")
+            if not re.fullmatch(r"[1-9][0-9]{4,19}", uid):
+                job["skipped"] = int(job.get("skipped", 0)) + 1
+                continue
+            try:
+                if int(redis.sadd("hootpay:broadcast:seen:" + str(job_id), uid)) == 0:
+                    continue
+                user = db_get(str(raw_key), None)
+                if not isinstance(user, dict) or user.get("country_confirmed") is not True:
+                    job["skipped"] = int(job.get("skipped", 0)) + 1
+                    continue
+                currency = get_user_currency(uid)
+                language = str(user.get("telegram_language_code") or "en").lower().split("-", 1)[0]
+                if currency not in ("EGP", "USD"):
+                    job["skipped"] = int(job.get("skipped", 0)) + 1
+                    continue
+                price = product_price_label(product, uid)
+                if not price or "غير متاح" in price or "not available" in price.lower():
+                    job["skipped"] = int(job.get("skipped", 0)) + 1
+                    continue
+                body, button = _broadcast_product_text(product, language)
+                markup = [[{"text": button + " • " + price, "callback_data": "prod:" + str(product["id"]), "style": "primary"}]]
+                if send(int(uid), body, markup):
+                    job["sent"] = int(job.get("sent", 0)) + 1
+                else:
+                    job["failed"] = int(job.get("failed", 0)) + 1
+            except Exception:
+                job["failed"] = int(job.get("failed", 0)) + 1
+        job["updated_at"] = int(time.time())
+        if int(next_cursor) == 0:
+            job["status"] = "completed"
+            db_set(key, job)
+            return {"ok": True, "completed": True, "sent": job["sent"], "failed": job["failed"], "skipped": job["skipped"]}
+        job["status"] = "running"
+        db_set(key, job)
+        result = publish_qstash_payload({"type": "product_restock_broadcast", "job_id": str(job_id), "cursor": int(next_cursor)},
+                                        "hootpay-restock-" + str(job_id) + "-" + str(next_cursor))
+        if result != "accepted":
+            job["status"] = "schedule_uncertain" if result == "uncertain" else "schedule_failed"
+            db_set(key, job)
+            return {"ok": False, "error": "reschedule_" + result}
+        return {"ok": True, "continued": True, "sent": job["sent"], "failed": job["failed"], "skipped": job["skipped"]}
+    except Exception:
+        print("PRODUCT RESTOCK BROADCAST WORKER FAILED")
+        return {"ok": False, "error": "broadcast_worker_failed"}
+
+
 @app.route("/internal/boompay/qstash-worker", methods=["POST"])
 def boompay_qstash_worker_endpoint():
     if not _qstash_configuration_ready():
