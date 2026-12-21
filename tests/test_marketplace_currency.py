@@ -240,6 +240,9 @@ class MarketplaceCurrencyTests(unittest.TestCase):
         self.assertTrue(any("Gmail (1)" in label for label in labels))
         self.assertTrue(any("TikTok (0)" in label for label in labels))
         self.assertTrue(any("Instagram (0)" in label for label in labels))
+        self.assertEqual(sum("Facebook (" in label for label in labels), 1)
+        self.assertEqual(sum("Gmail (" in label for label in labels), 1)
+        self.assertEqual(sum("Instagram (" in label for label in labels), 1)
 
     def test_malformed_stock_is_hidden_from_public_account_marketplace(self):
         products = [
