@@ -8413,7 +8413,11 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data.startswith("prod:"):
         pid=data[5:]; p=next((x for x in get_products() if x["id"]==pid), None)
         if not p: return
-        edit(chat_id, msg_id, product_card(p, viewer_uid=uid), [[{"text":"🛒 شراء الآن","callback_data":f"buy:{pid}"}],[{"text":"⬅ رجوع","callback_data":f"cat:{p['cat']}"}]])
+        buy_label, back_label = localized_product_action_labels(uid, p)
+        if not buy_label:
+            edit(chat_id, msg_id, "⚠️ تعذر تحديد عملة حسابك أو سعر التحويل حاليًا. لم يتم عرض زر شراء بسعر غير مؤكد.", [[{"text":"⬅ رجوع للقسم","callback_data":f"cat:{p['cat']}","style":"primary"}]])
+            return
+        edit(chat_id, msg_id, product_card(p, viewer_uid=uid), [[{"text":buy_label,"callback_data":f"buy:{pid}","style":"success"}],[{"text":back_label,"callback_data":f"cat:{p['cat']}","style":"primary"}]])
     elif data.startswith("buy:"):
         if not redis or REDIS_DOWN:
             edit(chat_id, msg_id, "⚠️ الشراء متوقف مؤقتًا لحماية الأرصدة. قاعدة البيانات غير متاحة، حاول لاحقًا."); return
