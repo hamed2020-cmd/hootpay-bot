@@ -3785,6 +3785,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "الطلب اتعالج بالفعل أو لم يعد موجودًا."); return
         product=None
         if action=="accept":
+            if not _qstash_configuration_ready():
+                edit(chat_id,msg_id,"⚠️ لا يمكن قبول الحساب قبل اكتمال إعداد QStash المسؤول عن تحرير مستحقات البائع بعد 24 ساعة. لم يتم نشر الحساب."); return
             cat=find_cat(pending.get("platform",""), include_hidden=True) or pending.get("platform","TikTok")
             product_id="u"+uuid.uuid4().hex[:12]
             credentials_enc=pending.get("credentials_enc")
