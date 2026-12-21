@@ -3990,7 +3990,11 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data.startswith("prod:"):
         pid=data[5:]; p=next((x for x in get_products() if x["id"]==pid), None)
         if not p: return
-        edit(chat_id, msg_id, product_card(p, viewer_uid=uid), [[{"text":"🛒 شراء الآن","callback_data":f"buy:{pid}","style":"success"}],[{"text":"⬅ رجوع","callback_data":f"cat:{p['cat']}","style":"primary"}]])
+        buy_label, back_label = localized_product_action_labels(uid, p)
+        if not buy_label:
+            edit(chat_id, msg_id, "⚠️ تعذر تحديد عملة حسابك أو سعر التحويل حاليًا. لم يتم عرض زر شراء بسعر غير مؤكد.", [[{"text":"⬅ رجوع للقسم","callback_data":f"cat:{p['cat']}","style":"primary"}]])
+            return
+        edit(chat_id, msg_id, product_card(p, viewer_uid=uid), [[{"text":buy_label,"callback_data":f"buy:{pid}","style":"success"}],[{"text":back_label,"callback_data":f"cat:{p['cat']}","style":"primary"}]])
     elif data.startswith("buy:"):
         if not redis or REDIS_DOWN:
             edit(chat_id, msg_id, "⚠️ الشراء متوقف مؤقتًا لحماية الأرصدة. قاعدة البيانات غير متاحة، حاول لاحقًا."); return
@@ -4666,6 +4670,33 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             send(chat_id, "⚠️ تعذر حفظ المنتج في قاعدة البيانات. لم تتم إضافته؛ حاول مرة أخرى.")
             return
         clear_state(uid); send(chat_id, f"✅ اتحفظت: {esc(st['name'])} - {esc(st['price'])} ج في قسم {esc(cat)}")
+
+
+def localized_product_action_labels(uid, product):
+    """Build per-viewer product button labels using Telegram language and wallet currency."""
+    try:
+        user = get_user(str(uid))
+        language = str(user.get("telegram_language_code") or "en").lower().split("-", 1)[0]
+    except Exception:
+        language = "en"
+    labels = {
+        "ar": ("🛒 شراء الآن", "⬅ رجوع"),
+        "en": ("🛒 Buy now", "⬅ Back"),
+        "fr": ("🛒 Acheter", "⬅ Retour"),
+        "es": ("🛒 Comprar ahora", "⬅ Volver"),
+        "de": ("🛒 Jetzt kaufen", "⬅ Zurück"),
+        "tr": ("🛒 Şimdi satın al", "⬅ Geri"),
+        "pt": ("🛒 Comprar agora", "⬅ Voltar"),
+        "ru": ("🛒 Купить", "⬅ Назад"),
+    }
+    buy_label, back_label = labels.get(language, labels["en"])
+    currency = get_user_currency(uid)
+    if currency not in ("EGP", "USD"):
+        return None, None
+    price = product_price_label(product, uid)
+    if "غير متاح" in price:
+        return None, None
+    return f"{buy_label} • {price}", back_label
 
 
 def product_price_label(product, viewer_uid=None):
