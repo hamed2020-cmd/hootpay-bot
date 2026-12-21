@@ -4853,7 +4853,7 @@ def localized_product_action_labels(uid, product):
     """Build per-viewer product button labels using Telegram language and wallet currency."""
     try:
         user = get_user(str(uid))
-        language = str(user.get("telegram_language_code") or "en").lower().split("-", 1)[0]
+        language = telegram_language(uid)
     except Exception:
         language = "en"
     labels = {
@@ -7474,7 +7474,7 @@ def process_product_restock_broadcast(job_id, cursor=0, batch_size=25):
                     job["skipped"] = int(job.get("skipped", 0)) + 1
                     continue
                 currency = get_user_currency(uid)
-                language = str(user.get("telegram_language_code") or "en").lower().split("-", 1)[0]
+                language = telegram_language(uid)
                 if currency not in ("EGP", "USD"):
                     job["skipped"] = int(job.get("skipped", 0)) + 1
                     continue
