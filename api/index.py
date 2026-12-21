@@ -1387,7 +1387,7 @@ if not string.match(country, '^[A-Z][A-Z]$')
 local amount=tonumber(ARGV[2]) or 0
 local earnings=tonumber(user.earnings) or 0
 if amount ~= amount or amount == math.huge or amount == -math.huge
-    or amount < 100 or amount ~= math.floor(amount) then return -5 end
+    or amount < 100 or amount ~= math.floor(amount) or amount % 100 ~= 0 then return -5 end
 local raw=redis.call('GET',KEYS[2])
 local list=raw and cjson.decode(raw) or {}
 local item=cjson.decode(ARGV[1])
@@ -1466,7 +1466,7 @@ def submit_withdraw_atomic(item):
     if not redis or REDIS_DOWN: return False, "database"
     try:
         amount = float(item.get("amount"))
-        if not math.isfinite(amount) or not amount.is_integer() or amount < 100:
+        if not math.isfinite(amount) or not amount.is_integer() or amount < 100 or int(amount) % 100 != 0:
             return False, "amount"
         r=redis.eval(WITHDRAW_SUBMIT_LUA,keys=[f"hootpay:user:{item['uid']}","hootpay:pending_withdraw","hootpay:settings:withdrawal_scope"],args=[json.dumps(item,ensure_ascii=False),str(int(amount))])
         code=int(r)
@@ -4011,7 +4011,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data=="menu_withdraw":
         if not can_access_withdrawal(uid): edit(chat_id, msg_id, "🇪🇬 السحب متاح للمصريين فقط حسب إعدادات الإدارة الحالية."); return
         if get_user_currency(uid) != "EGP": edit(chat_id, msg_id, "🌍 زر السحب متاح حسب إعدادات الإدارة، لكن السحب بالدولار غير مدعوم حاليًا. وسائل السحب المتاحة حاليًا فودافون كاش واتصالات كاش بالجنيه المصري."); return
-        save_state(uid, {"step":"withdraw_amount"}); edit(chat_id, msg_id, "🏧 <b>اكتب مبلغ السحب بالجنيه:</b>\n\nالحد الأدنى 100 جنيه، والسحب بأي مبلغ صحيح بدون كسور، مثل 100 أو 150 أو 175 أو 200 أو 250.\nمثال: لو رصيدك 150 جنيه تقدر تسحب 100 وتسيب 50.")
+        save_state(uid, {"step":"withdraw_amount"}); edit(chat_id, msg_id, "🏧 <b>اكتب مبلغ السحب بالجنيه:</b>\n\nالحد الأدنى للسحب 100 جنيه، ومبلغ السحب يكون بمضاعفات 100 فقط: 100 أو 200 أو 300 أو 400 وهكذا. لو رصيدك 150 جنيه تقدر تسحب 100 فقط ويتبقى 50 في رصيدك.")
     elif data=="admin_sell":
         if not redis or REDIS_DOWN:
             edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة، لا يمكن مراجعة طلبات البيع بأمان."); return
@@ -4573,8 +4573,8 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         if not raw_amount.isdecimal():
             send(chat_id, "❌ اكتب مبلغًا صحيحًا بدون كسور، وبداية من 100 جنيه."); return
         amt=int(raw_amount)
-        if amt < 100:
-            send(chat_id, "❌ الحد الأدنى للسحب 100 جنيه. تقدر تختار أي مبلغ صحيح بدون كسور، مثل 150 أو 275 أو 300."); return
+        if amt < 100 or amt % 100 != 0:
+            send(chat_id, "❌ الحد الأدنى للسحب 100 جنيه، ومبلغ السحب لازم يكون من مضاعفات 100 فقط: 100 أو 200 أو 300 وهكذا."); return
         if not redis or REDIS_DOWN:
             send(chat_id,"⚠️ السحب متوقف مؤقتًا لحماية رصيدك بسبب عدم اتصال قاعدة البيانات.")
             return
