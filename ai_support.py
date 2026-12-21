@@ -714,7 +714,7 @@ def _public_help_context(bot, uid, client, text):
     language = language_for(bot, uid)
     facts = {
         "bot_name": "Hoot Pay",
-        "human_support": getattr(bot, "SUPPORT", "@hamedanany"),
+        "human_support": getattr(bot, "get_support_contact", lambda: getattr(bot, "SUPPORT", "@hamedanany"))(),
         "top_up_methods": [
             {"method": "Vodafone Cash", "number": getattr(bot, "VOD_NUMBER", "")},
             {"method": "Etisalat Cash", "number": getattr(bot, "ETS_NUMBER", "")},
