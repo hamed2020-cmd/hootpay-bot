@@ -2318,7 +2318,9 @@ def account_product_card(product, viewer_uid):
     # Deliberate allow-list: never render seller_username, credentials, recovery, or internal fields.
     category = str(product.get("cat", "حساب")).strip()
     description = str(product.get("desc", ""))[:300]
-    return (f"👤 <b>حساب {esc(category)}</b>\\n\\n"
+    code = str(product.get("account_code") or ("ACC-" + str(product.get("id", ""))[-10:].upper()))
+    return (f"👤 <b>حساب {esc(category)}</b>\\n"
+            f"🆔 <b>كود الحساب:</b> <code>{esc(code)}</code>\\n\\n"
             f"💰 <b>السعر:</b> {esc(product_price_label(product, viewer_uid))}\\n\\n"
             f"📝 <b>وصف الحساب:</b>\\n{esc(description)}\\n\\n"
             "🔒 بيانات الدخول وكلمات المرور وبيانات الاسترداد غير معروضة للمشترين.")
@@ -2676,6 +2678,7 @@ def admin_panel(chat_id):
         [{"text":f"💸 عمولة السوق: {get_marketplace_commission_rate():g}%","callback_data":"admin_commission"}],
         [{"text":f"🌍 البيع: {'لجميع الدول' if get_marketplace_selling_scope() == 'all' else 'للمصريين فقط'} — تغيير","callback_data":"admin_sell_scope_toggle"}],
         [{"text":f"🏧 نطاق السحب: {'جميع المستخدمين' if get_withdrawal_scope() == 'all' else 'المصريون فقط'} — تغيير","callback_data":"admin_withdraw_scope_toggle"}],
+        [{"text":"👤 إدارة حسابات المستخدمين","callback_data":"admin_account_manage"}],
         [{"text":"🗂 تصنيف منتجات المتجر","callback_data":"admin_boompay_categories"}],
         [{"text":"🔐 إعدادات مزود BoomPay","callback_data":"admin_boompay"}],
         [{"text":"🔍 بحث ب ID مستخدم","callback_data":"admin_search"}],
@@ -3254,6 +3257,27 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         pid=data[11:]; save_state(uid, {"step":"edit_desc","pid":pid}); edit(chat_id, msg_id, "ابعت الوصف الجديد:")
     elif data=="admin_search":
         save_state(uid, {"step":"search_user"}); edit(chat_id, msg_id, "🔍 ابعت ID المستخدم اللي عايز تشوف منتجاته:\n\nالمستخدم بيلاقي الـ ID بتاعه في 👤 حسابي")
+    elif data=="admin_account_manage":
+        save_state(uid, {"step":"account_manage_lookup"}); edit(chat_id, msg_id, "👤 ابعت كود الحساب اللي عايز تعدّل وصفه أو تحذفه. مثال: ACC-ABC123")
+    elif data.startswith("account_edit:"):
+        pid=data.split(":",1)[1]
+        product=next((p for p in get_account_products() if str(p.get("id"))==pid),None)
+        if not product: edit(chat_id,msg_id,"الحساب غير موجود أو لم يعد متاحًا."); return
+        save_state(uid,{"step":"account_edit_desc","pid":pid})
+        edit(chat_id,msg_id,f"📝 الوصف الحالي:\\n{esc(product.get('desc',''))}\\n\\nابعت الوصف الجديد (حتى 300 حرف):")
+    elif data.startswith("account_delete_confirm:"):
+        pid=data.split(":",1)[1]
+        product=next((p for p in get_account_products() if str(p.get("id"))==pid),None)
+        if not product: edit(chat_id,msg_id,"الحساب غير موجود أو تم حذفه بالفعل."); return
+        code=product.get("account_code") or ("ACC-"+str(pid)[-10:].upper())
+        edit(chat_id,msg_id,f"⚠️ هل أنت متأكد من حذف الحساب <code>{esc(code)}</code>؟",[[{"text":"نعم، احذف الحساب","callback_data":f"account_delete:{pid}"}],[{"text":"إلغاء","callback_data":"admin_account_manage"}]])
+    elif data.startswith("account_delete:"):
+        pid=data.split(":",1)[1]
+        removed=delete_products_atomic("id",pid)
+        if removed is None: edit(chat_id,msg_id,"⚠️ قاعدة البيانات غير متاحة. لم يتم حذف الحساب."); return
+        if removed < 0: edit(chat_id,msg_id,"⚠️ لا يمكن حذف الحساب لوجود طلب شراء معلق عليه. عالج الطلب أولًا."); return
+        if removed == 0: edit(chat_id,msg_id,"الحساب غير موجود أو تم حذفه بالفعل."); return
+        edit(chat_id,msg_id,"✅ تم حذف الحساب.",[[{"text":"إدارة حساب آخر","callback_data":"admin_account_manage"}],[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
     elif data=="admin_sell_scope_toggle":
         current = get_marketplace_selling_scope()
         target = 'egypt_only' if current == 'all' else 'all'
@@ -3380,7 +3404,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         product=None
         if action=="accept":
             cat=find_cat(pending.get("platform",""), include_hidden=True) or pending.get("platform","TikTok")
-            product={"id":"u"+uuid.uuid4().hex[:12],"name":f"{cat} - {pending.get('desc','حساب')[:25]}","cat":cat,"price":float(pending.get("price",100)),"price_currency":pending.get("price_currency") or "EGP","stock":1,"desc":pending.get("desc",""),"emoji":cat_emoji(cat),"seller":str(pending["uid"]),"seller_platform":pending.get("platform",""),"seller_username":pending.get("username","")}
+            product_id="u"+uuid.uuid4().hex[:12]
+            product={"id":product_id,"account_code":"ACC-"+uuid.uuid4().hex[:8].upper(),"name":f"{cat} - {pending.get('desc','حساب')[:25]}","cat":cat,"price":float(pending.get("price",100)),"price_currency":pending.get("price_currency") or "EGP","stock":1,"desc":pending.get("desc",""),"emoji":cat_emoji(cat),"seller":str(pending["uid"]),"seller_platform":pending.get("platform",""),"seller_username":pending.get("username","")}
         result=review_pending_sell_atomic(oid, action, product)
         if result==1:
             send(str(pending["uid"]), "✅ تم قبول حسابك ونزوله في المتجر." if action=="accept" else "❌ تم رفض حسابك.")
@@ -3739,6 +3764,25 @@ def handle_text(uid, chat_id, text, chat_type=""):
         clear_state(uid)
         send(chat_id, "✅ تم تعديل المنتج وحفظ التغيير بأمان.")
         return
+    if step=="account_manage_lookup":
+        code=text.strip().upper()
+        clear_state(uid)
+        product=next((p for p in get_account_products() if str(p.get("account_code") or ("ACC-"+str(p.get("id",""))[-10:].upper())).upper()==code),None)
+        if not product:
+            send(chat_id,"❌ لم يتم العثور على حساب بهذا الكود."); return
+        actual_code=product.get("account_code") or ("ACC-"+str(product.get("id",""))[-10:].upper())
+        send(chat_id,f"👤 <b>الحساب المطلوب</b>\\nالكود: <code>{esc(actual_code)}</code>\\nالمنصة: {esc(str(product.get('cat','')).strip())}\\nالسعر: {esc(product_price_label(product,uid))}\\nالوصف: {esc(product.get('desc',''))}",[[{"text":"✏️ تعديل الوصف","callback_data":f"account_edit:{product['id']}"}],[{"text":"🗑 حذف الحساب","callback_data":f"account_delete_confirm:{product['id']}"}]])
+        return
+    if step=="account_edit_desc":
+        description=text.strip()[:300]
+        if not description:
+            send(chat_id,"❌ الوصف لا يمكن أن يكون فارغًا. ابعت الوصف الجديد:"); return
+        result=update_product_field_atomic(st.get("pid"),"desc",description)
+        if result is None:
+            send(chat_id,"⚠️ قاعدة البيانات غير متاحة. لم يتم تعديل الوصف."); return
+        if result < 0:
+            clear_state(uid); send(chat_id,"الحساب غير موجود أو تعذر تعديله."); return
+        clear_state(uid); send(chat_id,"✅ تم تعديل وصف الحساب مع الاحتفاظ بكوده الثابت."); return
     if step=="search_user":
         target=text.strip(); prods=[x for x in get_products() if str(x.get("seller"))==target]
         clear_state(uid)
