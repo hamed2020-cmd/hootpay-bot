@@ -3389,15 +3389,18 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         edit(chat_id,msg_id,details,[[{"text":"✅ اعتماد البيع وصرف المستحقات","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id}"}],[{"text":"⬅ البلاغات","callback_data":"admin_account_disputes"}]])
     elif data=="admin_orders":
         lst=get_list("hootpay:pending_orders")
-        if not lst: edit(chat_id, msg_id, "مفيش طلبات شراء معلقة."); return
+        regular_orders=[x for x in lst if not x.get("account_sale")]
+        held_accounts=[x for x in lst if x.get("account_sale") and x.get("escrow_status")=="held"]
+        if not regular_orders:
+            edit(chat_id,msg_id,f"📦 لا توجد طلبات متجر عادية معلقة.\nحسابات تحت ضمان 24 ساعة: {len(held_accounts)}.\nالبلاغات تُراجع من زر بلاغات الحسابات.",[[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]]); return
         kb=[]
-        for i,x in enumerate(lst):
+        for i,x in enumerate(regular_orders):
             kb.append([{"text":f"✅ تأكيد - {esc(x['name'])[:20]} - {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}","callback_data":f"ao_ok:{x.get('oid', i)}"}])
             kb.append([{"text":f"❌ رفض - ID: {esc(x['uid'])}","callback_data":f"ao_no:{x.get('oid', i)}"}])
         kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
-        edit(chat_id, msg_id, f"📦 <b>طلبات شراء معلقة: {len(lst)}</b>\n\nدوس تأكيد عشان تخصم وتتم الطلب، او رفض عشان الفلوس ترجع للعميل.", kb)
-        for i,x in enumerate(lst):
-            send(ADMIN_ID, f"📦 <b>طلب شراء #{i}</b>\n\n🛒 <b>المنتج:</b> {esc(x['name'])}\n💰 <b>المبلغ على المشتري:</b> {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}\n💵 <b>سعر البائع:</b> {esc(format_currency_amount(x.get('seller_gross',x['price']),x.get('seller_currency','EGP')))}\n🆔 <b>ID العميل:</b> {esc(x['uid'])}\n📦 <b>ID المنتج:</b> {esc(x['pid'])}")
+        edit(chat_id,msg_id,f"📦 <b>طلبات المتجر العادية المعلقة: {len(regular_orders)}</b>\\n🔐 حسابات تحت ضمان 24 ساعة: {len(held_accounts)}\\nحسابات المستخدمين لا تُسوّى من هذه الشاشة.",kb)
+        for i,x in enumerate(regular_orders):
+            send(ADMIN_ID,f"📦 <b>طلب شراء #{i}</b>\\n\\n🛒 <b>المنتج:</b> {esc(x['name'])}\\n💰 <b>المبلغ على المشتري:</b> {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}\\n💵 <b>سعر البائع:</b> {esc(format_currency_amount(x.get('seller_gross',x['price']),x.get('seller_currency','EGP')))}\\n🆔 <b>ID العميل:</b> {esc(x['uid'])}\\n📦 <b>ID المنتج:</b> {esc(x['pid'])}")
     elif data.startswith("ao_ok:"):
         order_ref=data[6:]; lst=get_list("hootpay:pending_orders")
         i=next((n for n,item in enumerate(lst) if str(item.get("oid",""))==order_ref), None)
