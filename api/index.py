@@ -660,8 +660,9 @@ def get_marketplace_commission_rate():
     except:
         return 10
 
-def get_marketplace_commission_total():
-    value = db_get("hootpay:marketplace:commission_total", 0)
+def get_marketplace_commission_total(currency="EGP"):
+    currency = currency if currency in ("EGP", "USD") else "EGP"
+    value = db_get(f"hootpay:marketplace:commission_total:{currency}", 0)
     try:
         return round(max(0, float(value)), 2)
     except:
@@ -3066,19 +3067,21 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 edit(chat_id, msg_id, "الطلب اتعالج بالفعل."); return
             if settled != 1:
                 edit(chat_id, msg_id, "⚠️ لم تتم التسوية المالية. تأكد من اتصال Upstash Redis، ولم يتم اعتماد البيع. راجع حالة الطلب قبل المحاولة مرة أخرى."); return
-            gross=round(float(x["price"]),2)
+            gross=round(float(x.get("seller_gross",x["price"])),2)
+            currency=str(x.get("seller_currency") or "EGP")
             rate=float(x.get("commission_rate", 10))
             fee=round(gross*rate/100,2)
             seller_net=round(gross-fee,2)
-            send(str(x["seller"]), f"💰 تم بيع حسابك: {esc(x['name'])}\nسعر البيع: {gross:.2f} ج\nالعمولة ({rate:g}%): {fee:.2f} ج\nصافي أرباحك المتاح للسحب: {seller_net:.2f} ج")
+            send(str(x["seller"]), f"💰 تم بيع حسابك: {esc(x['name'])}\nسعر البيع: {esc(format_currency_amount(gross,currency))}\nالعمولة ({rate:g}%): {esc(format_currency_amount(fee,currency))}\nصافي أرباحك: {esc(format_currency_amount(seller_net,currency))}")
         else:
             settled=settle_regular_order_atomic(x, "done")
             if settled == 2:
                 edit(chat_id, msg_id, "الطلب اتعالج بالفعل."); return
             if settled != 1:
                 edit(chat_id, msg_id, "⚠️ لم يتم تأكيد الطلب. تعذر تحديث الرصيد والطلب بأمان؛ لم يتم اعتماد أي تغيير."); return
-        send(str(x["uid"]), f"✅ <b>تم اكتمال طلبك!</b>\n\n🛒 {esc(x['name'])}\n💰 {esc(x['price'])} ج اتخصمت من رصيدك\n\nللاستلام تواصل مع الدعم: {SUPPORT}")
-        edit(chat_id, msg_id, f"✅ تم تأكيد الطلب وخصم {esc(x['price'])} ج من العميل {esc(x['uid'])}.")
+        buyer_currency=str(x.get("buyer_currency") or "EGP")
+        send(str(x["uid"]), f"✅ <b>تم اكتمال طلبك!</b>\n\n🛒 {esc(x['name'])}\n💰 {esc(format_currency_amount(x['price'],buyer_currency))} اتخصمت من رصيدك\n\nللاستلام تواصل مع الدعم: {SUPPORT}")
+        edit(chat_id, msg_id, f"✅ تم تأكيد الطلب وخصم {esc(format_currency_amount(x['price'],buyer_currency))} من العميل {esc(x['uid'])}.")
     elif data.startswith("ao_no:"):
         order_ref=data[6:]; lst=get_list("hootpay:pending_orders")
         i=next((n for n,item in enumerate(lst) if str(item.get("oid",""))==order_ref), None)
@@ -3184,13 +3187,14 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 "self":"❌ مينفعش تشتري الحساب اللي انت عارضه للبيع.",
                 "price":"⚠️ سعر المنتج غير صالح. تواصل مع الدعم.",
                 "currency":"⚠️ عملة المحفظة أو المنتج غير متوافقة. لم يتم الخصم.",
+                "product_changed":"⚠️ بيانات المنتج تغيرت أثناء الشراء. لم يتم الخصم؛ افتح المنتج مرة أخرى.",
                 "fx_unavailable":"⚠️ سعر الصرف غير متاح حاليًا. لم يتم الخصم؛ حاول لاحقًا.",
                 "database":"⚠️ تعذر إتمام الشراء بأمان بسبب مشكلة في قاعدة البيانات. لم يتم تنفيذ العملية."
             }
             edit(chat_id, msg_id, messages.get(error, "⚠️ تعذر إتمام الشراء. حاول مرة أخرى."))
             return
-        edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\n\n🛒 {esc(order['name'])}\n💰 {esc(order['price'])} ج\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
-        send(ADMIN_ID, f"📦 <b>طلب شراء جديد</b>\n\n🛒 {esc(order['name'])}\n💰 {esc(order['price'])} ج\n🆔 ID العميل: {esc(uid)}\n📦 ID المنتج: {esc(pid)}")
+        edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\n\n🛒 {esc(order['name'])}\n💰 {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
+        send(ADMIN_ID, f"📦 <b>طلب شراء جديد</b>\n\n🛒 {esc(order['name'])}\n💰 المشتري: {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\n💵 البائع: {esc(format_currency_amount(order.get('seller_gross',order['price']), order.get('seller_currency','EGP')))}\n🆔 ID العميل: {esc(uid)}\n📦 ID المنتج: {esc(pid)}")
     elif data=="menu_topup":
         if get_user_currency(uid) != "EGP":
             edit(chat_id, msg_id, "🌍 شحن المحافظ بالدولار غير متاح حاليًا؛ لم يتم عرض وسائل شحن مصرية على حسابك."); return
@@ -3323,7 +3327,10 @@ def handle_text(uid, chat_id, text, chat_type=""):
         if not kb: send(chat_id, "🛒 <b>المتجر فاضي - مفيش منتجات خالص</b>"); return
         send(chat_id, "🛒 <b>المتجر - اختر قسم:</b>", kb); return
     if text in ("💰 الرصيد","الرصيد"):
-        u=get_user(uid); send(chat_id, f"💰 <b>رصيدك</b>\n\n🟣 شحن متاح: {esc(u['topup'])} ج\n🟢 أرباح متاحة: {esc(u['earnings'])} ج\n🔒 محجوز لطلبات معلقة: {esc(u.get('held',0))} ج\n\n🛒 المتاح تقدر تشتري بيه = شحن + أرباح\n🏧 المتاح اللي تقدر تسحبه = {esc(u['earnings'])} ج (أرباح فقط)"); return
+        u=get_user(uid); currency=get_user_currency(uid) or "غير محددة"
+        if currency not in ("EGP", "USD"):
+            send(chat_id, "⚠️ عملة محفظتك غير مؤكدة. تواصل مع الدعم قبل أي عملية مالية."); return
+        send(chat_id, f"💰 <b>رصيدك</b> — العملة: <b>{currency}</b>\n\n🟣 شحن متاح: {format_currency_amount(u['topup'], currency)}\n🟢 أرباح متاحة: {format_currency_amount(u['earnings'], currency)}\n🔒 محجوز لطلبات معلقة: {format_currency_amount(u.get('held',0), currency)}\n\n🛒 المتاح للشراء = شحن + أرباح\n🏧 السحب متاح للمصريين فقط."); return
     if text in ("📋 طلباتي","طلباتي"):
         u=get_user(uid)
         po=[x for x in get_list("hootpay:pending_orders") if str(x.get("uid"))==str(uid)]
@@ -3347,13 +3354,17 @@ def handle_text(uid, chat_id, text, chat_type=""):
         if not po and not bp_pending and not u["orders"] and not bp_history: txt="📦 مفيش طلبات."
         send(chat_id, txt); return
     if text in ("👤 حسابي","حسابي"):
-        u=get_user(uid); send(chat_id, f"👤 <b>حسابك</b>\n🆔 {esc(uid)}\n🟣 {esc(u['topup'])} ج\n🟢 {esc(u['earnings'])} ج\n🔒 محجوز: {esc(u.get('held',0))} ج"); return
+        u=get_user(uid); currency=get_user_currency(uid) or "غير محددة"
+        send(chat_id, f"👤 <b>حسابك</b>\n🆔 {esc(uid)}\n💱 العملة: <b>{currency}</b>\n🟣 شحن: {esc(format_currency_amount(u['topup'], currency)) if currency in ('EGP','USD') else 'غير متاح'}\n🟢 أرباح: {esc(format_currency_amount(u['earnings'], currency)) if currency in ('EGP','USD') else 'غير متاح'}\n🔒 محجوز: {esc(format_currency_amount(u.get('held',0), currency)) if currency in ('EGP','USD') else 'غير متاح'}"); return
     if text in ("💸 بيع","بيع"):
         if not can_user_sell(uid):
             scope_message = "🇪🇬 خدمة بيع الحسابات متاحة للمصريين فقط حاليًا." if get_marketplace_selling_scope() == 'egypt_only' else "⚠️ لازم تأكد دولة حسابك قبل استخدام البيع."
             send(chat_id, scope_message); return
         save_state(uid, {"step":"sell_platform"}); send(chat_id, "💸 <b>بيع حساب</b>\n\n<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>\nمثال: TikTok / Canva / Netflix"); return
-    if text in ("➕ شحن","شحن"): send(chat_id, "➕ <b>شحن رصيد</b>", [[{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}]]); return
+    if text in ("➕ شحن","شحن"):
+        if get_user_currency(uid) != "EGP":
+            send(chat_id, "🌍 وسائل الشحن بالدولار غير متاحة حاليًا. لن يتم عرض وسائل دفع مصرية لحسابك."); return
+        send(chat_id, "➕ <b>شحن رصيد بالجنيه المصري</b>", [[{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}]]); return
     if text in ("🏧 سحب","سحب"):
         if not is_egyptian_user(uid): send(chat_id, "🇪🇬 السحب متاح للمستخدمين المصريين فقط حاليًا عبر فودافون كاش واتصالات كاش."); return
         save_state(uid, {"step":"withdraw_amount"}); send(chat_id, "🏧 اكتب المبلغ:"); return
@@ -3673,7 +3684,7 @@ def handle_text(uid, chat_id, text, chat_type=""):
         st["stock"]=int(v); st["step"]="add_desc"; save_state(uid, st); send(chat_id, "ابعت الوصف:")
     elif step=="add_desc":
         nid="p"+uuid.uuid4().hex[:12]; cat=find_cat(st.get("cat",""), include_hidden=True) or st.get("cat","【entity-Canva¦canonical_name=Canva】")
-        product={"id":nid,"name":st["name"],"cat":cat,"price":st["price"],"stock":st["stock"],"desc":text.strip()[:500],"emoji":cat_emoji(cat),"seller":None}
+        product={"id":nid,"name":st["name"],"cat":cat,"price":st["price"],"price_currency":"EGP","stock":st["stock"],"desc":text.strip()[:500],"emoji":cat_emoji(cat),"seller":None}
         if not add_product_atomic(product):
             send(chat_id, "⚠️ تعذر حفظ المنتج في قاعدة البيانات. لم تتم إضافته؛ حاول مرة أخرى.")
             return
