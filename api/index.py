@@ -3398,9 +3398,9 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             kb.append([{"text":f"✅ تأكيد - {esc(x['name'])[:20]} - {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}","callback_data":f"ao_ok:{x.get('oid', i)}"}])
             kb.append([{"text":f"❌ رفض - ID: {esc(x['uid'])}","callback_data":f"ao_no:{x.get('oid', i)}"}])
         kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
-        edit(chat_id,msg_id,f"📦 <b>طلبات المتجر العادية المعلقة: {len(regular_orders)}</b>\\n🔐 حسابات تحت ضمان 24 ساعة: {len(held_accounts)}\\nحسابات المستخدمين لا تُسوّى من هذه الشاشة.",kb)
+        edit(chat_id,msg_id,f"📦 <b>طلبات المتجر العادية المعلقة: {len(regular_orders)}</b>\n🔐 حسابات تحت ضمان 24 ساعة: {len(held_accounts)}\nحسابات المستخدمين لا تُسوّى من هذه الشاشة.",kb)
         for i,x in enumerate(regular_orders):
-            send(ADMIN_ID,f"📦 <b>طلب شراء #{i}</b>\\n\\n🛒 <b>المنتج:</b> {esc(x['name'])}\\n💰 <b>المبلغ على المشتري:</b> {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}\\n💵 <b>سعر البائع:</b> {esc(format_currency_amount(x.get('seller_gross',x['price']),x.get('seller_currency','EGP')))}\\n🆔 <b>ID العميل:</b> {esc(x['uid'])}\\n📦 <b>ID المنتج:</b> {esc(x['pid'])}")
+            send(ADMIN_ID,f"📦 <b>طلب شراء #{i}</b>\n\n🛒 <b>المنتج:</b> {esc(x['name'])}\n💰 <b>المبلغ على المشتري:</b> {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}\n💵 <b>سعر البائع:</b> {esc(format_currency_amount(x.get('seller_gross',x['price']),x.get('seller_currency','EGP')))}\n🆔 <b>ID العميل:</b> {esc(x['uid'])}\n📦 <b>ID المنتج:</b> {esc(x['pid'])}")
     elif data.startswith("ao_ok:"):
         order_ref=data[6:]; lst=get_list("hootpay:pending_orders")
         i=next((n for n,item in enumerate(lst) if str(item.get("oid",""))==order_ref), None)
