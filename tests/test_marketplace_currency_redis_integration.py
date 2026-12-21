@@ -175,6 +175,15 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
         self.assertEqual(seller["earnings"], 90)
         self.assertEqual(buyer["orders"][0]["account_delivery_enc"], "encrypted-credentials")
 
+    def test_failed_escrow_schedule_refund_restores_unsold_listing(self):
+        order = self.account_purchase(now=1000)
+        self.assertEqual(self.settle_account(order, action="rejected", now=1001, force="1"), 1)
+        buyer = json.loads(self.client.get(self.buyer_key))
+        product = json.loads(self.client.get(self.products_key))[0]
+        self.assertEqual(buyer["held"], 0)
+        self.assertEqual(buyer["earnings"], 5)
+        self.assertEqual(product["stock"], 1)
+
     def test_disputed_account_refund_does_not_restock_exposed_credentials(self):
         order = self.account_purchase(now=1000)
         self.assertEqual(self.client.eval(
