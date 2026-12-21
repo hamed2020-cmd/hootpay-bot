@@ -2266,7 +2266,7 @@ def tg(m,d):
     except Exception:
         return False
 def bottom_keyboard(uid):
-    rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"},{"text":"💸 بيع"}],[{"text":"➕ شحن"}]]
+    rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":"👤 الحسابات"},{"text":"📋 طلباتي"},{"text":"👤 حسابي"}],[{"text":"💸 بيع"},{"text":"➕ شحن"}]]
     if can_access_withdrawal(uid):
         rows[-1].append({"text":"🏧 سحب"})
     rows[-1].append({"text":"🆘 الدعم"})
@@ -2284,8 +2284,42 @@ def edit(chat_id, msg_id, text, kb=None):
 def seller_label(p):
     if not p.get("seller"): return "👑 أدمن"
     return f"👤 مستخدم: {esc(p.get('seller'))}"
+def get_account_products(category=None):
+    products = [p for p in get_products() if p.get("seller") and int(p.get("stock", 0) or 0) > 0]
+    if category is not None:
+        products = [p for p in products if str(p.get("cat", "")) == str(category)]
+    return products
+
+
+def accounts_categories_kb():
+    products = get_account_products()
+    counts = {}
+    for product in products:
+        category = str(product.get("cat", "")).strip()
+        if category:
+            counts[category] = counts.get(category, 0) + 1
+    keyboard, row = [], []
+    for category in sorted(counts, key=str.casefold):
+        row.append({"text": f"{cat_emoji(category)} {category} ({counts[category]})", "callback_data": f"acc_cat:{category}"})
+        if len(row) == 2:
+            keyboard.append(row); row = []
+    if row: keyboard.append(row)
+    keyboard.append([{"text": "⬅ القائمة الرئيسية", "callback_data": "menu_home"}])
+    return keyboard
+
+
+def account_product_card(product, viewer_uid):
+    # Deliberate allow-list: never render seller_username, credentials, recovery, or internal fields.
+    category = str(product.get("cat", "حساب"))
+    description = str(product.get("desc", ""))[:300]
+    return (f"👤 <b>حساب {esc(category)}</b>\\n\\n"
+            f"💰 <b>السعر:</b> {esc(product_price_label(product, viewer_uid))}\\n\\n"
+            f"📝 <b>وصف الحساب:</b>\\n{esc(description)}\\n\\n"
+            "🔒 بيانات الدخول وكلمات المرور وبيانات الاسترداد غير معروضة للمشترين.")
+
+
 def cats_kb():
-    prods=get_products(); cats=[]
+    prods=[p for p in get_products() if not p.get("seller")]; cats=[]
     hidden=get_hidden_cats()
     custom_cats=get_custom_cats()
     product_counts={}
@@ -3232,6 +3266,32 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         extra = "وسائل السحب الحالية (فودافون كاش واتصالات كاش) ما زالت بالجنيه المصري فقط؛ المحافظ الدولارية لن تتمكن من إرسال طلب سحب حتى إضافة وسيلة دولارية." if target == 'all' else "لن يظهر زر السحب إلا للمصريين أصحاب الدولة المؤكدة."
         edit(chat_id, msg_id, f"✅ تم تغيير نطاق السحب إلى: <b>{label}</b>.\n\n{extra}\n\nسيتم تحديث قائمة المستخدم عند عرضها له من جديد.", [[{"text":"🔄 تغيير نطاق السحب مرة أخرى","callback_data":"admin_withdraw_scope_toggle"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
     elif data=="admin_back": admin_panel(chat_id)
+    elif data=="menu_accounts":
+        kb = accounts_categories_kb()
+        if len(kb) == 1:
+            edit(chat_id, msg_id, "👤 <b>قسم الحسابات</b>\\nلا توجد حسابات معروضة للبيع حاليًا.", kb); return
+        edit(chat_id, msg_id, "👤 <b>سوق الحسابات</b>\\nاختر المنصة التي تريد تصفح حساباتها:", kb)
+    elif data.startswith("acc_cat:"):
+        category = data.split(":", 1)[1]
+        products = get_account_products(category)
+        if not products:
+            edit(chat_id, msg_id, "لا توجد حسابات متاحة في هذا القسم حاليًا.", [[{"text":"⬅ أقسام الحسابات","callback_data":"menu_accounts"}]]); return
+        keyboard = []
+        for product in products:
+            keyboard.append([{"text": f"👤 {category} — {product_price_label(product, uid)}", "callback_data": f"acc_prod:{product['id']}"}])
+        keyboard.append([{"text":"⬅ أقسام الحسابات","callback_data":"menu_accounts"}])
+        edit(chat_id, msg_id, f"👤 <b>حسابات {esc(category)}</b>\\nاختر حسابًا لعرض وصفه وسعره:", keyboard)
+    elif data.startswith("acc_prod:"):
+        pid = data.split(":", 1)[1]
+        product = next((p for p in get_account_products() if str(p.get("id")) == pid), None)
+        if not product:
+            edit(chat_id, msg_id, "الحساب غير متاح أو تم بيعه.", [[{"text":"⬅ أقسام الحسابات","callback_data":"menu_accounts"}]]); return
+        edit(chat_id, msg_id, account_product_card(product, uid), [
+            [{"text":"🛒 شراء الحساب","callback_data":f"buy:{pid}"}],
+            [{"text":"⬅ رجوع للقسم","callback_data":f"acc_cat:{product['cat']}"}],
+        ])
+    elif data=="menu_home":
+        edit(chat_id, msg_id, "🏠 <b>القائمة الرئيسية</b>\\nاستخدم الأزرار بالأسفل لاختيار الخدمة.")
     elif data=="menu_shop":
         kb=cats_kb()
         if not kb: edit(chat_id, msg_id, "🛒 <b>المتجر فاضي - مفيش منتجات خالص</b>"); return
@@ -3396,6 +3456,11 @@ def handle_text(uid, chat_id, text, chat_type=""):
     if not is_country_confirmed(uid): send_country_prompt(chat_id); return
     if text in ("🏪 BoomPay","BoomPay","/boompay"):
         send(chat_id, "افتح 🏠 القائمة لاختيار القسم والمنتج."); return
+    if text in ("👤 الحسابات","الحسابات"):
+        kb = accounts_categories_kb()
+        if len(kb) == 1:
+            send(chat_id, "👤 <b>قسم الحسابات</b>\\nلا توجد حسابات معروضة للبيع حاليًا.", kb); return
+        send(chat_id, "👤 <b>سوق الحسابات</b>\\nاختر المنصة التي تريد تصفح حساباتها:", kb); return
     if text in ("🏠 القائمة","القائمة"):
         kb=cats_kb()
         if not kb: send(chat_id, "🛒 <b>المتجر فاضي - مفيش منتجات خالص</b>"); return
