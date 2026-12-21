@@ -76,6 +76,15 @@ class MarketplaceCurrencyTests(unittest.TestCase):
         self.assertEqual(bot.convert_marketplace_amount(100, "EGP", "USD", 50), 2)
         self.assertEqual(bot.convert_marketplace_amount(1.239, "USD", "USD", 50), 1.24)
 
+    def test_money_amount_and_fx_conversion_use_lua_compatible_half_up_rounding(self):
+        self.assertEqual(bot.money_amount("1.005"), 1.01)
+        self.assertEqual(bot.money_amount("2.675"), 2.68)
+        self.assertIsNone(bot.money_amount("nan"))
+        self.assertIsNone(bot.money_amount("inf"))
+        self.assertIsNone(bot.valid_amount("inf"))
+        self.assertEqual(bot.convert_marketplace_amount("1.005", "USD", "USD", 50), 1.01)
+        self.assertEqual(bot.convert_marketplace_amount("1.005", "USD", "EGP", 50), 50.25)
+
     def test_conversion_rejects_unknown_currency_and_invalid_rate(self):
         self.assertIsNone(bot.convert_marketplace_amount(10, "EUR", "USD", 50))
         self.assertIsNone(bot.convert_marketplace_amount(10, "EGP", "USD", 0))
