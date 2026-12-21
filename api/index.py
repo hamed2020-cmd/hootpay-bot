@@ -2,6 +2,7 @@ import os, json, requests, re, html, time, hmac, uuid, hashlib, base64, unicoded
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from urllib.parse import urlsplit, quote, parse_qsl
 import ipaddress
+import math
 from flask import Flask, request, jsonify, make_response
 from cryptography.fernet import Fernet, InvalidToken
 from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured, BoomPayUncertainResult, BoomPayConflict, extract_product_list, normalize_product, extract_balance_usd, provider_idempotency_key, customer_input_fields, extract_order, classify_order_status, build_order_payload, fetch_usd_egp_rate
@@ -4482,6 +4483,12 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     elif step=="topup_proof":
         if get_user_currency(uid) != "EGP":
             clear_state(uid); send(chat_id, "⚠️ وسائل الشحن الحالية متاحة لمحافظ الجنيه المصري فقط."); return
+        current_minimum = get_minimum_topup("EGP")
+        if float(st.get("amount") or 0) < current_minimum:
+            st["step"] = "topup_amount"
+            save_state(uid, st)
+            send(chat_id, f"⚠️ تم تحديث الحد الأدنى للشحن إلى {format_currency_amount(current_minimum, 'EGP')}. اكتب مبلغًا جديدًا مساويًا للحد أو أكبر.")
+            return
         item={"oid":uuid.uuid4().hex[:16],"uid":uid,"amount":st["amount"],"currency":st.get("currency","EGP"),"method":st["method"],"proof":text[:100]}
         if not submit_topup_atomic(item):
             send(chat_id,"⚠️ طلب الشحن ده موجود بالفعل وفي انتظار المراجعة، أو تعذر الاتصال بقاعدة البيانات. راجع طلباتك قبل إعادة الإرسال.")
