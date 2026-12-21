@@ -31,11 +31,11 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
         self.commission_key = self.prefix + ":commission:EGP"
         self.ledger_key = self.prefix + ":ledger:EGP"
         self.client.set(self.buyer_key, json.dumps({
-            "id": "buyer", "country_confirmed": True, "wallet_currency": "USD",
+            "id": "buyer", "country_confirmed": True, "country_code": "US", "wallet_currency": "USD",
             "topup": 0, "earnings": 5, "held": 0, "orders": []
         }))
         self.client.set(self.seller_key, json.dumps({
-            "id": "seller", "country_confirmed": True, "wallet_currency": "EGP",
+            "id": "seller", "country_confirmed": True, "country_code": "EG", "wallet_currency": "EGP",
             "topup": 0, "earnings": 0, "held": 0, "orders": []
         }))
         self.client.set(self.products_key, json.dumps([{
@@ -103,6 +103,7 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
 
     def test_seller_currency_mismatch_is_rejected_without_reservation(self):
         seller = json.loads(self.client.get(self.seller_key))
+        seller["country_code"] = "US"
         seller["wallet_currency"] = "USD"
         self.client.set(self.seller_key, json.dumps(seller))
         result = self.purchase()
@@ -146,6 +147,21 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
                 self.assertEqual(product["stock"], 1)
                 self.assertEqual(json.loads(self.client.get(self.pending_key)), [])
         self.client.set(self.seller_key, json.dumps(original))
+
+    def test_purchase_rejects_wallet_currency_that_conflicts_with_country(self):
+        buyer = json.loads(self.client.get(self.buyer_key))
+        buyer["country_code"] = "EG"
+        self.client.set(self.buyer_key, json.dumps(buyer))
+        self.assertEqual(self.purchase(), -7)
+        self.assertEqual(json.loads(self.client.get(self.buyer_key))["held"], 0)
+
+        buyer["country_code"] = "US"
+        self.client.set(self.buyer_key, json.dumps(buyer))
+        seller = json.loads(self.client.get(self.seller_key))
+        seller["country_code"] = "US"
+        self.client.set(self.seller_key, json.dumps(seller))
+        self.assertEqual(self.purchase(), -7)
+        self.assertEqual(json.loads(self.client.get(self.buyer_key))["held"], 0)
 
     def account_purchase(self, order_id="account-order", now=1000):
         self.client.set(self.products_key, json.dumps([{
@@ -283,6 +299,7 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
 
     def test_usd_listing_is_reserved_in_egp_for_egyptian_buyer(self):
         buyer = json.loads(self.client.get(self.buyer_key))
+        buyer["country_code"] = "EG"
         buyer["wallet_currency"] = "EGP"
         buyer["topup"] = 0
         buyer["earnings"] = 200
