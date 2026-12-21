@@ -888,7 +888,7 @@ def process_marketplace_account_escrow_order(order_id, now=None):
     order=next((x for x in get_list("hootpay:pending_orders") if str(x.get("oid"))==str(order_id)),None)
     if not order:
         marker=db_get(f"hootpay:marketplace:settlement:{order_id}",None)
-        return {"ok":True,"status":"already_processed"} if marker=="done" else {"ok":False,"status":"missing_pending_order"}
+        return {"ok":True,"status":"already_processed"} if marker in ("done","rejected") else {"ok":False,"status":"missing_pending_order"}
     if not order.get("account_sale"): return {"ok":False,"status":"not_account_sale"}
     if order.get("escrow_status")=="disputed": return {"ok":True,"status":"disputed"}
     if order.get("escrow_status")!="held": return {"ok":False,"status":"invalid_escrow_state"}
