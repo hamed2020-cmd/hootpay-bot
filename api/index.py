@@ -4288,9 +4288,17 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             send(chat_id, f"❌ مفيش قسم اسمه كدا.\n\nاكتب اسم قسم موجود بالظبط.\nالأقسام المتاحة: {esc(', '.join(cats))}\n\n<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>\nمثال: TikTok / Canva / Netflix"); return
         st["platform"]=found; st["step"]="sell_username"; save_state(uid, st); send(chat_id, "✅ تمام.\n\n<b>2/6 - اليوزر أو الإيميل؟</b>")
     elif step=="sell_username":
-        st["username"]=text.strip()[:100]; st["step"]="sell_password"; save_state(uid, st); send(chat_id, "✅ تمام.\n\n<b>3/6 - الباسورد؟</b>")
+        username=text.strip()
+        if not username:
+            send(chat_id, "❌ اسم المستخدم أو الإيميل مطلوب. ابعته مرة تانية.")
+            return
+        st["username"]=username[:100]; st["step"]="sell_password"; save_state(uid, st); send(chat_id, "✅ تمام.\\n\\n<b>3/6 - الباسورد؟</b>")
     elif step=="sell_password":
-        st["password"]=text.strip()[:100]; st["step"]="sell_recovery"; save_state(uid, st); send(chat_id, "✅ تمام.\n\n<b>4/6 - إيميل الريكفري أو 2FA؟</b>\nلو مفيش اكتب: مفيش")
+        password=text.strip()
+        if not password:
+            send(chat_id, "❌ كلمة المرور مطلوبة. ابعتها مرة تانية.")
+            return
+        st["password"]=password[:100]; st["step"]="sell_recovery"; save_state(uid, st); send(chat_id, "✅ تمام.\\n\\n<b>4/6 - إيميل الريكفري أو 2FA؟</b>\\nلو مفيش اكتب: مفيش")
     elif step=="sell_recovery":
         st["recovery"]=text.strip()[:100]; st["step"]="sell_price"; save_state(uid, st); send(chat_id, f"✅ تمام.\n\n<b>5/6 - السعر بعملة محفظتك ({esc(get_user_currency(uid) or 'غير متاحة')})؟</b>")
     elif step=="sell_price":
