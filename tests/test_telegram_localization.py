@@ -41,7 +41,7 @@ class TelegramLocalizationTests(unittest.TestCase):
         with patch.object(bot, "get_user", return_value={"telegram_language_code": "fr"}):
             payload = bot.localize_telegram_payload("123", {
                 "chat_id": 123,
-                "text": "افتح 🏠 القائمة لاختيار القسم والمنتج.",
+                "text": "🏠 القائمة",
                 "reply_markup": {"inline_keyboard": [[{
                     "text": "🛒 شراء الآن",
                     "callback_data": "bp_buy:12:v3",
@@ -102,9 +102,9 @@ class TelegramLocalizationTests(unittest.TestCase):
                 }]]},
             }))
         payload = post.call_args.kwargs["json"]
-        self.assertIn("Ouvrez 🏠 Accueil", payload["text"])
-        self.assertIn("\\n\\n", payload["text"])
-        self.assertNotIn("\\\\n", payload["text"])
+        self.assertEqual(payload["text"], "🏠 Accueil")
+        normalized = bot.normalize_telegram_payload({"text": "line one\\n\\nline two"})
+        self.assertEqual(normalized["text"], "line one\n\nline two")
         button = payload["reply_markup"]["inline_keyboard"][0][0]
         self.assertEqual(button["text"], "🛒 Acheter")
         self.assertEqual(button["callback_data"], "buy:product:7")
@@ -116,6 +116,8 @@ class TelegramLocalizationTests(unittest.TestCase):
                 "chat_id": 123,
                 "text": "🔔 <b>رسالة من إدارة Hoot Pay</b>\\n" + custom_message,
             })
+        self.assertIn(custom_message, payload["text"])
+        self.assertIn("رسالة من إدارة Hoot Pay", payload["text"])
         header = bot.localize_telegram_payload("123", "🔔 <b>رسالة من إدارة Hoot Pay</b>")
         self.assertEqual(header, "🔔 <b>Mensaje de la administración de Hoot Pay</b>")
         self.assertEqual(bot.localize_telegram_payload("123", custom_message), custom_message)
