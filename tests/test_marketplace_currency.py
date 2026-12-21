@@ -160,7 +160,7 @@ class MarketplaceCurrencyTests(unittest.TestCase):
             self.assertNotIn(secret, card)
 
     def test_account_admin_callbacks_are_admin_only(self):
-        self.assertIn("account_edit:", bot.handle_cb.__code__.co_consts[0] if False else str(bot.handle_cb.__code__.co_consts))
+        self.assertIn("account_edit:", str(bot.handle_cb.__code__.co_consts))
         self.assertIn("account_delete:", str(bot.handle_cb.__code__.co_consts))
 
     def test_settlement_uses_seller_currency_commission_bucket(self):
