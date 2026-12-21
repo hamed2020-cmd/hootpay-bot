@@ -1387,7 +1387,7 @@ if not string.match(country, '^[A-Z][A-Z]$')
 local amount=tonumber(ARGV[2]) or 0
 local earnings=tonumber(user.earnings) or 0
 if amount ~= amount or amount == math.huge or amount == -math.huge
-    or amount < 100 or amount ~= math.floor(amount) or  then return -5 end
+    or amount < 100 or amount ~= math.floor(amount) then return -5 end
 local raw=redis.call('GET',KEYS[2])
 local list=raw and cjson.decode(raw) or {}
 local item=cjson.decode(ARGV[1])
@@ -1466,7 +1466,7 @@ def submit_withdraw_atomic(item):
     if not redis or REDIS_DOWN: return False, "database"
     try:
         amount = float(item.get("amount"))
-        if not math.isfinite(amount) or not amount.is_integer() or amount < 100 :
+        if not math.isfinite(amount) or not amount.is_integer() or amount < 100:
             return False, "amount"
         r=redis.eval(WITHDRAW_SUBMIT_LUA,keys=[f"hootpay:user:{item['uid']}","hootpay:pending_withdraw","hootpay:settings:withdrawal_scope"],args=[json.dumps(item,ensure_ascii=False),str(int(amount))])
         code=int(r)
@@ -4574,7 +4574,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             send(chat_id, "❌ اكتب مبلغًا صحيحًا بدون كسور، وبداية من 100 جنيه."); return
         amt=int(raw_amount)
         if amt < 100:
-            send(chat_id, "❌ الحد الأدنى للسحب 100 جنيه، ولازم المبلغ يكون من أي مبلغ صحيح بدون كسور، مثل 100 أو 150 أو 175 أو 200 أو 250."); return
+            send(chat_id, "❌ الحد الأدنى للسحب 100 جنيه. تقدر تختار أي مبلغ صحيح بدون كسور، مثل 150 أو 275 أو 300."); return
         if not redis or REDIS_DOWN:
             send(chat_id,"⚠️ السحب متوقف مؤقتًا لحماية رصيدك بسبب عدم اتصال قاعدة البيانات.")
             return
