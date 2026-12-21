@@ -3003,9 +3003,10 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ تعذر حذف المفتاح لأن قاعدة البيانات غير متاحة.")
     elif data=="admin_commission":
         rate=get_marketplace_commission_rate()
-        total=get_marketplace_commission_total()
+        total_egp=get_marketplace_commission_total("EGP")
+        total_usd=get_marketplace_commission_total("USD")
         save_state(uid, {"step":"market_commission"})
-        edit(chat_id, msg_id, f"💸 <b>إعداد عمولة سوق المستخدمين</b>\n\nالنسبة الحالية: <b>{rate:g}%</b>\nإجمالي عمولات المنصة المسجلة: <b>{total:.2f} ج</b>\n\nابعت النسبة الجديدة من 0 إلى 100.\nمثال: 10 أو 7.5", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+        edit(chat_id, msg_id, f"💸 <b>إعداد عمولة سوق المستخدمين</b>\n\nالنسبة الحالية: <b>{rate:g}%</b>\nإجمالي العمولات المسجلة: <b>{format_currency_amount(total_egp,'EGP')} + {format_currency_amount(total_usd,'USD')}</b>\n\nابعت النسبة الجديدة من 0 إلى 100.\nمثال: 10 أو 7.5", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
     elif data=="admin_cats":
         cats=get_all_cats()
         hidden=get_hidden_cats()
@@ -3063,7 +3064,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
         edit(chat_id, msg_id, f"📦 <b>طلبات شراء معلقة: {len(lst)}</b>\n\nدوس تأكيد عشان تخصم وتتم الطلب، او رفض عشان الفلوس ترجع للعميل.", kb)
         for i,x in enumerate(lst):
-            send(ADMIN_ID, f"📦 <b>طلب شراء #{i}</b>\n\n🛒 <b>المنتج:</b> {esc(x['name'])}\n💰 <b>السعر:</b> {esc(x['price'])} ج\n🆔 <b>ID العميل:</b> {esc(x['uid'])}\n📦 <b>ID المنتج:</b> {esc(x['pid'])}")
+            send(ADMIN_ID, f"📦 <b>طلب شراء #{i}</b>\n\n🛒 <b>المنتج:</b> {esc(x['name'])}\n💰 <b>المبلغ على المشتري:</b> {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}\n💵 <b>سعر البائع:</b> {esc(format_currency_amount(x.get('seller_gross',x['price']),x.get('seller_currency','EGP')))}\n🆔 <b>ID العميل:</b> {esc(x['uid'])}\n📦 <b>ID المنتج:</b> {esc(x['pid'])}")
     elif data.startswith("ao_ok:"):
         order_ref=data[6:]; lst=get_list("hootpay:pending_orders")
         i=next((n for n,item in enumerate(lst) if str(item.get("oid",""))==order_ref), None)
@@ -3236,10 +3237,10 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         kb=[]
         for item in lst:
             oid=str(item["oid"])
-            kb.append([{"text":f"✅ قبول {esc(item.get('platform',''))} - {esc(item.get('price',''))} ج","callback_data":f"as_ok:{oid}"},{"text":"❌ رفض","callback_data":f"as_no:{oid}"}])
+            kb.append([{"text":f"✅ قبول {esc(item.get('platform',''))} - {esc(format_currency_amount(item.get('price',0),item.get('price_currency','EGP')))}","callback_data":f"as_ok:{oid}"},{"text":"❌ رفض","callback_data":f"as_no:{oid}"}])
         edit(chat_id, msg_id, "⏳ <b>بيع معلق:</b>", kb)
         for item in lst:
-            send(ADMIN_ID, f"📦 <b>طلب بيع {esc(item.get('oid',''))}</b>\n\n🖥 <b>المنصة:</b> {esc(item.get('platform',''))}\n👤 <b>اليوزر:</b> {esc(item.get('username',''))}\n🔑 <b>الباسورد:</b> {esc(item.get('password',''))}\n📧 <b>الريكفري:</b> {esc(item.get('recovery',''))}\n💰 <b>السعر:</b> {esc(item.get('price',''))} ج\n📝 <b>الوصف:</b> {esc(item.get('desc',''))}\n🆔 <b>من:</b> {esc(item.get('uid',''))}")
+            send(ADMIN_ID, f"📦 <b>طلب بيع {esc(item.get('oid',''))}</b>\n\n🖥 <b>المنصة:</b> {esc(item.get('platform',''))}\n👤 <b>اليوزر:</b> {esc(item.get('username',''))}\n🔑 <b>الباسورد:</b> {esc(item.get('password',''))}\n📧 <b>الريكفري:</b> {esc(item.get('recovery',''))}\n💰 <b>السعر:</b> {esc(format_currency_amount(item.get('price',0),item.get('price_currency','EGP')))}\n📝 <b>الوصف:</b> {esc(item.get('desc',''))}\n🆔 <b>من:</b> {esc(item.get('uid',''))}")
     elif data.startswith("as_ok:") or data.startswith("as_no:"):
         if not redis or REDIS_DOWN:
             edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم تغيير طلب البيع."); return
@@ -3649,7 +3650,7 @@ def handle_text(uid, chat_id, text, chat_type=""):
             return
         clear_state(uid)
         send(chat_id, "⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>\n⚠ غير الباسورد بعد البيع، ومتشاركش باسوردك الحقيقي في أي مكان تاني.")
-        send(ADMIN_ID, f"💸 <b>بيع جديد - في انتظار المراجعة</b>\n\n🖥 <b>المنصة:</b> {esc(st.get('platform',''))}\n👤 <b>اليوزر:</b> {esc(st.get('username',''))}\n🔑 <b>الباسورد:</b> {esc(st.get('password',''))}\n📧 <b>الريكفري:</b> {esc(st.get('recovery',''))}\n💰 <b>السعر:</b> {esc(st.get('price',''))} ج\n📝 <b>الوصف:</b> {esc(st.get('desc',''))}\n🆔 <b>من:</b> {esc(uid)}")
+        send(ADMIN_ID, f"💸 <b>بيع جديد - في انتظار المراجعة</b>\n\n🖥 <b>المنصة:</b> {esc(st.get('platform',''))}\n👤 <b>اليوزر:</b> {esc(st.get('username',''))}\n🔑 <b>الباسورد:</b> {esc(st.get('password',''))}\n📧 <b>الريكفري:</b> {esc(st.get('recovery',''))}\n💰 <b>السعر:</b> {esc(format_currency_amount(st.get('price',0),get_user_currency(uid) or 'EGP'))}\n📝 <b>الوصف:</b> {esc(st.get('desc',''))}\n🆔 <b>من:</b> {esc(uid)}")
     elif step=="withdraw_amount":
         amt=valid_amount(text)
         if amt is None: send(chat_id, "اكتب مبلغ أكبر من صفر"); return
