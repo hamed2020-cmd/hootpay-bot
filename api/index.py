@@ -817,6 +817,62 @@ redis.call('SET', KEYS[1], action)
 return 1
 """
 
+MARKETPLACE_ACCOUNT_DISPUTE_LUA = """
+local raw=redis.call('GET',KEYS[1])
+if not raw then return -1 end
+local orders=cjson.decode(raw)
+for i,order in ipairs(orders) do
+    if tostring(order.oid or '') == ARGV[1] then
+        if tostring(order.uid or '') ~= ARGV[2] then return -2 end
+        if order.account_sale ~= true then return -3 end
+        if order.escrow_status == 'disputed' then return 2 end
+        if order.escrow_status ~= 'held' then return -4 end
+        if (tonumber(order.escrow_until) or 0) <= tonumber(ARGV[3]) then return -5 end
+        order.escrow_status='disputed'
+        order.dispute_at=tonumber(ARGV[3])
+        orders[i]=order
+        redis.call('SET',KEYS[1],cjson.encode(orders))
+        return 1
+    end
+end
+return -1
+"""
+
+
+def report_marketplace_account_issue(uid, order_id, now=None):
+    if not redis or REDIS_DOWN: return None
+    try:
+        return int(redis.eval(MARKETPLACE_ACCOUNT_DISPUTE_LUA,keys=["hootpay:pending_orders"],
+            args=[str(order_id),str(uid),str(int(time.time() if now is None else now))]))
+    except Exception:
+        print("MARKETPLACE ACCOUNT DISPUTE FAILED")
+        return None
+
+
+def process_marketplace_account_escrow_order(order_id, now=None):
+    if not redis or REDIS_DOWN: return {"ok":False,"status":"database"}
+    timestamp=int(time.time() if now is None else now)
+    order=next((x for x in get_list("hootpay:pending_orders") if str(x.get("oid"))==str(order_id)),None)
+    if not order: return {"ok":True,"status":"already_processed"}
+    if not order.get("account_sale"): return {"ok":False,"status":"not_account_sale"}
+    if order.get("escrow_status")=="disputed": return {"ok":True,"status":"disputed"}
+    if order.get("escrow_status")!="held": return {"ok":False,"status":"invalid_escrow_state"}
+    due=int(order.get("escrow_until") or 0)
+    if due<=0: return {"ok":False,"status":"missing_deadline"}
+    if timestamp<due:
+        scheduled=publish_marketplace_account_escrow_release(order_id,due-timestamp)
+        return {"ok":scheduled=="accepted","status":"rescheduled" if scheduled=="accepted" else "schedule_"+scheduled}
+    settled=settle_marketplace_order_atomic(order,"done")
+    if settled==2: return {"ok":True,"status":"already_processed"}
+    if settled!=1: return {"ok":False,"status":"settlement_failed"}
+    gross=round(float(order.get("seller_gross",order.get("price",0))),2)
+    currency=str(order.get("seller_currency") or "EGP")
+    rate=float(order.get("commission_rate",10)); fee=round(gross*rate/100,2); net=round(gross-fee,2)
+    send(str(order["uid"]),f"✅ انتهت مدة ضمان حساب {esc(order.get('name'))} بنجاح، وتم اعتماد الطلب.")
+    send(str(order["seller"]),f"💰 انتهى ضمان بيع {esc(order.get('name'))}.\\nالسعر: {esc(format_currency_amount(gross,currency))}\\nالعمولة ({rate:g}%): {esc(format_currency_amount(fee,currency))}\\nصافي أرباحك المضافة: {esc(format_currency_amount(net,currency))}")
+    return {"ok":True,"status":"released","seller_net":net}
+
+
 def settle_marketplace_order_atomic(order, action):
     if not redis or REDIS_DOWN or not order.get("seller"):
         return 0
@@ -2500,6 +2556,29 @@ def verify_qstash_request(raw_body, signature, expected_url=None, now=None):
         return False
 
 
+def publish_marketplace_account_escrow_release(order_id, delay_seconds=86400):
+    if not _qstash_configuration_ready() or not order_id: return "rejected"
+    destination=quote(QSTASH_WORKER_URL,safe=":/")
+    dedupe="hootpay-acct-escrow-"+hashlib.sha256(str(order_id).encode()).hexdigest()[:48]
+    outcome="uncertain"
+    for _ in range(2):
+        try:
+            response=requests.post("https://qstash.upstash.io/v2/publish/"+destination,
+                data=json.dumps({"type":"marketplace_account_escrow","oid":str(order_id)}).encode("utf-8"),
+                headers={"Authorization":"Bearer "+QSTASH_TOKEN,"Content-Type":"application/json",
+                         "Upstash-Delay":str(max(1,int(delay_seconds)))+"s","Upstash-Retries":"5",
+                         "Upstash-Deduplication-Id":dedupe},timeout=8,allow_redirects=False)
+            if 200<=response.status_code<300:
+                try:
+                    if response.json().get("messageId"): return "accepted"
+                except Exception: pass
+                outcome="uncertain"
+            elif response.status_code in (408,409) or response.status_code>=500: outcome="uncertain"
+            else: return "rejected"
+        except Exception: outcome="uncertain"
+    return outcome
+
+
 def publish_boompay_qstash_tick(deduplication_id, delay="1s"):
     """Return accepted, rejected, or uncertain; timeouts are never definite rejection."""
     if not _qstash_configuration_ready():
@@ -2775,7 +2854,7 @@ def admin_panel(chat_id):
     ])
 
 def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
-    admin_prefixes = ("admin_","account_edit:","account_delete_confirm:","account_delete:","bp_admin_","bp_admin_done:","bp_admin_no:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
+    admin_prefixes = ("admin_","adisp_release:","adisp_refund:","account_edit:","account_delete_confirm:","account_delete:","bp_admin_","bp_admin_done:","bp_admin_no:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
     if data.startswith(admin_prefixes) and not is_admin(uid):
         edit(chat_id, msg_id, "❌ انت مش أدمن.")
         return
@@ -3304,6 +3383,37 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 edit(chat_id, msg_id, "⚠️ تعذر رفض الطلب واسترجاع المبلغ بأمان. لم يتم اعتماد أي تغيير؛ راجع اتصال Upstash وحالة الطلب."); return
         send(str(x["uid"]), f"❌ <b>تم رفض طلبك</b>\n\n🛒 {esc(x['name'])}\n💰 {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))} رجعت لرصيدك\n\nتواصل مع الدعم لمعرفة السبب: {SUPPORT}")
         edit(chat_id, msg_id, f"❌ تم رفض الطلب ورجعت الفلوس للعميل {esc(x['uid'])}.")
+    elif data.startswith("acc_report:"):
+        if chat_type!="private":
+            edit(chat_id,msg_id,"🔒 الإبلاغ عن مشكلة متاح من المحادثة الخاصة فقط."); return
+        order_id=data.split(":",1)[1]
+        result=report_marketplace_account_issue(uid,order_id)
+        if result==1:
+            order=next((x for x in get_list("hootpay:pending_orders") if str(x.get("oid"))==order_id),{})
+            send(ADMIN_ID,f"🚨 <b>بلاغ على حساب مباع</b>\\nالحساب: {esc(order.get('name'))}\\nالمشتري: {esc(uid)}\\nالبائع: {esc(order.get('seller'))}\\nالطلب: <code>{esc(order_id)}</code>\\nتم إيقاف التسوية التلقائية لحين مراجعة البلاغ.",[[{"text":"✅ اعتماد البيع وصرف المستحقات","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id}"}]])
+            edit(chat_id,msg_id,"🚨 تم تسجيل بلاغك وإيقاف صرف مستحقات البائع. الإدارة ستراجع المشكلة وتتواصل معك.")
+        elif result==2: edit(chat_id,msg_id,"تم تسجيل بلاغك بالفعل، ومستحقات البائع ما زالت موقوفة لحين المراجعة.")
+        elif result==-5: edit(chat_id,msg_id,"انتهت مدة الضمان؛ تواصل مع الدعم إذا ظهرت مشكلة.")
+        else: edit(chat_id,msg_id,"تعذر تسجيل البلاغ. تأكد أن الطلب يخصك وأنه ما زال داخل مدة الضمان.")
+    elif data.startswith("adisp_release:") or data.startswith("adisp_refund:"):
+        order_id=data.split(":",1)[1]
+        order=next((x for x in get_list("hootpay:pending_orders") if str(x.get("oid"))==order_id),None)
+        if not order or not order.get("account_sale") or order.get("escrow_status")!="disputed":
+            edit(chat_id,msg_id,"البلاغ غير موجود أو تمت معالجته بالفعل."); return
+        action="done" if data.startswith("adisp_release:") else "rejected"
+        settled=settle_marketplace_order_atomic(order,action)
+        if settled==2: edit(chat_id,msg_id,"الطلب اتعالج بالفعل."); return
+        if settled!=1: edit(chat_id,msg_id,"⚠️ تعذرت التسوية الآمنة. لم تتغير الأرصدة؛ حاول بعد التأكد من قاعدة البيانات."); return
+        if action=="done":
+            gross=round(float(order.get("seller_gross",order.get("price",0))),2); currency=str(order.get("seller_currency") or "EGP")
+            rate=float(order.get("commission_rate",10)); fee=round(gross*rate/100,2); net=round(gross-fee,2)
+            send(str(order["seller"]),f"💰 تمت مراجعة البلاغ واعتماد البيع. صافي مستحقاتك: {esc(format_currency_amount(net,currency))}.")
+            send(str(order["uid"]),"✅ راجعت الإدارة البلاغ وقررت اعتماد البيع وصرف مستحقات البائع.")
+            edit(chat_id,msg_id,"✅ تم اعتماد البيع وصرف مستحقات البائع.")
+        else:
+            send(str(order["uid"]),f"↩️ قررت الإدارة رد مبلغ الحساب {esc(format_currency_amount(order['price'],order.get('buyer_currency','EGP')))} إلى رصيدك.")
+            send(str(order["seller"]),"⚠️ قررت الإدارة إلغاء البيع ورد المبلغ للمشتري. الحساب لن يعود تلقائيًا للمخزون لأن بياناته تم تسليمها.")
+            edit(chat_id,msg_id,"↩️ تم رد المبلغ للمشتري دون إعادة الحساب للمخزون.")
     elif data=="admin_manage":
         prods=get_products(); cats=[]
         for p in prods:
@@ -3482,6 +3592,9 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not redis or REDIS_DOWN:
             edit(chat_id, msg_id, "⚠️ الشراء متوقف مؤقتًا لحماية الأرصدة. قاعدة البيانات غير متاحة، حاول لاحقًا."); return
         pid=data[4:]
+        selected_product=next((p for p in get_products() if str(p.get("id"))==str(pid)),None)
+        if selected_product and selected_product.get("seller") and selected_product.get("seller_platform") and chat_type!="private":
+            edit(chat_id,msg_id,"🔒 شراء الحسابات واستلام بيانات الدخول متاحان في المحادثة الخاصة مع البوت فقط."); return
         order, error=purchase_product_atomic(uid, pid, uuid.uuid4().hex[:16])
         if error:
             messages={
@@ -3677,9 +3790,28 @@ def handle_text(uid, chat_id, text, chat_type=""):
         bp_pending=[x for x in get_boompay_pending() if str(x.get("uid"))==str(uid)]
         bp_history=[x for x in get_list(BOOMPAY_HISTORY_KEY) if str(x.get("uid"))==str(uid)]
         txt=""
-        if po: txt+="⏳ <b>طلبات المتجر العادي:</b>\n"+"\n".join([f"- {esc(x['name'])} - {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))} (معلق)" for x in po])+"\n\n"
+        report_buttons=[]
+        if po:
+            for x in po:
+                if x.get("account_sale"):
+                    state="بلاغ قيد المراجعة" if x.get("escrow_status")=="disputed" else "ضمان 24 ساعة"
+                    txt+=f"🔐 <b>{esc(x.get('name'))}</b> — {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}\\nالحالة: {state}\\nكود الحساب: <code>{esc(x.get('account_code',''))}</code>"
+                    txt+=account_delivery_text(x)
+                    if x.get("escrow_status")=="held" and int(x.get("escrow_until") or 0)>int(time.time()):
+                        remaining=max(0,int(x["escrow_until"])-int(time.time()))
+                        txt+=f"\\n⏳ متبقي تقريبًا: {remaining//3600} ساعة و{(remaining%3600)//60} دقيقة\\n"
+                        report_buttons.append([{"text":"🚨 الإبلاغ عن مشكلة في الحساب","callback_data":f"acc_report:{x.get('oid')}"}])
+                    txt+="\\n\\n"
+                else:
+                    txt+=f"- {esc(x['name'])} - {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))} (معلق)\\n"
+            txt+="\\n"
         if bp_pending: txt+="🛍 <b>طلباتك المعلقة:</b>\n"+"\n".join([f"- {esc(x.get('name'))} - {esc(format_currency_amount(x.get('price',0),x.get('price_currency','EGP')))} (تنفيذ يدوي — {esc(x.get('oid'))})" for x in bp_pending])+"\n\n"
-        if u["orders"]: txt+="✅ <b>طلبات مكتملة:</b>\n"+"\n".join([f"- {esc(o['name'])} - {esc(format_currency_amount(o['price'],o.get('currency',u.get('wallet_currency') or 'EGP')))}" for o in u["orders"]])+"\n"
+        if u["orders"]:
+            txt+="✅ <b>طلبات مكتملة:</b>\\n"
+            for o in u["orders"]:
+                txt+=f"- {esc(o['name'])} - {esc(format_currency_amount(o['price'],o.get('currency',u.get('wallet_currency') or 'EGP')))}\\n"
+                if o.get("account_sale"):
+                    txt+=f"كود الحساب: <code>{esc(o.get('account_code',''))}</code>{account_delivery_text(o)}\\n"
         if bp_history:
             txt+="📚 <b>سجل BoomPay:</b>\n"+"\n".join([f"- {esc(x.get('name'))} - {esc(format_currency_amount(x.get('price',0),x.get('price_currency','EGP')))} — {'مكتمل' if x.get('status')=='completed' else 'مرفوض/مسترجع'}" for x in bp_history])+"\n"
             for completed in bp_history:
@@ -3692,7 +3824,7 @@ def handle_text(uid, chat_id, text, chat_type=""):
                     else:
                         txt+=f"\n⚠️ لا توجد بيانات تسليم محفوظة للطلب {esc(completed.get('oid'))}. تواصل مع الدعم.\n"
         if not po and not bp_pending and not u["orders"] and not bp_history: txt="📦 مفيش طلبات."
-        send(chat_id, txt); return
+        send(chat_id, txt, report_buttons if report_buttons else None); return
     if text in ("👤 حسابي","حسابي"):
         u=get_user(uid); currency=get_user_currency(uid) or "غير محددة"
         send(chat_id, f"👤 <b>حسابك</b>\n🆔 {esc(uid)}\n💱 العملة: <b>{currency}</b>\n🟣 شحن: {esc(format_currency_amount(u['topup'], currency)) if currency in ('EGP','USD') else 'غير متاح'}\n🟢 أرباح: {esc(format_currency_amount(u['earnings'], currency)) if currency in ('EGP','USD') else 'غير متاح'}\n🔒 محجوز: {esc(format_currency_amount(u.get('held',0), currency)) if currency in ('EGP','USD') else 'غير متاح'}"); return
