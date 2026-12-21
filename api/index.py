@@ -29,6 +29,11 @@ SUPPORT = "@hamedanany"
 def get_human_support_id():
     value = str(db_get("hootpay:settings:human_support_id", "") or "").strip()
     return value if re.fullmatch(r"[1-9][0-9]{4,19}", value) else ""
+
+
+def get_support_contact():
+    account_id = get_human_support_id()
+    return '<a href="tg://user?id=' + account_id + '">الدعم البشري</a>' if account_id else SUPPORT
 API = f"https://api.telegram.org/bot{BOT_TOKEN}"
 VOD_NUMBER = "01001399284"
 ETS_NUMBER = "01116335907"
@@ -3310,7 +3315,7 @@ def product_card(p, show_admin=False, viewer_uid=None):
     status="🟢 متوفر" if p["stock"]>0 else "🔴 نفذ"
     admin_info = f"\n🆔 <b>ID المنتج:</b> {esc(p['id'])}\n👤 <b>صاحبه:</b> {seller_label(p)}" if show_admin else ""
     price_label = product_price_label(p, viewer_uid)
-    return f"━━━━━━━━━━━━━━\n{esc(p['emoji'])} <b>{esc(p['name'])}</b>\n━━━━━━━━━━━━━━\n\n💰 <b>السعر:</b> {esc(price_label)}\n📦 <b>المخزون:</b> {esc(p['stock'])}  |  {status}\n📂 <b>القسم:</b> {esc(p['cat'])}{admin_info}\n\n📝 <b>الوصف:</b>\n{esc(p['desc'])}\n\n⚠ <b>تنبيه:</b>\nتأكد قبل الشراء، والاستلام عن طريق الدعم {SUPPORT}"
+    return f"━━━━━━━━━━━━━━\n{esc(p['emoji'])} <b>{esc(p['name'])}</b>\n━━━━━━━━━━━━━━\n\n💰 <b>السعر:</b> {esc(price_label)}\n📦 <b>المخزون:</b> {esc(p['stock'])}  |  {status}\n📂 <b>القسم:</b> {esc(p['cat'])}{admin_info}\n\n📝 <b>الوصف:</b>\n{esc(p['desc'])}\n\n⚠ <b>تنبيه:</b>\nتأكد قبل الشراء، والاستلام عن طريق الدعم {get_support_contact()}"
 
 
 def _qstash_configuration_ready():
@@ -4307,7 +4312,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             if settled != 1:
                 edit(chat_id, msg_id, "⚠️ لم يتم تأكيد الطلب. تعذر تحديث الرصيد والطلب بأمان؛ لم يتم اعتماد أي تغيير."); return
         buyer_currency=str(x.get("buyer_currency") or "EGP")
-        send(str(x["uid"]), localize_telegram_payload(x["uid"], "✅ <b>تم اكتمال طلبك!</b>") + "\\n\\n🛒 " + esc(x["name"]) + "\\n💰 " + esc(format_currency_amount(x["price"],buyer_currency)) + " " + localize_telegram_payload(x["uid"], "اتخصمت من رصيدك") + "\\n\\n" + localize_telegram_payload(x["uid"], "للاستلام تواصل مع الدعم: ") + SUPPORT)
+        send(str(x["uid"]), localize_telegram_payload(x["uid"], "✅ <b>تم اكتمال طلبك!</b>") + "\\n\\n🛒 " + esc(x["name"]) + "\\n💰 " + esc(format_currency_amount(x["price"],buyer_currency)) + " " + localize_telegram_payload(x["uid"], "اتخصمت من رصيدك") + "\\n\\n" + localize_telegram_payload(x["uid"], "للاستلام تواصل مع الدعم: ") + get_support_contact())
         edit(chat_id, msg_id, f"✅ تم تأكيد الطلب وخصم {esc(format_currency_amount(x['price'],buyer_currency))} من العميل {esc(x['uid'])}.")
     elif data.startswith("ao_no:"):
         order_ref=data[6:]; lst=get_list("hootpay:pending_orders")
