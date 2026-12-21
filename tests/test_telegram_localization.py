@@ -27,7 +27,10 @@ class TelegramLocalizationTests(unittest.TestCase):
                     "reply_markup": {"keyboard": [[{"text": "💰 الرصيد"}]]},
                 })
                 self.assertEqual(payload["text"], label)
-                self.assertEqual(payload["reply_markup"]["keyboard"][0][0]["text"], "💰 الرصيد" if language == "ar" else payload["reply_markup"]["keyboard"][0][0]["text"])
+                if language == "ar":
+                    self.assertEqual(payload["reply_markup"]["keyboard"][0][0]["text"], "💰 الرصيد")
+                else:
+                    self.assertNotEqual(payload["reply_markup"]["keyboard"][0][0]["text"], "💰 الرصيد")
 
     def test_unsupported_locale_falls_back_to_english(self):
         with patch.object(bot, "get_user", return_value={"telegram_language_code": "ja-JP"}):
