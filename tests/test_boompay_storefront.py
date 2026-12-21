@@ -26,6 +26,23 @@ class UserNotificationBadgeTests(unittest.TestCase):
                 keyboard = bot.bottom_keyboard("12345")
         self.assertEqual(keyboard["keyboard"][1][0]["text"], "🔔 إشعاراتي")
 
+    def test_selling_button_is_hidden_when_admin_scope_excludes_user(self):
+        with patch.object(bot, "can_user_sell", return_value=False), \
+             patch.object(bot, "can_access_withdrawal", return_value=False), \
+             patch.object(bot, "unread_user_notification_count", return_value=0):
+            keyboard = bot.bottom_keyboard("foreign-user")
+        labels = [button["text"] for row in keyboard["keyboard"] for button in row]
+        self.assertNotIn("💸 بيع", labels)
+        self.assertIn("➕ شحن", labels)
+
+    def test_selling_button_is_visible_when_admin_scope_allows_user(self):
+        with patch.object(bot, "can_user_sell", return_value=True), \
+             patch.object(bot, "can_access_withdrawal", return_value=False), \
+             patch.object(bot, "unread_user_notification_count", return_value=0):
+            keyboard = bot.bottom_keyboard("allowed-user")
+        labels = [button["text"] for row in keyboard["keyboard"] for button in row]
+        self.assertIn("💸 بيع", labels)
+
 
 class BoomPayStorefrontPaginationTests(unittest.TestCase):
     def setUp(self):
