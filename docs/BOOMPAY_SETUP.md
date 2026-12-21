@@ -75,7 +75,7 @@ Add these environment variables to the Vercel project (never commit their values
 | `QSTASH_TOKEN` | Yes | QStash publish API token |
 | `QSTASH_CURRENT_SIGNING_KEY` | Yes | Current QStash request-verification key |
 | `QSTASH_NEXT_SIGNING_KEY` | Yes | Next QStash request-verification key; supports key rotation |
-| `QSTASH_WORKER_URL` | Yes | Exact public HTTPS URL ending in `/internal/boompay/qstash-worker` |
+| `QSTASH_WORKER_URL` (or existing `QSTASH_URL`) | Yes | Exact public HTTPS URL ending in `/internal/boompay/qstash-worker`; `QSTASH_WORKER_URL` takes precedence if both are set |
 | `BOOMPAY_QSTASH_DELAY_SECONDS` | No | Follow-up delay, default 10; allowed range 5–300 seconds |
 
 Get the token and both signing keys from the Upstash QStash Console. Set `QSTASH_WORKER_URL` to the deployed Vercel domain and exact route. The code readiness check reports QStash configured only when all four required values are present and the URL passes HTTPS/path validation.
