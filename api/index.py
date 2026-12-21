@@ -895,7 +895,7 @@ def purchase_product_atomic(uid, pid, oid):
             MARKETPLACE_PURCHASE_LUA,
             keys=[f"hootpay:user:{uid}", "hootpay:products", "hootpay:pending_orders",
                   f"hootpay:user:{product.get('seller')}" if product.get("seller") else "hootpay:user:__admin__"],
-            args=[str(uid), str(pid), str(oid), str(rate), buyer_currency, str(fx_rate), str(fx_date), product_currency, str(product.get("seller") or ""), str(product.get("price", 0))]
+            args=[str(uid), str(pid), str(oid), str(rate), buyer_currency, str(fx_rate), str(fx_date), product_currency, str(product.get("seller") or ""), str(round(float(product.get("price", 0)), 2))]
         )
         if isinstance(result, bytes): result=result.decode()
         if isinstance(result, str):
