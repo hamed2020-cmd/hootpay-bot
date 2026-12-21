@@ -1011,6 +1011,7 @@ WITHDRAW_SUBMIT_LUA = """
 local user_raw=redis.call('GET',KEYS[1])
 if not user_raw then return -1 end
 local user=cjson.decode(user_raw)
+if tostring(user.wallet_currency or '') ~= 'EGP' then return -3 end
 local amount=tonumber(ARGV[2]) or 0
 local earnings=tonumber(user.earnings) or 0
 if amount<=0 then return -2 end
@@ -1047,12 +1048,14 @@ if not idx then return 0 end
 if ARGV[3]=='topup' and action=='approve' then
     local ur=redis.call('GET',KEYS[3])
     local u=ur and cjson.decode(ur) or {id=tostring(item.uid),topup=0,earnings=0,held=0,orders={}}
+    if tostring(u.wallet_currency or '') ~= 'EGP' then return -2 end
     u.topup=(tonumber(u.topup) or 0)+(tonumber(item.amount) or 0)
     redis.call('SET',KEYS[3],cjson.encode(u))
 elseif ARGV[3]=='withdraw' and action=='reject' then
     local ur=redis.call('GET',KEYS[3])
     if not ur then return -1 end
     local u=cjson.decode(ur)
+    if tostring(u.wallet_currency or '') ~= 'EGP' then return -2 end
     u.earnings=(tonumber(u.earnings) or 0)+(tonumber(item.amount) or 0)
     redis.call('SET',KEYS[3],cjson.encode(u))
 end
@@ -3395,7 +3398,7 @@ def handle_text(uid, chat_id, text, chat_type=""):
         save_state(uid, {"step":"withdraw_amount"}); send(chat_id, "🏧 اكتب المبلغ:"); return
     if text in ("🆘 الدعم","الدعم"): send(chat_id, f"🆘 الدعم: {SUPPORT}"); return
     st=get_state(uid); step=st.get("step")
-    if step and step.startswith("withdraw_") and not is_egyptian_user(uid):
+    if step and step.startswith("withdraw_") and (not is_egyptian_user(uid) or get_user_currency(uid) != "EGP"):
         clear_state(uid)
         send(chat_id, "🇪🇬 السحب متاح للمستخدمين المصريين فقط حاليًا.")
         return
@@ -3622,10 +3625,14 @@ def handle_text(uid, chat_id, text, chat_type=""):
             send(chat_id, product_card(p, show_admin=True), [[{"text":"🗑 حذف","callback_data":f"mdel:{p['id']}"},{"text":"✏ تعديل","callback_data":f"mprod:{p['id']}"}]])
         return
     if step=="topup_amount":
+        if get_user_currency(uid) != "EGP":
+            clear_state(uid); send(chat_id, "⚠️ وسائل الشحن الحالية متاحة لمحافظ الجنيه المصري فقط."); return
         amt=valid_amount(text)
         if amt is None: send(chat_id, "اكتب مبلغ أكبر من صفر"); return
         st["amount"]=amt; st["step"]="topup_proof"; save_state(uid, st); num=VOD_NUMBER if st['method']=="فودافون كاش" else ETS_NUMBER; send(chat_id, f"حول {esc(amt)} ج على الرقم ده:\n{num}\n\nبعد ما تحول، هتجيلك رسالة فيها رقم العملية، انسخه وابعته هنا:")
     elif step=="topup_proof":
+        if get_user_currency(uid) != "EGP":
+            clear_state(uid); send(chat_id, "⚠️ وسائل الشحن الحالية متاحة لمحافظ الجنيه المصري فقط."); return
         item={"oid":uuid.uuid4().hex[:16],"uid":uid,"amount":st["amount"],"method":st["method"],"proof":text[:100]}
         if not submit_topup_atomic(item):
             send(chat_id,"⚠️ طلب الشحن ده موجود بالفعل وفي انتظار المراجعة، أو تعذر الاتصال بقاعدة البيانات. راجع طلباتك قبل إعادة الإرسال.")
@@ -3680,7 +3687,7 @@ def handle_text(uid, chat_id, text, chat_type=""):
             return
         st["method"]=method; st["step"]="withdraw_number"; save_state(uid, st); send(chat_id, "ابعت رقم الكاش:")
     elif step=="withdraw_number":
-        if not is_egyptian_user(uid):
+        if not is_egyptian_user(uid) or get_user_currency(uid) != "EGP":
             clear_state(uid); send(chat_id, "🇪🇬 السحب متاح للمستخدمين المصريين فقط."); return
         item={"oid":uuid.uuid4().hex[:16],"uid":uid,"amount":st["amount"],"method":st["method"],"number":text.strip()[:20]}
         ok,error=submit_withdraw_atomic(item)
