@@ -5275,15 +5275,17 @@ def send_country_prompt(chat_id):
     url = os.getenv('COUNTRY_WEBAPP_URL', '').strip() or ((request.host_url or '').rstrip('/') + '/country-confirmation')
     parsed = urlsplit(url)
     if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
-        send(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>\n\nرابط صفحة التأكيد غير مضبوط. يرجى التواصل مع الدعم.')
+        send(chat_id, localize_telegram_payload(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>') + "\\n\\n" + localize_telegram_payload(chat_id, 'رابط صفحة التأكيد غير مضبوط. يرجى التواصل مع الدعم.'))
         return
-    send(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>\n\nتأكيد الدولة مطلوب مرة واحدة فقط. اضغط الزر لفتح صفحة التأكيد، وبعد نجاح الحفظ ستتمكن من استخدام البوت بشكل طبيعي.', [[{'text':'🌍 تأكيد الدولة والمتابعة','web_app':{'url':url}}]])
+    prompt = (localize_telegram_payload(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>') + "\\n\\n"
+              + localize_telegram_payload(chat_id, 'تأكيد الدولة مطلوب مرة واحدة فقط. اضغط الزر لفتح صفحة التأكيد، وبعد نجاح الحفظ ستتمكن من استخدام البوت بشكل طبيعي.'))
+    button = localize_telegram_payload(chat_id, '🌍 تأكيد الدولة والمتابعة')
+    send(chat_id, prompt, [[{'text':button,'web_app':{'url':url}}]])
 
 def process_country_webapp_message(uid, chat_id, message):
     # Legacy Telegram WebAppData does not carry a trustworthy end-user IP country.
     # Never accept a country code supplied by the client through this webhook path.
-    send(chat_id, '🔒 تأكيد الدولة متاح فقط من صفحة التأكيد الآمنة داخل البوت. افتح زر تأكيد الدولة وحاول مرة أخرى.')
-
+    send(chat_id, localize_telegram_payload(chat_id, '🔒 تأكيد الدولة متاح فقط من صفحة التأكيد الآمنة داخل البوت. افتح زر تأكيد الدولة وحاول مرة أخرى.'))
 
 def get_user(uid):
     u = db_get(f"hootpay:user:{uid}", None)
