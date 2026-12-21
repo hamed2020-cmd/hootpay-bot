@@ -95,7 +95,7 @@ class TelegramLocalizationTests(unittest.TestCase):
         ) as post:
             self.assertTrue(bot.tg("sendMessage", {
                 "chat_id": 123,
-                "text": "افتح 🏠 القائمة لاختيار القسم والمنتج.\\n\\nلا توجد منتجات متاحة في هذا القسم.",
+                "text": "🏠 القائمة",
                 "reply_markup": {"inline_keyboard": [[{
                     "text": "🛒 شراء الآن",
                     "callback_data": "buy:product:7",
