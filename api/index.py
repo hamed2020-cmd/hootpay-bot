@@ -6801,7 +6801,8 @@ def show_user_notifications(chat_id, uid, page=0, message_id=None):
         for item in visible:
             if not isinstance(item, dict):
                 continue
-            title = str(item.get("message", "")).strip().splitlines()[0][:48] or "رسالة من الإدارة"
+            first_line = str(item.get("message", "")).strip().splitlines()
+            title = (first_line[0][:48] if first_line else "رسالة من الإدارة")
             marker = "🆕" if not item.get("read") else "📩"
             stamp = int(item.get("created_at") or 0)
             date_label = time.strftime("%d/%m %H:%M", time.gmtime(stamp)) if stamp > 0 else ""
@@ -8379,12 +8380,12 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
                 send(chat_id, "❌ المستخدم غير موجود في Hoot Pay أو لم يؤكد حسابه بعد. لم يتم إرسال أي شيء.")
                 return
             save_state(uid, {"step": "admin_notify_message", "target_uid": target})
-            send(chat_id, f"✅ المستخدم: <code>{esc(target)}</code>\\n\\nاكتب نص الإشعار الذي تريد إرساله (حتى 3500 حرف).")
+            send(chat_id, f"✅ المستخدم: <code>{esc(target)}</code>\\n\\nاكتب نص الإشعار الذي تريد إرساله (حتى 700 حرف).")
             return
         target = str(pending_state.get("target_uid") or "")
         message = text.strip()
-        if not target or not message or len(message) > 3500:
-            send(chat_id, "❌ نص الإشعار مطلوب وبحد أقصى 3500 حرف. ابعت الرسالة مرة أخرى.")
+        if not target or not message or len(message) > 700:
+            send(chat_id, "❌ نص الإشعار مطلوب وبحد أقصى 700 حرف. ابعت الرسالة مرة أخرى.")
             return
         if not isinstance(db_get(f"hootpay:user:{target}", None), dict):
             clear_state(uid)
