@@ -1746,7 +1746,7 @@ if price<=0 or held+0.000001<price then return -3 end
 user.held=math.floor((held-price)*100+0.5)/100
 if action=='completed' then
  local orders=user.orders or {}
- table.insert(orders,{name=order.name,price=price,status='done',provider='boompay',oid=order.oid})
+ table.insert(orders,{name=order.name,price=price,currency=order.price_currency,status='done',provider='boompay',oid=order.oid})
  user.orders=orders
  order.status='completed'
  order.provider_reference=ARGV[3]
@@ -2160,7 +2160,17 @@ def boompay_categories_for_snapshot(snapshot, overrides=None):
         counts[key] = counts.get(key, 0) + 1
     return counts
 
-def boompay_store_keyboard(snapshot=None, page=0, category=None):
+def boompay_display_price(item, viewer_uid=None):
+    base_egp = float(item.get("customer_price_egp") or 0)
+    currency = get_user_currency(viewer_uid) if viewer_uid is not None else "EGP"
+    if currency == "USD":
+        quote = get_usd_egp_rate_cached()
+        converted = convert_marketplace_amount(base_egp, "EGP", "USD", quote["rate"]) if quote else None
+        return format_currency_amount(converted, "USD") if converted is not None else format_currency_amount(base_egp, "EGP") + " (التحويل غير متاح)"
+    return format_currency_amount(base_egp, "EGP")
+
+
+def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None):
     snapshot = snapshot or get_boompay_catalog()
     products = snapshot.get("products", []) if snapshot else []
     if not isinstance(products, list):
@@ -2187,7 +2197,7 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None):
         status = "🟢" if item.get("available") is True else "🔴"
         stock = item.get("stock")
         stock_label = f" ({stock})" if stock is not None else ""
-        kb.append([{"text":f"{status} 📦 {item.get('name') or item.get('provider_id')} — {item.get('customer_price_egp')} ج{stock_label}",
+        kb.append([{"text":f"{status} 📦 {item.get('name') or item.get('provider_id')} — {boompay_display_price(item, viewer_uid)}{stock_label}",
                     "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}"}])
     navigation = []
     if page > 0:
@@ -2738,7 +2748,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         edit(chat_id, msg_id,
              f"{esc(boompay_category_labels(snapshot).get(category, category))}\\nالمنتجات المتاحة: {count}\\nالصفحة: {page + 1} من {page_count}",
-             boompay_store_keyboard(snapshot, page, category))
+             boompay_store_keyboard(snapshot, page, category, uid))
     elif data.startswith("bp_cat:"):
         snapshot = get_boompay_catalog()
         category = data.split(":", 1)[1]
@@ -2754,7 +2764,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         page_count = max(1, (count + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
         edit(chat_id, msg_id,
              f"{esc(boompay_category_labels(snapshot).get(category, category))}\\nالمنتجات المتاحة: {count}\\nالصفحة: 1 من {page_count}",
-             boompay_store_keyboard(snapshot, 0, category))
+             boompay_store_keyboard(snapshot, 0, category, uid))
     elif data.startswith("bp_page:"):
         snapshot = get_boompay_catalog()
         products = snapshot.get("products", []) if snapshot else []
@@ -2771,7 +2781,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         edit(chat_id, msg_id,
              f"🛍 <b>المتجر</b>\nعدد المنتجات المتاحة: {len(products)}\nالصفحة: {page + 1} من {page_count}",
-             boompay_store_keyboard(snapshot, page))
+             boompay_store_keyboard(snapshot, page, viewer_uid=uid))
     elif data.startswith("bp_item:"):
         snapshot=get_boompay_catalog()
         products=snapshot.get("products",[]) if snapshot else []
@@ -2793,7 +2803,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         detail_lines = [
             f"💎 <b>{esc(item.get('name') or item.get('provider_id'))}</b>",
             "━━━━━━━━━━━━━━━━━━",
-            f"💵 السعر: <b>{esc(item.get('customer_price_egp'))} ج.م</b>",
+            f"💵 السعر: <b>{esc(boompay_display_price(item, uid))}</b>",
         ]
         if item.get("duration") is not None:
             detail_lines.append(f"⏳ مدة الاشتراك: {esc(item.get('duration'))}")
