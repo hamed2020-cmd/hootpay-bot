@@ -398,7 +398,8 @@ def save_deleted_cats(v): db_set("hootpay:deleted_cats", v)
 def cat_emoji(c):
     cc=get_custom_cats()
     if c in cc: return cc[c]
-    return CAT_EMOJI.get(c,'📦')
+    label = str(c).strip()
+    return CAT_EMOJI.get(c, CAT_EMOJI.get(" " + label, CAT_EMOJI.get(label, '📦')))
 def get_all_cats():
     cats=[]
     for c in CAT_EMOJI.keys():
