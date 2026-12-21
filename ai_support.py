@@ -282,8 +282,11 @@ def is_main_menu_command(uid, text, translations=None):
 def human_request_intent(text):
     value = str(text or "").strip().lower()
     return bool(re.search(
-        r"(عايز|عاوز|محتاج|اريد|أريد|حولني|حوّلني|كلم|اكلم|اتكلم|أتكلم|اتواصل|تواصل|موظف|شخص|بشري|انسان|إنسان|الدعم البشري|خدمة العملاء|حد من الدعم|"
-        r"human support|live support|real person|talk to (?:a )?(?:human|person|agent)|speak to (?:a )?(?:human|person|agent)|customer service|support agent|representative)",
+        r"(?:عايز|عاوز|محتاج|اريد|أريد).{0,35}(?:الدعم|موظف|شخص|بشري|انسان|إنسان|حد|خدمة العملاء)|"
+        r"(?:حولني|حوّلني|كلم(?:ني)?|اكلم|اتكلم|أتكلم|اتواصل|تواصل).{0,25}(?:الدعم|موظف|شخص|بشري|انسان|إنسان|حد)|"
+        r"(?:الدعم البشري|خدمة العملاء|حد من الدعم|human support|live support|real person|"
+        r"talk to (?:a )?(?:human|person|agent)|speak to (?:a )?(?:human|person|agent)|"
+        r"customer service|support agent|representative|need an agent|want an agent)",
         value, re.IGNORECASE
     ))
 
