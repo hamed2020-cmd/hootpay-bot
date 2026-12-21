@@ -254,7 +254,7 @@ def canonical_main_menu_text(text, translations=None):
                 for label in localized.values():
                     if value == label:
                         return source
-                    if source == "🔔 إشعاراتي" and re.fullmatch(re.escape(label) + r"\\s+\\(\\d+\\)", value):
+                    if source == "🔔 إشعاراتي" and re.fullmatch(re.escape(label) + r"\s+\(\d+\)", value):
                         return source
     return value
 
@@ -271,7 +271,7 @@ def is_main_menu_command(uid, text, translations=None):
             if isinstance(localized, dict):
                 if value in localized.values():
                     return True
-                if source == "🔔 إشعاراتي" and any(re.fullmatch(re.escape(label) + r"\\s+\\(\\d+\\)", value) for label in localized.values()):
+                if source == "🔔 إشعاراتي" and any(re.fullmatch(re.escape(label) + r"\s+\(\d+\)", value) for label in localized.values()):
                     return True
     return False
 
@@ -553,7 +553,7 @@ def _display_price(function, item, uid):
 
 def _public_catalog_context(bot, uid, client, text):
     value = str(text or "").lower()
-    catalog_terms = r"(سعر|أسعار|اسعار|منتج|خدمة|خدمات|قسم|كتالوج|price|prices|product|service|catalog|boompay|canva|netflix|spotify|tiktok|instagram|youtube|shahid|chat\\s?gpt|gmail|notion|zoom|udemy|microsoft|facebook)"
+    catalog_terms = r"(سعر|أسعار|اسعار|منتج|خدمة|خدمات|قسم|كتالوج|price|prices|product|service|catalog|boompay|canva|netflix|spotify|tiktok|instagram|youtube|shahid|chat\s?gpt|gmail|notion|zoom|udemy|microsoft|facebook)"
     if not re.search(catalog_terms, value):
         return {}
     regular = _read_json(client, "hootpay:products", [])
