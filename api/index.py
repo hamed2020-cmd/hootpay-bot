@@ -824,7 +824,9 @@ else
     local pending_order = pending[pending_index]
     for _, product in ipairs(products) do
         if tostring(product.id) == ARGV[11] then
-            if not (pending_order and pending_order.account_sale == true) then
+            local safe_pre_delivery_rollback = pending_order and pending_order.account_sale == true
+                and pending_order.escrow_status == 'held' and pending_order.dispute_at == nil
+            if not (pending_order and pending_order.account_sale == true) or safe_pre_delivery_rollback then
                 product.stock = (tonumber(product.stock) or 0) + 1
             end
             found = true
