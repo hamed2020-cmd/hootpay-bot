@@ -841,10 +841,19 @@ def get_platform_profit_report():
             ))), 2)
         except (TypeError, ValueError):
             sales[currency] = 0.0
-    totals = {currency: round(commissions[currency] + boompay[currency], 2)
+    product_commissions = {}
+    for currency in ("EGP", "USD"):
+        try:
+            product_commissions[currency] = round(max(0, float(db_get(
+                f"hootpay:platform:product_commission_total:{currency}", 0
+            ))), 2)
+        except (TypeError, ValueError):
+            product_commissions[currency] = 0.0
+    totals = {currency: round(commissions[currency] + boompay[currency] + product_commissions[currency], 2)
               for currency in ("EGP", "USD")}
     return {
-        "commissions": commissions, "boompay": boompay, "totals": totals,
+        "commissions": commissions, "platform_product_commissions": product_commissions,
+        "boompay": boompay, "totals": totals,
         "product_sales": sales, "boompay_orders": boompay_count,
         "unclassified_boompay_orders": unclassified,
     }
@@ -1273,13 +1282,18 @@ local products = cjson.decode(products_raw)
 local price = tonumber(order.price) or 0
 buyer.held = math.floor(math.max(0, (tonumber(buyer.held) or 0) - price) * 100 + 0.5) / 100
 local sales_total = nil
+local commission_total = nil
 if action == 'done' then
     local sales_raw = redis.call('GET', KEYS[5])
     sales_total = sales_raw and tonumber(cjson.decode(sales_raw)) or 0
+    local commission_raw = redis.call('GET', KEYS[6])
+    commission_total = commission_raw and tonumber(cjson.decode(commission_raw)) or 0
     local orders = buyer.orders or {}
     table.insert(orders, {name=tostring(order.name or ''), price=price, currency=tostring(buyer.wallet_currency or 'EGP'), status='done'})
     buyer.orders = orders
     sales_total = math.floor((sales_total + price) * 100 + 0.5) / 100
+    local commission = math.floor((price * (tonumber(ARGV[8]) or 0) / 100) * 100 + 0.5) / 100
+    commission_total = math.floor((commission_total + commission) * 100 + 0.5) / 100
 elseif action == 'rejected' then
     buyer.topup = math.floor(((tonumber(buyer.topup) or 0) + (tonumber(order.use_top) or 0)) * 100 + 0.5) / 100
     buyer.earnings = math.floor(((tonumber(buyer.earnings) or 0) + (tonumber(order.use_earn) or 0)) * 100 + 0.5) / 100
@@ -1302,6 +1316,7 @@ if action == 'rejected' then
     redis.call('SET', KEYS[4], cjson.encode(products))
 elseif action == 'done' then
     redis.call('SET', KEYS[5], cjson.encode(sales_total))
+    redis.call('SET', KEYS[6], cjson.encode(commission_total))
 end
 redis.call('SET', KEYS[1], action)
 return 1
@@ -1324,6 +1339,25 @@ def settle_regular_order_atomic(order, action):
             args=[
                 oid, action, "", "", str(order.get("uid", "")),
                 str(order.get("pid", "")), str(order.get("price", 0))
+            ]
+        )
+        rate = get_marketplace_commission_rate()
+        price = float(order.get("price", 0))
+        if not math.isfinite(price) or price <= 0 or not math.isfinite(rate) or not 0 <= rate <= 100:
+            return 0
+        result = redis.eval(
+            REGULAR_ORDER_SETTLEMENT_LUA,
+            keys=[
+                f"hootpay:orders:settlement:{oid}",
+                "hootpay:pending_orders",
+                f"hootpay:user:{order['uid']}",
+                "hootpay:products",
+                f"hootpay:platform:product_sales_total:{str(order.get('buyer_currency') or 'EGP').upper()}",
+                f"hootpay:platform:product_commission_total:{str(order.get('buyer_currency') or 'EGP').upper()}"
+            ],
+            args=[
+                oid, action, "", "", str(order.get("uid", "")),
+                str(order.get("pid", "")), str(order.get("price", 0)), str(rate)
             ]
         )
         return int(result)
@@ -3107,11 +3141,12 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             f"🌍 {format_currency_amount(report['totals']['USD'], 'USD')}\\n\\n"
             "<b>تفصيل مصادر الربح:</b>\\n"
             f"• عمولات سوق المستخدمين والحسابات: {format_currency_amount(report['commissions']['EGP'], 'EGP')} + {format_currency_amount(report['commissions']['USD'], 'USD')}\\n"
+            f"• عمولة منتجات المنصة بنفس نسبة البائعين: {format_currency_amount(report['platform_product_commissions']['EGP'], 'EGP')} + {format_currency_amount(report['platform_product_commissions']['USD'], 'USD')}\\n"
             f"• هامش طلبات BoomPay المكتملة: {format_currency_amount(report['boompay']['EGP'], 'EGP')} + {format_currency_amount(report['boompay']['USD'], 'USD')}\\n"
             f"• طلبات BoomPay المحسوبة: {report['boompay_orders']}\\n\\n"
             "<b>مبيعات منتجات المتجر:</b>\\n"
             f"• إجمالي المبيعات المسجل: {format_currency_amount(report['product_sales']['EGP'], 'EGP')} + {format_currency_amount(report['product_sales']['USD'], 'USD')}\\n"
-            "⚠️ مبيعات منتجات المتجر معروضة كحجم مبيعات وليست ضمن صافي الربح؛ تكلفة شراء هذه المنتجات غير مسجلة حاليًا، والعداد يبدأ من تفعيل هذه الميزة.\\n"
+            "عمولة منتجات المنصة تُحسب بنفس نسبة عمولة البائعين وقت إتمام الطلب، وتُضاف لصافي الربح؛ إجمالي المبيعات معروض منفصلًا.\\n"
             "إيداعات العملاء وأرصدتهم المحجوزة والسحوبات ليست أرباحًا للمنصة.\\n"
             + (f"\\n⚠️ توجد {report['unclassified_boompay_orders']} طلبات BoomPay مكتملة قديمة تعذر حساب هامشها لغياب بيانات تكلفة أو سعر صرف كافٍ." if report['unclassified_boompay_orders'] else "")
         )
