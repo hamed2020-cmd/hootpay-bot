@@ -67,15 +67,18 @@ def decrypt_account_credentials(encrypted):
         return value if isinstance(value,dict) else None
     except Exception: return None
 
-def account_delivery_text(order):
+def account_delivery_text(order, viewer_uid=None):
     credentials=decrypt_account_credentials(order.get("account_delivery_enc"))
-    if not credentials: return "\n⚠️ تعذر فك تشفير بيانات الحساب بأمان. تواصل مع الدعم."
-    return (f"\n🖥 المنصة: {esc(order.get('account_platform',''))}"
-            f"\n📝 الوصف: {esc(order.get('account_desc',''))}"
-            f"\n🔐 <b>بيانات الحساب:</b>\n👤 اسم المستخدم: <code>{esc(credentials.get('username',''))}</code>"
-            f"\n🔑 كلمة المرور: <code>{esc(credentials.get('password',''))}</code>"
-            f"\n📧 الاسترداد: <code>{esc(credentials.get('recovery','') or 'غير مسجل')}</code>"
-            f"\n\n⚠️ غيّر كلمة المرور وبيانات الاسترداد فور استلام الحساب.")
+    tr = (lambda phrase: localize_telegram_payload(viewer_uid, phrase)) if viewer_uid is not None else (lambda phrase: phrase)
+    if not credentials:
+        return "\\n⚠️ " + tr("تعذر فك تشفير بيانات الحساب بأمان.") + " " + tr("تواصل مع الدعم.")
+    return ("\\n🖥 " + tr("المنصة: ") + esc(order.get("account_platform", ""))
+            + "\\n📝 " + tr("الوصف: ") + esc(order.get("account_desc", ""))
+            + "\\n🔐 <b>" + tr("بيانات الحساب:") + "</b>\\n👤 " + tr("اسم المستخدم: ") + f"<code>{esc(credentials.get('username',''))}</code>"
+            + "\\n🔑 " + tr("كلمة المرور: ") + f"<code>{esc(credentials.get('password',''))}</code>"
+            + "\\n📧 " + tr("الاسترداد: ") + f"<code>{esc(credentials.get('recovery','') or tr('غير مسجل'))}</code>"
+            + "\\n\\n⚠️ " + tr("غيّر كلمة المرور وبيانات الاسترداد فور استلام الحساب."))
+
 
 def save_boompay_api_key(api_key):
     if not redis or REDIS_DOWN:
@@ -1122,7 +1125,16 @@ UI_TRANSLATIONS = {
 "افتح «🔔 إشعاراتي» من الأزرار بالأسفل لمتابعة رسائلك.": {"en":"Open “🔔 Notifications” using the buttons below to view your messages.","fr":"Ouvrez « 🔔 Notifications » avec les boutons ci-dessous pour consulter vos messages.","de":"Öffne „🔔 Benachrichtigungen“ über die Schaltflächen unten, um deine Nachrichten zu sehen.","es":"Abre «🔔 Notificaciones» con los botones de abajo para consultar tus mensajes.","tr":"Mesajlarınızı görmek için aşağıdaki düğmelerden “🔔 Bildirimler” seçeneğini açın.","pt":"Abra “🔔 Notificações” pelos botões abaixo para ver suas mensagens.","ru":"Откройте «🔔 Уведомления» с помощью кнопок ниже, чтобы просмотреть сообщения."},
 "وتم إرسالها فورًا إلى تيليجرام.": {"en":"and it was sent to Telegram immediately.","fr":"et elle a été envoyée immédiatement sur Telegram.","de":"und sie wurde sofort über Telegram gesendet.","es":"y se envió inmediatamente a Telegram.","tr":"ve Telegram'a hemen gönderildi.","pt":"e ela foi enviada imediatamente pelo Telegram.","ru":"и оно сразу отправлено в Telegram."},
 "لكن تعذر إرسال تنبيه فوري إلى تيليجرام؛ ستظل محفوظة في صندوق الإشعارات.": {"en":"but an immediate Telegram alert could not be sent. It remains saved in the notification inbox.","fr":"mais l’alerte Telegram immédiate n’a pas pu être envoyée. Le message reste enregistré dans la boîte de réception.","de":"aber eine sofortige Telegram-Benachrichtigung konnte nicht gesendet werden. Die Nachricht bleibt im Benachrichtigungseingang gespeichert.","es":"pero no se pudo enviar una alerta inmediata a Telegram. Seguirá guardada en la bandeja de notificaciones.","tr":"ancak Telegram'a anında bildirim gönderilemedi. Mesaj bildirim kutusunda kayıtlı kalacak.","pt":"mas não foi possível enviar um alerta imediato pelo Telegram. A mensagem continuará salva na caixa de notificações.","ru":"но мгновенное уведомление Telegram отправить не удалось. Сообщение останется в папке уведомлений."},
-"تم حفظ الإشعار للمستخدم": {"en":"Notification saved for user","fr":"Notification enregistrée pour l’utilisateur","de":"Benachrichtigung für Nutzer gespeichert","es":"Notificación guardada para el usuario","tr":"Kullanıcı için bildirim kaydedildi","pt":"Notificação salva para o usuário","ru":"Уведомление сохранено для пользователя"}
+"تم حفظ الإشعار للمستخدم": {"en":"Notification saved for user","fr":"Notification enregistrée pour l’utilisateur","de":"Benachrichtigung für Nutzer gespeichert","es":"Notificación guardada para el usuario","tr":"Kullanıcı için bildirim kaydedildi","pt":"Notificação salva para o usuário","ru":"Уведомление сохранено для пользователя"},
+"تعذر فك تشفير بيانات الحساب بأمان.": {"en":"Could not decrypt the account details securely.","fr":"Impossible de déchiffrer les données du compte en toute sécurité.","de":"Die Kontodaten konnten nicht sicher entschlüsselt werden.","es":"No se pudieron descifrar los datos de la cuenta de forma segura.","tr":"Hesap bilgileri güvenli şekilde çözülemedi.","pt":"Não foi possível descriptografar os dados da conta com segurança.","ru":"Не удалось безопасно расшифровать данные аккаунта."},
+"المنصة: ": {"en":"Platform: ","fr":"Plateforme : ","de":"Plattform: ","es":"Plataforma: ","tr":"Platform: ","pt":"Plataforma: ","ru":"Платформа: "},
+"الوصف: ": {"en":"Description: ","fr":"Description : ","de":"Beschreibung: ","es":"Descripción: ","tr":"Açıklama: ","pt":"Descrição: ","ru":"Описание: "},
+"بيانات الحساب:": {"en":"Account details:","fr":"Données du compte :","de":"Kontodaten:","es":"Datos de la cuenta:","tr":"Hesap bilgileri:","pt":"Dados da conta:","ru":"Данные аккаунта:"},
+"اسم المستخدم: ": {"en":"Username: ","fr":"Nom d’utilisateur : ","de":"Benutzername: ","es":"Nombre de usuario: ","tr":"Kullanıcı adı: ","pt":"Nome de usuário: ","ru":"Имя пользователя: "},
+"كلمة المرور: ": {"en":"Password: ","fr":"Mot de passe : ","de":"Passwort: ","es":"Contraseña: ","tr":"Şifre: ","pt":"Senha: ","ru":"Пароль: "},
+"الاسترداد: ": {"en":"Recovery: ","fr":"Récupération : ","de":"Wiederherstellung: ","es":"Recuperación: ","tr":"Kurtarma: ","pt":"Recuperação: ","ru":"Восстановление: "},
+"غير مسجل": {"en":"Not set","fr":"Non renseigné","de":"Nicht festgelegt","es":"No configurado","tr":"Ayarlanmamış","pt":"Não definido","ru":"Не указано"},
+"غيّر كلمة المرور وبيانات الاسترداد فور استلام الحساب.": {"en":"Change the password and recovery details as soon as you receive the account.","fr":"Changez le mot de passe et les données de récupération dès réception du compte.","de":"Ändere das Passwort und die Wiederherstellungsdaten sofort nach Erhalt des Kontos.","es":"Cambia la contraseña y los datos de recuperación en cuanto recibas la cuenta.","tr":"Hesabı teslim alır almaz şifreyi ve kurtarma bilgilerini değiştirin.","pt":"Altere a senha e os dados de recuperação assim que receber a conta.","ru":"Сразу после получения аккаунта смените пароль и данные восстановления."}
 }
 def telegram_language(uid):
     if uid is None or str(uid).strip() == "":
@@ -4681,7 +4693,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
                 if x.get("account_sale"):
                     state=("بلاغ قيد المراجعة" if x.get("escrow_status")=="disputed" else ("انتهت مدة الضمان - جارٍ اعتماد البيع" if int(x.get("escrow_until") or 0)<=int(time.time()) else "ضمان 24 ساعة"))
                     txt+=f"🔐 <b>{esc(x.get('name'))}</b> — {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}\nالحالة: {state}\nكود الحساب: <code>{esc(x.get('account_code',''))}</code>"
-                    txt+=account_delivery_text(x)
+                    txt+=account_delivery_text(x, uid)
                     if x.get("escrow_status")=="held" and int(x.get("escrow_until") or 0)>int(time.time()):
                         remaining=max(0,int(x["escrow_until"])-int(time.time()))
                         txt+=f"\n⏳ متبقي تقريبًا: {remaining//3600} ساعة و{(remaining%3600)//60} دقيقة\n"
@@ -4696,7 +4708,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             for o in u["orders"]:
                 txt+=f"- {esc(o['name'])} - {esc(format_currency_amount(o['price'],o.get('currency',u.get('wallet_currency') or 'EGP')))}\n"
                 if o.get("account_sale"):
-                    txt+=f"كود الحساب: <code>{esc(o.get('account_code',''))}</code>{account_delivery_text(o)}\n"
+                    txt+=f"كود الحساب: <code>{esc(o.get('account_code',''))}</code>{account_delivery_text(o, uid)}\n"
         if bp_history:
             txt+="📚 <b>سجل BoomPay:</b>\n"+"\n".join([f"- {esc(x.get('name'))} - {esc(format_currency_amount(x.get('price',0),x.get('price_currency','EGP')))} — {'مكتمل' if x.get('status')=='completed' else 'مرفوض/مسترجع'}" for x in bp_history])+"\n"
             for completed in bp_history:
@@ -9265,7 +9277,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
                 if x.get("account_sale"):
                     state=("بلاغ قيد المراجعة" if x.get("escrow_status")=="disputed" else ("انتهت مدة الضمان - جارٍ اعتماد البيع" if int(x.get("escrow_until") or 0)<=int(time.time()) else "ضمان 24 ساعة"))
                     txt+=f"🔐 <b>{esc(x.get('name'))}</b> — {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}\nالحالة: {state}\nكود الحساب: <code>{esc(x.get('account_code',''))}</code>"
-                    txt+=account_delivery_text(x)
+                    txt+=account_delivery_text(x, uid)
                     if x.get("escrow_status")=="held" and int(x.get("escrow_until") or 0)>int(time.time()):
                         remaining=max(0,int(x["escrow_until"])-int(time.time()))
                         txt+=f"\n⏳ متبقي تقريبًا: {remaining//3600} ساعة و{(remaining%3600)//60} دقيقة\n"
@@ -9280,7 +9292,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             for o in u["orders"]:
                 txt+=f"- {esc(o['name'])} - {esc(format_currency_amount(o['price'],o.get('currency',u.get('wallet_currency') or 'EGP')))}\n"
                 if o.get("account_sale"):
-                    txt+=f"كود الحساب: <code>{esc(o.get('account_code',''))}</code>{account_delivery_text(o)}\n"
+                    txt+=f"كود الحساب: <code>{esc(o.get('account_code',''))}</code>{account_delivery_text(o, uid)}\n"
         if bp_history:
             txt+="📚 <b>سجل BoomPay:</b>\n"+"\n".join([f"- {esc(x.get('name'))} - {esc(format_currency_amount(x.get('price',0),x.get('price_currency','EGP')))} — {'مكتمل' if x.get('status')=='completed' else 'مرفوض/مسترجع'}" for x in bp_history])+"\n"
             for completed in bp_history:
