@@ -111,6 +111,34 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
         self.assertEqual(buyer["earnings"], 5)
         self.assertEqual(buyer["held"], 0)
 
+    def test_withdrawal_lua_enforces_admin_scope_and_currency(self):
+        user_key = self.prefix + ":withdraw-user"
+        pending_key = self.prefix + ":withdraw-pending"
+        scope_key = self.prefix + ":withdraw-scope"
+        self.addCleanup(self.client.delete, user_key, pending_key, scope_key)
+
+        def submit(country, wallet_currency, scope):
+            self.client.set(user_key, json.dumps({
+                "id": "withdraw-user", "country_confirmed": True,
+                "country_code": country, "wallet_currency": wallet_currency,
+                "earnings": 10, "held": 0
+            }))
+            self.client.set(pending_key, "[]")
+            self.client.set(scope_key, scope)
+            item = {"oid": "withdraw-" + country + "-" + scope,
+                    "uid": "withdraw-user", "amount": 5,
+                    "method": "vodafone", "number": "01000000000"}
+            return self.client.eval(
+                bot.WITHDRAW_SUBMIT_LUA, 3,
+                user_key, pending_key, scope_key,
+                json.dumps(item), "5"
+            )
+
+        self.assertEqual(submit("EG", "EGP", "egypt_only"), 1)
+        self.assertEqual(submit("US", "EGP", "egypt_only"), -4)
+        self.assertEqual(submit("US", "EGP", "all"), 1)
+        self.assertEqual(submit("US", "USD", "all"), -3)
+
     def test_usd_listing_is_reserved_in_egp_for_egyptian_buyer(self):
         buyer = json.loads(self.client.get(self.buyer_key))
         buyer["wallet_currency"] = "EGP"
