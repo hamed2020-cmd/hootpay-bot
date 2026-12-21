@@ -818,7 +818,14 @@ local product_currency = tostring(product.price_currency or 'EGP')
 local buyer_currency = tostring(user.wallet_currency or '')
 if (product_currency ~= 'EGP' and product_currency ~= 'USD')
     or (buyer_currency ~= 'EGP' and buyer_currency ~= 'USD')
-    or buyer_currency ~= ARGV[5] then return -7 end
+    or buyer_currency ~= ARGV[5]
+    or product_currency ~= ARGV[8] then return -7 end
+if seller ~= nil and seller ~= cjson.null and tostring(seller) ~= '' then
+    local seller_raw = redis.call('GET', 'hootpay:user:' .. tostring(seller))
+    if not seller_raw then return -7 end
+    local seller_user = cjson.decode(seller_raw)
+    if tostring(seller_user.wallet_currency or '') ~= product_currency then return -7 end
+end
 local fx_rate = tonumber(ARGV[6]) or 0
 local buyer_price = seller_price
 if product_currency ~= buyer_currency then
@@ -883,7 +890,7 @@ def purchase_product_atomic(uid, pid, oid):
         result=redis.eval(
             MARKETPLACE_PURCHASE_LUA,
             keys=[f"hootpay:user:{uid}", "hootpay:products", "hootpay:pending_orders"],
-            args=[str(uid), str(pid), str(oid), str(rate), buyer_currency, str(fx_rate), str(fx_date)]
+            args=[str(uid), str(pid), str(oid), str(rate), buyer_currency, str(fx_rate), str(fx_date), product_currency]
         )
         if isinstance(result, bytes): result=result.decode()
         if isinstance(result, str):
@@ -924,6 +931,7 @@ if not found then return 0 end
 local buyer_raw = redis.call('GET', KEYS[3])
 if not buyer_raw then return -1 end
 local buyer = cjson.decode(buyer_raw)
+if tostring(buyer.wallet_currency or '') ~= tostring(order.buyer_currency or 'EGP') then return -5 end
 local products_raw = redis.call('GET', KEYS[4])
 if not products_raw then return -2 end
 local products = cjson.decode(products_raw)
