@@ -7276,6 +7276,36 @@ def start_product_restock_broadcast(product_id, admin_uid):
         return False, "⚠️ تعذر حفظ مهمة الإعلان. لم يبدأ الإرسال."
 
 
+def start_boompay_restock_broadcast(index, version, admin_uid):
+    if not redis or REDIS_DOWN or not _qstash_configuration_ready():
+        return False, "⚠️ قاعدة البيانات أو QStash غير جاهز. لم يبدأ الإعلان."
+    snapshot = get_boompay_catalog()
+    products = snapshot.get("products", []) if snapshot else []
+    try: index = int(index)
+    except (TypeError, ValueError): return False, "⚠️ المنتج غير صالح."
+    if str(version) != str(snapshot.get("version", "") if snapshot else "") or index < 0 or index >= len(products):
+        return False, "⚠️ الكتالوج تغيّر. افتح المنتج من جديد قبل الإعلان."
+    product = products[index]
+    if product.get("available") is not True:
+        return False, "⚠️ المنتج غير متاح لدى المزود حاليًا. لم يبدأ الإعلان."
+    job_id = uuid.uuid4().hex
+    job = {"id": job_id, "source": "boompay", "provider_index": index,
+           "catalog_version": str(version), "product_name": str(product.get("name") or "BoomPay product"),
+           "admin_uid": str(admin_uid), "status": "queued", "sent": 0,
+           "failed": 0, "skipped": 0, "created_at": int(time.time()), "updated_at": int(time.time())}
+    try:
+        db_set("hootpay:broadcast:job:" + job_id, job)
+        result = publish_qstash_payload({"type": "product_restock_broadcast", "job_id": job_id, "cursor": 0},
+                                        "hootpay-restock-" + job_id + "-0")
+        if result != "accepted":
+            job["status"] = "publish_uncertain" if result == "uncertain" else "publish_failed"
+            db_set("hootpay:broadcast:job:" + job_id, job)
+            return False, "⚠️ لم أستطع تأكيد جدولة الإعلان. لم أبدأ الإرسال حتى لا تتكرر الرسائل."
+        return True, job_id
+    except Exception:
+        return False, "⚠️ تعذر حفظ مهمة الإعلان. لم يبدأ الإرسال."
+
+
 def process_product_restock_broadcast(job_id, cursor=0, batch_size=25):
     if not redis or REDIS_DOWN:
         return {"ok": False, "error": "redis_unavailable"}
@@ -7283,12 +7313,24 @@ def process_product_restock_broadcast(job_id, cursor=0, batch_size=25):
     job = db_get(key, None)
     if not isinstance(job, dict) or job.get("status") in ("completed", "cancelled"):
         return {"ok": True, "ignored": True}
-    product = next((p for p in get_products() if str(p.get("id")) == str(job.get("product_id"))), None)
-    if not product or int(product.get("stock", 0) or 0) <= 0:
-        job["status"] = "product_unavailable"
-        job["updated_at"] = int(time.time())
-        db_set(key, job)
-        return {"ok": True, "stopped": True}
+    if job.get("source") == "boompay":
+        snapshot = get_boompay_catalog()
+        products = snapshot.get("products", []) if snapshot else []
+        try: provider_index = int(job.get("provider_index", -1))
+        except (TypeError, ValueError): provider_index = -1
+        product = products[provider_index] if str(snapshot.get("version", "") if snapshot else "") == str(job.get("catalog_version", "")) and 0 <= provider_index < len(products) else None
+        if not product or product.get("available") is not True:
+            job["status"] = "product_unavailable"
+            job["updated_at"] = int(time.time())
+            db_set(key, job)
+            return {"ok": True, "stopped": True}
+    else:
+        product = next((p for p in get_products() if str(p.get("id")) == str(job.get("product_id"))), None)
+        if not product or int(product.get("stock", 0) or 0) <= 0:
+            job["status"] = "product_unavailable"
+            job["updated_at"] = int(time.time())
+            db_set(key, job)
+            return {"ok": True, "stopped": True}
     try:
         next_cursor, keys = redis.scan(cursor=int(cursor), match="hootpay:user:*", count=batch_size)
         if isinstance(next_cursor, bytes): next_cursor = next_cursor.decode("utf-8")
@@ -7311,12 +7353,17 @@ def process_product_restock_broadcast(job_id, cursor=0, batch_size=25):
                 if currency not in ("EGP", "USD"):
                     job["skipped"] = int(job.get("skipped", 0)) + 1
                     continue
-                price = product_price_label(product, uid)
+                if job.get("source") == "boompay":
+                    price = boompay_display_price(product, uid)
+                    callback = f"bp_item:{int(job.get('provider_index', -1))}:{job.get('catalog_version', '')}:0:all"
+                else:
+                    price = product_price_label(product, uid)
+                    callback = "prod:" + str(product["id"])
                 if not price or "غير متاح" in price or "not available" in price.lower():
                     job["skipped"] = int(job.get("skipped", 0)) + 1
                     continue
                 body, button = _broadcast_product_text(product, language)
-                markup = [[{"text": button + " • " + price, "callback_data": "prod:" + str(product["id"]), "style": "primary"}]]
+                markup = [[{"text": button + " • " + price, "callback_data": callback, "style": "primary"}]]
                 if send(int(uid), body, markup):
                     job["sent"] = int(job.get("sent", 0)) + 1
                 else:
