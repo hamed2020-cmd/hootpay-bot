@@ -29,7 +29,8 @@ BoomPay's customer catalog prices are calculated in EGP. EGP wallets are charged
 ## Payment rails and availability
 
 - Vodafone Cash and Etisalat Cash top-ups are EGP-only and are not offered to USD wallets.
-- Withdrawals remain restricted to confirmed Egyptian EGP wallets.
+- The admin can independently set the withdrawal audience to `egypt_only` (default) or `all`; the user reply keyboard follows this setting and the server validates it again when a withdrawal is submitted.
+- The current Vodafone Cash / Etisalat Cash withdrawal rails still require an EGP wallet. When the audience is `all`, non-Egyptian users see the withdrawal button, but USD withdrawals remain unavailable and no amount is deducted.
 - International USD top-up and payout methods are not implemented yet. Non-Egyptian users can browse and purchase when they have an available USD balance, such as earnings from marketplace sales, until an international funding rail is added.
 
 ## Legacy balances
@@ -42,4 +43,4 @@ The existing admin setting remains in place:
 - egypt_only: only confirmed Egyptian accounts can list items.
 - all: confirmed accounts from any country can list items.
 
-Changing selling eligibility does not change the buyer currency model, top-up rails, or withdrawal eligibility.
+Changing selling eligibility does not change the buyer currency model, top-up rails, or withdrawal eligibility. Withdrawal audience is controlled separately by `hootpay:settings:withdrawal_scope`.
