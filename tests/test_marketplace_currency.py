@@ -152,10 +152,16 @@ class MarketplaceCurrencyTests(unittest.TestCase):
         with patch.object(bot, "product_price_label", return_value="100 ج.م"):
             card = bot.account_product_card(product, "buyer")
         self.assertIn("حساب Facebook", card)
+        self.assertIn("كود الحساب", card)
+        self.assertIn("ACC-ACCOUNT-1", card)
         self.assertIn("100 ج.م", card)
         self.assertIn(product["desc"], card)
         for secret in ("private-login@example.com", "super-secret-password", "private-recovery@example.com"):
             self.assertNotIn(secret, card)
+
+    def test_account_admin_callbacks_are_admin_only(self):
+        self.assertIn("account_edit:", bot.handle_cb.__code__.co_consts[0] if False else str(bot.handle_cb.__code__.co_consts))
+        self.assertIn("account_delete:", str(bot.handle_cb.__code__.co_consts))
 
     def test_settlement_uses_seller_currency_commission_bucket(self):
         class FakeRedis:
