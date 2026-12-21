@@ -53,5 +53,41 @@ class TelegramLocalizationTests(unittest.TestCase):
         self.assertEqual(button["callback_data"], "bp_buy:12:v3")
 
 
+    def test_selling_and_withdrawal_prompts_are_localized(self):
+        samples = {
+            "en": ("Enter Vodafone or Etisalat:", "💸 <b>Sell an account</b>"),
+            "fr": ("Saisissez Vodafone ou Etisalat :", "💸 <b>Vendre un compte</b>"),
+            "de": ("Gib Vodafone oder Etisalat ein:", "💸 <b>Konto verkaufen</b>"),
+            "es": ("Escribe Vodafone o Etisalat:", "💸 <b>Vender una cuenta</b>"),
+            "tr": ("Vodafone veya Etisalat yazın:", "💸 <b>Hesap sat</b>"),
+            "pt": ("Digite Vodafone ou Etisalat:", "💸 <b>Vender uma conta</b>"),
+            "ru": ("Введите Vodafone или Etisalat:", "💸 <b>Продать аккаунт</b>"),
+        }
+        for language, expected in samples.items():
+            with self.subTest(language=language), patch.object(
+                bot, "get_user", return_value={"telegram_language_code": language}
+            ):
+                translated = bot.localize_telegram_payload("123", [
+                    "اكتب فودافون أو اتصالات:",
+                    "💸 <b>بيع حساب</b>",
+                ])
+                self.assertEqual(tuple(translated), expected)
+
+    def test_order_status_and_seller_message_are_localized(self):
+        with patch.object(bot, "get_user", return_value={"telegram_language_code": "de"}):
+            translated = bot.localize_telegram_payload("123", (
+                "✅ <b>تم اكتمال طلبك!</b>",
+                "💰 تم بيع حسابك: Example",
+            ))
+        self.assertEqual(translated[0], "✅ <b>Deine Bestellung ist abgeschlossen!</b>")
+        self.assertTrue(translated[1].startswith("💰 Dein Konto wurde verkauft: "))
+        self.assertIn("Example", translated[1])
+
+    def test_user_supplied_description_is_not_modified(self):
+        description = "حساب ممتاز - contact me at example@example.com"
+        with patch.object(bot, "get_user", return_value={"telegram_language_code": "en"}):
+            self.assertEqual(bot.localize_telegram_payload("123", description), description)
+
+
 if __name__ == "__main__":
     unittest.main()
