@@ -7510,7 +7510,7 @@ def admin_panel(chat_id):
     ])
 
 def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
-    admin_prefixes = ("admin_","adisp_release:","adisp_refund:","adisp_view:","aescrow_view:","aescrow_retry:","account_edit:","account_delete_confirm:","account_delete:","bp_admin_","bp_admin_done:","bp_admin_no:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
+    admin_prefixes = ("admin_","mrestock:","mrestock_confirm:","adisp_release:","adisp_refund:","adisp_view:","aescrow_view:","aescrow_retry:","account_edit:","account_delete_confirm:","account_delete:","bp_admin_","bp_admin_done:","bp_admin_no:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
     if data.startswith(admin_prefixes) and not is_admin(uid):
         edit(chat_id, msg_id, "❌ انت مش أدمن.")
         return
@@ -8219,6 +8219,30 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             kb.append([{"text":f"{p['emoji']} {esc(p['name'])} - {esc(format_currency_amount(p['price'],p.get('price_currency','EGP')))} | {seller_label(p)}","callback_data":f"mprod:{p['id']}"}])
         kb.append([{"text":"⬅ الأقسام","callback_data":"admin_manage"}])
         edit(chat_id, msg_id, f"📂 <b>{esc(cat)}</b> - {len(prods)} منتج\n\nدوس على أي منتج عشان تحذفه أو تعدله:", kb)
+    elif data.startswith("mrestock:"):
+        pid = data.split(":", 1)[1]
+        product = next((item for item in get_products() if str(item.get("id")) == pid), None)
+        if not product or int(product.get("stock", 0) or 0) <= 0:
+            edit(chat_id, msg_id, "⚠️ المنتج غير متاح أو مخزونه صفر. لم يبدأ الإعلان.")
+            return
+        edit(chat_id, msg_id,
+             "📣 <b>تأكيد إعلان عودة المنتج</b>\\n\\n"
+             + esc(product.get("name", ""))
+             + "\\n\\nسيتم إرسال الإعلان لكل المستخدمين الذين لديهم حساب مؤكد، بلغة تيليجرام المحفوظة لكل مستخدم، وبسعر عملة محفظته. "
+             "سيظهر زر أزرق يفتح المنتج مباشرة. هل تريد المتابعة؟",
+             [[{"text": "✅ إرسال للجميع", "callback_data": f"mrestock_confirm:{pid}"}],
+              [{"text": "❌ إلغاء", "callback_data": f"mprod:{pid}"}]])
+    elif data.startswith("mrestock_confirm:"):
+        pid = data.split(":", 1)[1]
+        ok, result = start_product_restock_broadcast(pid, uid)
+        if not ok:
+            edit(chat_id, msg_id, result, [[{"text": "⬅ رجوع للمنتج", "callback_data": f"mprod:{pid}"}]])
+            return
+        edit(chat_id, msg_id,
+             "✅ <b>تمت جدولة الإعلان الجماعي.</b>\\n\\n"
+             "سيتم الإرسال على دفعات لتجنب توقف البوت. تقدر تتابع تقدم المهمة من لوحة الأدمن لاحقًا.\\n"
+             + "رقم المهمة: <code>" + esc(result) + "</code>",
+             [[{"text": "⬅ لوحة الأدمن", "callback_data": "admin_back"}]])
     elif data.startswith("mprod:"):
         pid=data[6:]; p=next((x for x in get_products() if x["id"]==pid), None)
         if not p: edit(chat_id, msg_id, "المنتج مش موجود."); return
