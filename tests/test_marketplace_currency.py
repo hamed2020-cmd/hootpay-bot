@@ -163,6 +163,22 @@ class MarketplaceCurrencyTests(unittest.TestCase):
         self.assertEqual(fake.args[4:10], ["USD", "50.0", "2026-12-21", "EGP", "", "100.0"])
         self.assertGreater(int(fake.args[10]), 0)
 
+    def test_purchase_expected_price_matches_lua_half_up_rounding(self):
+        class FakeRedis:
+            args = None
+            def eval(self, script, keys, args):
+                self.args = args
+                return json.dumps({"price": 1.01, "buyer_currency": "EGP"})
+        fake = FakeRedis()
+        product = {"id": "p-half-cent", "price": 1.005, "price_currency": "EGP", "stock": 1}
+        with patch.object(bot, "redis", fake), patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_user_currency", return_value="EGP"), \
+             patch.object(bot, "get_products", return_value=[product]), \
+             patch.object(bot, "get_marketplace_commission_rate", return_value=10):
+            order, error = bot.purchase_product_atomic("buyer", "p-half-cent", "order-half-cent")
+        self.assertIsNone(error)
+        self.assertEqual(fake.args[9], "1.01")
+
     def test_account_credentials_are_encrypted_and_round_trip(self):
         with patch.object(bot, "BOOMPAY_ENCRYPTION_SECRET", "test-secret-" + "x" * 40):
             encrypted = bot.encrypt_account_credentials("buyer-login", "private-pass", "recovery@example.com")
