@@ -547,12 +547,48 @@ def account_currency_for_country(country_code):
     return 'EGP' if str(country_code or '').upper() == 'EG' else 'USD'
 
 
+LEGACY_EGYPTIAN_WALLET_MIGRATION_LUA = """
+local raw = redis.call('GET', KEYS[1])
+if not raw then return 0 end
+local ok, user = pcall(cjson.decode, raw)
+if not ok or type(user) ~= 'table' then return 0 end
+if user.country_confirmed ~= true or string.upper(tostring(user.country_code or '')) ~= 'EG' then return 0 end
+if user.wallet_currency and user.wallet_currency ~= cjson.null and user.wallet_currency ~= '' then return 0 end
+if user.wallet_currency_migration_required ~= true then return 0 end
+local fields = {'topup', 'earnings', 'held'}
+for _, field in ipairs(fields) do
+    local value = tonumber(user[field] or 0)
+    if not value or value ~= value or value == math.huge or value == -math.huge or value < 0 then return 0 end
+end
+user.wallet_currency = 'EGP'
+user.wallet_currency_migration_required = nil
+redis.call('SET', KEYS[1], cjson.encode(user))
+return 1
+"""
+
+def migrate_legacy_egyptian_wallet_currency(uid):
+    """Atomically label confirmed Egyptian legacy balances as EGP without changing amounts."""
+    if not redis or REDIS_DOWN:
+        return False
+    try:
+        return int(redis.eval(
+            LEGACY_EGYPTIAN_WALLET_MIGRATION_LUA,
+            1,
+            f'hootpay:user:{uid}'
+        ) or 0) == 1
+    except Exception:
+        return False
+
+
 def get_user_currency(uid):
-    """Return the confirmed wallet currency; legacy mismatches fail closed."""
+    """Return the confirmed wallet currency; safely migrate confirmed Egyptian legacy balances."""
     try:
         user = get_user(uid)
         if user.get('country_confirmed') is not True:
             return None
+        if user.get('wallet_currency_migration_required') is True:
+            migrate_legacy_egyptian_wallet_currency(uid)
+            user = get_user(uid)
         expected = account_currency_for_country(user.get('country_code'))
         if user.get('wallet_currency') != expected or user.get('wallet_currency_migration_required'):
             return None
