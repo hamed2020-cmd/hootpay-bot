@@ -2275,7 +2275,7 @@ def bottom_keyboard(uid):
 def send(chat_id, text, kb=None, bottom=False):
     d={"chat_id":chat_id,"text":text,"parse_mode":"HTML"}
     if kb: d["reply_markup"]={"inline_keyboard":kb}
-    if bottom: d["reply_markup"]=bottom_keyboard(chat_id)
+    else: d["reply_markup"]=bottom_keyboard(chat_id)
     return tg("sendMessage", d)
 def edit(chat_id, msg_id, text, kb=None):
     d={"chat_id":chat_id,"message_id":msg_id,"text":text,"parse_mode":"HTML"}
