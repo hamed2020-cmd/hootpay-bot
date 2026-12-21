@@ -7505,6 +7505,7 @@ def admin_panel(chat_id):
         [{"text":"🔐 إعدادات مزود BoomPay","callback_data":"admin_boompay"}],
         [{"text":"🔍 بحث ب ID مستخدم","callback_data":"admin_search"}],
         [{"text":"🔔 إرسال إشعار لمستخدم","callback_data":"admin_notify_user"}],
+        [{"text":"📣 إعلان منتج متاح من جديد","callback_data":"admin_manage"}],
         [{"text":"🗑 مسح كل المنتجات","callback_data":"admin_wipe"}],
     ])
 
@@ -8225,6 +8226,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             [{"text":"🗑 حذف","callback_data":f"mdel:{pid}"}],
             [{"text":"💰 تعديل السعر","callback_data":f"medit_price:{pid}"},{"text":"📦 تعديل المخزون","callback_data":f"medit_stock:{pid}"}],
             [{"text":"✏ تعديل الاسم","callback_data":f"medit_name:{pid}"},{"text":"📝 تعديل الوصف","callback_data":f"medit_desc:{pid}"}],
+            ([{"text":"📣 إعلان متاح من جديد","callback_data":f"mrestock:{pid}"}] if int(p.get("stock",0) or 0) > 0 else []),
             [{"text":"⬅ رجوع","callback_data":f"mcat:{p['cat']}"}],
         ])
     elif data.startswith("mdel:"):
