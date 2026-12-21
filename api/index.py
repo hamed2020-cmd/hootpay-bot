@@ -3524,6 +3524,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
              "💳 <b>الحد الأدنى للشحن</b>\\n\\n"
              f"🇪🇬 المصريون: <b>{format_currency_amount(egp_min, 'EGP')}</b>\\n"
              f"🌍 غير المصريين: <b>{format_currency_amount(usd_min, 'USD')}</b>\\n\\n"
+             "ملحوظة: وسائل الشحن المتاحة حاليًا بالجنيه المصري فقط؛ حد الدولار محفوظ وجاهز لتطبيقه عند إضافة وسيلة شحن بالدولار.\\n\\n"
              "اختر العملة التي تريد تغيير حدها الأدنى:",
              [[{"text":"✏ تغيير حد المصريين (EGP)","callback_data":"admin_topup_min_egp"}],
               [{"text":"✏ تغيير حد غير المصريين (USD)","callback_data":"admin_topup_min_usd"}],
