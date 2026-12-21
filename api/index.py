@@ -3943,7 +3943,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         if po:
             for x in po:
                 if x.get("account_sale"):
-                    state="بلاغ قيد المراجعة" if x.get("escrow_status")=="disputed" else "ضمان 24 ساعة"
+                    state=("بلاغ قيد المراجعة" if x.get("escrow_status")=="disputed" else ("انتهت مدة الضمان - جارٍ اعتماد البيع" if int(x.get("escrow_until") or 0)<=int(time.time()) else "ضمان 24 ساعة"))
                     txt+=f"🔐 <b>{esc(x.get('name'))}</b> — {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}\nالحالة: {state}\nكود الحساب: <code>{esc(x.get('account_code',''))}</code>"
                     txt+=account_delivery_text(x)
                     if x.get("escrow_status")=="held" and int(x.get("escrow_until") or 0)>int(time.time()):
