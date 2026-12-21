@@ -52,3 +52,8 @@ The existing admin setting remains in place:
 - all: confirmed accounts from any country can list items.
 
 Changing selling eligibility does not change the buyer currency model, top-up rails, or withdrawal eligibility. Withdrawal audience is controlled separately by `hootpay:settings:withdrawal_scope`.
+
+## Account listing privacy
+
+- Public account cards render only the platform, stable account code, viewer-currency price, and seller-written description. Credential fields are not included in the public card allow-list.
+- Seller-written descriptions are public. The bot warns sellers not to place usernames, passwords, or recovery details in the description; account credentials must remain in the private review/delivery workflow.
