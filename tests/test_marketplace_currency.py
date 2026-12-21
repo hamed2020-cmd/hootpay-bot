@@ -607,7 +607,7 @@ class UserNotificationTests(unittest.TestCase):
         self.assertEqual(item["message"], "Hello\\nWorld")
         self.assertEqual(item["sender"], "99999")
         self.assertFalse(item["read"])
-        self.assertIn("while #items > 50", script)
+        self.assertIn("while #items > 5", script)
 
     def test_notification_controls_are_visible_in_user_and_admin_menus(self):
         keyboard = bot.bottom_keyboard("123456")
