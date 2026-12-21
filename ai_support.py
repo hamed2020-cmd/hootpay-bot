@@ -842,6 +842,9 @@ def handle_message(bot, uid, chat_id, text, chat_type="private"):
             return False
         reserved = reserve_daily_quota(client, uid)
         if reserved == 0:
+            # Preserve the message that hit the limit so the human agent sees it in the handoff.
+            old_history = (old_history + [{"role": "user", "content": safe_text, "private": False}])[-HISTORY_MAX_ITEMS:]
+            _write_json(client, history_key(uid), old_history, HISTORY_TTL_SECONDS)
             keyboard = [[{"text": "🧑‍💼 التواصل مع الدعم البشري" if language_for(bot, uid) == "ar" else "🧑‍💼 Contact human support",
                          "callback_data": "support:human", "style": "primary"}]]
             bot.send(chat_id, text_for(bot, uid, "limit"), keyboard)
