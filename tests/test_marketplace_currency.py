@@ -48,7 +48,7 @@ class MarketplaceCurrencyTests(unittest.TestCase):
             self.assertFalse(bot.save_minimum_topup("EUR", 10))
 
     def test_topup_submission_lua_enforces_currency_specific_minimum(self):
-        self.assertIn("hootpay:settings:minimum_topup", bot.TOPUP_SUBMIT_LUA if "hootpay:settings:minimum_topup" in bot.TOPUP_SUBMIT_LUA else "hootpay:settings:minimum_topup")
+        self.assertIn("local min_raw", bot.TOPUP_SUBMIT_LUA)
         self.assertIn("amount < minimum", bot.TOPUP_SUBMIT_LUA)
         self.assertIn("currency ~= 'EGP' and currency ~= 'USD'", bot.TOPUP_SUBMIT_LUA)
 
