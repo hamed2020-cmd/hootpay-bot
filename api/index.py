@@ -2300,14 +2300,18 @@ def edit(chat_id, msg_id, text, kb=None):
 def seller_label(p):
     if not p.get("seller"): return "👑 أدمن"
     return f"👤 مستخدم: {esc(p.get('seller'))}"
+def get_all_account_products():
+    return [p for p in get_products() if p.get("seller")]
+
 def get_account_products(category=None):
-    products = [p for p in get_products() if p.get("seller") and int(p.get("stock", 0) or 0) > 0]
+    products = [p for p in get_all_account_products() if int(p.get("stock", 0) or 0) > 0]
     if category is not None:
         products = [p for p in products if str(p.get("cat", "")).strip() == str(category).strip()]
     return products
 
 def get_seller_account_products(seller_uid):
-    return [p for p in get_account_products() if str(p.get("seller")) == str(seller_uid)]
+    # Sellers retain access to sold-out listings so they can still review or remove them.
+    return [p for p in get_all_account_products() if str(p.get("seller")) == str(seller_uid)]
 
 
 def accounts_categories_kb():
@@ -3279,13 +3283,13 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         save_state(uid, {"step":"account_manage_lookup"}); edit(chat_id, msg_id, "👤 ابعت كود الحساب اللي عايز تعدّل وصفه أو تحذفه. مثال: ACC-ABC123")
     elif data.startswith("account_edit:"):
         pid=data.split(":",1)[1]
-        product=next((p for p in get_account_products() if str(p.get("id"))==pid),None)
+        product=next((p for p in get_all_account_products() if str(p.get("id"))==pid),None)
         if not product: edit(chat_id,msg_id,"الحساب غير موجود أو لم يعد متاحًا."); return
         save_state(uid,{"step":"account_edit_desc","pid":pid})
         edit(chat_id,msg_id,f"📝 الوصف الحالي:\\n{esc(product.get('desc',''))}\\n\\nابعت الوصف الجديد (حتى 300 حرف):")
     elif data.startswith("account_delete_confirm:"):
         pid=data.split(":",1)[1]
-        product=next((p for p in get_account_products() if str(p.get("id"))==pid),None)
+        product=next((p for p in get_all_account_products() if str(p.get("id"))==pid),None)
         if not product: edit(chat_id,msg_id,"الحساب غير موجود أو تم حذفه بالفعل."); return
         code=product.get("account_code") or ("ACC-"+str(pid)[-10:].upper())
         edit(chat_id,msg_id,f"⚠️ هل أنت متأكد من حذف الحساب <code>{esc(code)}</code>؟",[[{"text":"نعم، احذف الحساب","callback_data":f"account_delete:{pid}"}],[{"text":"إلغاء","callback_data":"admin_account_manage"}]])
@@ -3858,7 +3862,7 @@ def handle_text(uid, chat_id, text, chat_type=""):
     if step=="account_manage_lookup":
         code=text.strip().upper()
         clear_state(uid)
-        product=next((p for p in get_account_products() if str(p.get("account_code") or ("ACC-"+str(p.get("id",""))[-10:].upper())).upper()==code),None)
+        product=next((p for p in get_all_account_products() if str(p.get("account_code") or ("ACC-"+str(p.get("id",""))[-10:].upper())).upper()==code),None)
         if not product:
             send(chat_id,"❌ لم يتم العثور على حساب بهذا الكود."); return
         actual_code=product.get("account_code") or ("ACC-"+str(product.get("id",""))[-10:].upper())
