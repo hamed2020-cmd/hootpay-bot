@@ -290,6 +290,27 @@ class MarketplaceCurrencyTests(unittest.TestCase):
         self.assertIn("myacc_delete:", str(source))
         self.assertIn("get_seller_account_products", str(bot.handle_cb.__code__.co_names))
 
+    def test_my_orders_hides_account_credentials_in_group_chats(self):
+        order = {
+            "oid": "escrow-group-1", "uid": "buyer-1", "account_sale": True,
+            "name": "Facebook account", "account_delivery_enc": "encrypted-secret",
+            "price": 100, "buyer_currency": "EGP", "escrow_status": "held",
+            "escrow_until": 9999999999,
+        }
+        user = {"id": "buyer-1", "topup": 0, "earnings": 0, "held": 100,
+                "orders": [], "wallet_currency": "EGP"}
+        with patch.object(bot, "is_country_confirmed", return_value=True), \
+             patch.object(bot, "get_user", return_value=user), \
+             patch.object(bot, "get_list", side_effect=lambda key: [order] if key == "hootpay:pending_orders" else []), \
+             patch.object(bot, "get_boompay_pending", return_value=[]), \
+             patch.object(bot, "send") as send_message:
+            bot.handle_text("buyer-1", "group-chat", "📋 طلباتي", "group")
+        send_message.assert_called_once()
+        message = send_message.call_args.args[1]
+        self.assertIn("المحادثة الخاصة", message)
+        self.assertNotIn("encrypted-secret", message)
+        self.assertNotIn("بيانات الحساب", message)
+
     def test_account_public_card_is_allowlisted_and_hides_access_credentials(self):
         product = {
             "id": "account-1", "seller": "seller-1", "cat": " Facebook",
