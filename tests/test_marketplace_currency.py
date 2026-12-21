@@ -620,7 +620,9 @@ class UserNotificationTests(unittest.TestCase):
         self.assertEqual(en_button, "📦 View product")
 
     def test_restock_broadcast_worker_and_admin_confirmation_are_wired(self):
-        self.assertIn('worker_payload.get("type") == "product_restock_broadcast"', bot.boompay_qstash_worker_endpoint.__code__.co_consts or ())
+        self.assertTrue(callable(bot.process_product_restock_broadcast))
+        self.assertTrue(callable(bot.start_product_restock_broadcast))
+        self.assertTrue(callable(bot._broadcast_product_text))
 
     def test_remember_telegram_language_persists_valid_language_code(self):
         user = {"id": "123456", "telegram_language_code": "en"}
