@@ -67,11 +67,11 @@ def decrypt_account_credentials(encrypted):
 
 def account_delivery_text(order):
     credentials=decrypt_account_credentials(order.get("account_delivery_enc"))
-    if not credentials: return "\\n⚠️ تعذر فك تشفير بيانات الحساب بأمان. تواصل مع الدعم."
-    return (f"\\n🔐 <b>بيانات الحساب:</b>\\n👤 اسم المستخدم: <code>{esc(credentials.get('username',''))}</code>"
-            f"\\n🔑 كلمة المرور: <code>{esc(credentials.get('password',''))}</code>"
-            f"\\n📧 الاسترداد: <code>{esc(credentials.get('recovery','') or 'غير مسجل')}</code>"
-            f"\\n\\n⚠️ غيّر كلمة المرور وبيانات الاسترداد فور استلام الحساب.")
+    if not credentials: return "\n⚠️ تعذر فك تشفير بيانات الحساب بأمان. تواصل مع الدعم."
+    return (f"\n🔐 <b>بيانات الحساب:</b>\n👤 اسم المستخدم: <code>{esc(credentials.get('username',''))}</code>"
+            f"\n🔑 كلمة المرور: <code>{esc(credentials.get('password',''))}</code>"
+            f"\n📧 الاسترداد: <code>{esc(credentials.get('recovery','') or 'غير مسجل')}</code>"
+            f"\n\n⚠️ غيّر كلمة المرور وبيانات الاسترداد فور استلام الحساب.")
 
 def save_boompay_api_key(api_key):
     if not redis or REDIS_DOWN:
@@ -879,7 +879,7 @@ def process_marketplace_account_escrow_order(order_id, now=None):
     currency=str(order.get("seller_currency") or "EGP")
     rate=float(order.get("commission_rate",10)); fee=round(gross*rate/100,2); net=round(gross-fee,2)
     send(str(order["uid"]),f"✅ انتهت مدة ضمان حساب {esc(order.get('name'))} بنجاح، وتم اعتماد الطلب.")
-    send(str(order["seller"]),f"💰 انتهى ضمان بيع {esc(order.get('name'))}.\\nالسعر: {esc(format_currency_amount(gross,currency))}\\nالعمولة ({rate:g}%): {esc(format_currency_amount(fee,currency))}\\nصافي أرباحك المضافة: {esc(format_currency_amount(net,currency))}")
+    send(str(order["seller"]),f"💰 انتهى ضمان بيع {esc(order.get('name'))}.\nالسعر: {esc(format_currency_amount(gross,currency))}\nالعمولة ({rate:g}%): {esc(format_currency_amount(fee,currency))}\nصافي أرباحك المضافة: {esc(format_currency_amount(net,currency))}")
     return {"ok":True,"status":"released","seller_net":net}
 
 
@@ -3415,7 +3415,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         result=report_marketplace_account_issue(uid,order_id)
         if result==1:
             order=next((x for x in get_list("hootpay:pending_orders") if str(x.get("oid"))==order_id),{})
-            send(ADMIN_ID,f"🚨 <b>بلاغ على حساب مباع</b>\\nالحساب: {esc(order.get('name'))}\\nالمشتري: {esc(uid)}\\nالبائع: {esc(order.get('seller'))}\\nالطلب: <code>{esc(order_id)}</code>\\nتم إيقاف التسوية التلقائية لحين مراجعة البلاغ.",[[{"text":"✅ اعتماد البيع وصرف المستحقات","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id}"}]])
+            send(ADMIN_ID,f"🚨 <b>بلاغ على حساب مباع</b>\nالحساب: {esc(order.get('name'))}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالطلب: <code>{esc(order_id)}</code>\nتم إيقاف التسوية التلقائية لحين مراجعة البلاغ.",[[{"text":"✅ اعتماد البيع وصرف المستحقات","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id}"}]])
             edit(chat_id,msg_id,"🚨 تم تسجيل بلاغك وإيقاف صرف مستحقات البائع. الإدارة ستراجع المشكلة وتتواصل معك.")
         elif result==2: edit(chat_id,msg_id,"تم تسجيل بلاغك بالفعل، ومستحقات البائع ما زالت موقوفة لحين المراجعة.")
         elif result==-5: edit(chat_id,msg_id,"انتهت مدة الضمان؛ تواصل مع الدعم إذا ظهرت مشكلة.")
@@ -3821,23 +3821,23 @@ def handle_text(uid, chat_id, text, chat_type=""):
             for x in po:
                 if x.get("account_sale"):
                     state="بلاغ قيد المراجعة" if x.get("escrow_status")=="disputed" else "ضمان 24 ساعة"
-                    txt+=f"🔐 <b>{esc(x.get('name'))}</b> — {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}\\nالحالة: {state}\\nكود الحساب: <code>{esc(x.get('account_code',''))}</code>"
+                    txt+=f"🔐 <b>{esc(x.get('name'))}</b> — {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}\nالحالة: {state}\nكود الحساب: <code>{esc(x.get('account_code',''))}</code>"
                     txt+=account_delivery_text(x)
                     if x.get("escrow_status")=="held" and int(x.get("escrow_until") or 0)>int(time.time()):
                         remaining=max(0,int(x["escrow_until"])-int(time.time()))
-                        txt+=f"\\n⏳ متبقي تقريبًا: {remaining//3600} ساعة و{(remaining%3600)//60} دقيقة\\n"
+                        txt+=f"\n⏳ متبقي تقريبًا: {remaining//3600} ساعة و{(remaining%3600)//60} دقيقة\n"
                         report_buttons.append([{"text":"🚨 الإبلاغ عن مشكلة في الحساب","callback_data":f"acc_report:{x.get('oid')}"}])
-                    txt+="\\n\\n"
+                    txt+="\n\n"
                 else:
-                    txt+=f"- {esc(x['name'])} - {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))} (معلق)\\n"
-            txt+="\\n"
+                    txt+=f"- {esc(x['name'])} - {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))} (معلق)\n"
+            txt+="\n"
         if bp_pending: txt+="🛍 <b>طلباتك المعلقة:</b>\n"+"\n".join([f"- {esc(x.get('name'))} - {esc(format_currency_amount(x.get('price',0),x.get('price_currency','EGP')))} (تنفيذ يدوي — {esc(x.get('oid'))})" for x in bp_pending])+"\n\n"
         if u["orders"]:
-            txt+="✅ <b>طلبات مكتملة:</b>\\n"
+            txt+="✅ <b>طلبات مكتملة:</b>\n"
             for o in u["orders"]:
-                txt+=f"- {esc(o['name'])} - {esc(format_currency_amount(o['price'],o.get('currency',u.get('wallet_currency') or 'EGP')))}\\n"
+                txt+=f"- {esc(o['name'])} - {esc(format_currency_amount(o['price'],o.get('currency',u.get('wallet_currency') or 'EGP')))}\n"
                 if o.get("account_sale"):
-                    txt+=f"كود الحساب: <code>{esc(o.get('account_code',''))}</code>{account_delivery_text(o)}\\n"
+                    txt+=f"كود الحساب: <code>{esc(o.get('account_code',''))}</code>{account_delivery_text(o)}\n"
         if bp_history:
             txt+="📚 <b>سجل BoomPay:</b>\n"+"\n".join([f"- {esc(x.get('name'))} - {esc(format_currency_amount(x.get('price',0),x.get('price_currency','EGP')))} — {'مكتمل' if x.get('status')=='completed' else 'مرفوض/مسترجع'}" for x in bp_history])+"\n"
             for completed in bp_history:
