@@ -7,6 +7,30 @@ import api.index as bot
 
 
 class MarketplaceCurrencyTests(unittest.TestCase):
+    def test_admin_profit_report_combines_commissions_and_realized_boompay_margin_by_currency(self):
+        history = [
+            {"provider": "boompay", "status": "completed", "price_currency": "EGP",
+             "price": 120, "provider_usd": "2.00", "fx_rate": "50"},
+            {"provider": "boompay", "status": "completed", "price_currency": "USD",
+             "price": 5, "provider_usd": "2.00", "fx_rate": "50"},
+            {"provider": "boompay", "status": "rejected", "price_currency": "EGP",
+             "price": 120, "provider_usd": "2.00", "fx_rate": "50"},
+        ]
+        values = {
+            bot.BOOMPAY_HISTORY_KEY: history,
+            "hootpay:marketplace:commission_total:EGP": 10,
+            "hootpay:marketplace:commission_total:USD": 2,
+            "hootpay:platform:product_sales_total:EGP": 100,
+            "hootpay:platform:product_sales_total:USD": 20,
+        }
+        with patch.object(bot, "db_get", side_effect=lambda key, default=None: values.get(key, default)):
+            report = bot.get_platform_profit_report()
+        self.assertEqual(report["boompay"], {"EGP": 20.0, "USD": 3.0})
+        self.assertEqual(report["commissions"], {"EGP": 10.0, "USD": 2.0})
+        self.assertEqual(report["totals"], {"EGP": 30.0, "USD": 5.0})
+        self.assertEqual(report["product_sales"], {"EGP": 100.0, "USD": 20.0})
+        self.assertEqual(report["boompay_orders"], 2)
+
     def test_country_wallet_currency_is_egp_only_for_egypt(self):
         self.assertEqual(bot.account_currency_for_country("EG"), "EGP")
         for code in ("US", "SA", "AE", "FR", ""):
