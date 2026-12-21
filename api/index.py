@@ -1221,6 +1221,26 @@ def telegram_language(uid):
         code = "en"
     return code if code in SUPPORTED_TELEGRAM_LANGUAGES else "en"
 
+def canonicalize_bottom_menu_text(uid, text):
+    """Map localized Telegram reply-keyboard labels back to stable Arabic action IDs."""
+    value = str(text or "").strip()
+    for canonical, translations in UI_TRANSLATIONS.items():
+        candidates = {canonical}
+        if isinstance(translations, dict):
+            candidates.update(str(label) for label in translations.values() if label)
+        if value in candidates:
+            return canonical
+        if canonical == "🔔 إشعاراتي":
+            for label in candidates:
+                if re.fullmatch(re.escape(label) + r"\\s*\\([0-9]+\\)", value):
+                    return canonical
+    aliases = {
+        "/menu": "🏠 القائمة", "/home": "🏠 القائمة",
+        "menu": "🏠 القائمة", "home": "🏠 القائمة",
+    }
+    return aliases.get(value.lower(), value)
+
+
 def localize_telegram_payload(chat_id, value):
     """Translate known bot UI phrases only; never call an external service."""
     language = telegram_language(chat_id)
@@ -4094,7 +4114,10 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         try:
             payload = build_boompay_client().get_products()
             report = boompay_catalog_metadata_diagnostic(payload)
-            edit(chat_id, msg_id, report, [[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}]])
+            edit(chat_id, msg_id, report, [
+                [{"text":"🔄 مزامنة كتالوج المتجر الآن","callback_data":"admin_boompay_sync","style":"success"}],
+                [{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}]
+            ])
         except BoomPayNotConfigured:
             edit(chat_id, msg_id, "⚠️ أضف مفتاح BoomPay أولاً.")
         except BoomPayError as exc:
@@ -4535,7 +4558,12 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         edit(chat_id, msg_id, "🏠 <b>القائمة الرئيسية</b>\\nاستخدم الأزرار بالأسفل لاختيار الخدمة.")
     elif data=="menu_shop":
         kb=cats_kb()
-        if not kb: edit(chat_id, msg_id, "🛒 <b>المتجر فاضي - مفيش منتجات خالص</b>"); return
+        if not kb:
+            message = "🛍 <b>كتالوج المتجر غير متاح حاليًا.</b>\n"
+            message += "على الأدمن مزامنة كتالوج BoomPay من إعدادات المزود أولًا."
+            keyboard = [[{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}]] if is_admin(uid) else []
+            edit(chat_id, msg_id, message, keyboard or None)
+            return
         edit(chat_id, msg_id, "🛍 <b>دليل المتجر</b>\nاختر القسم المناسب لك:", kb)
     elif data.startswith("cat:"):
         cat=data[4:]; kb=[]
@@ -4748,7 +4776,11 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         send(chat_id, "👤 <b>سوق الحسابات</b>\\nاختر المنصة التي تريد تصفح حساباتها:", kb); return
     if text in ("🏠 القائمة","القائمة"):
         kb=cats_kb()
-        if not kb: send(chat_id, "🛒 <b>المتجر فاضي - مفيش منتجات خالص</b>"); return
+        if not kb:
+            message = "🛍 <b>كتالوج المتجر غير متاح حاليًا.</b>\\n"
+            message += "على الأدمن مزامنة كتالوج BoomPay من إعدادات المزود أولًا."
+            keyboard = [[{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}]] if is_admin(uid) else None
+            send(chat_id, message, keyboard); return
         send(chat_id, "🛒 <b>المتجر - اختر قسم:</b>", kb); return
     if text in ("💰 الرصيد","الرصيد"):
         u=get_user(uid); currency=get_user_currency(uid) or "غير محددة"
@@ -9351,6 +9383,9 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
 
 def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     if not is_country_confirmed(uid): send_country_prompt(chat_id); return
+    # Telegram may return the translated reply-keyboard label (e.g. "🏠 Home")
+    # rather than the Arabic source label. Normalize before all menu/session routing.
+    text = canonicalize_bottom_menu_text(uid, text)
     pending_state = get_state(uid)
     # Dedicated support session: main-menu actions close it and continue normally.
     if ai_support.session_active(redis, uid):
