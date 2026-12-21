@@ -820,13 +820,16 @@ if (product_currency ~= 'EGP' and product_currency ~= 'USD')
     or (buyer_currency ~= 'EGP' and buyer_currency ~= 'USD')
     or buyer_currency ~= ARGV[5]
     or product_currency ~= ARGV[8] then return -7 end
-if seller ~= nil and seller ~= cjson.null and tostring(seller) ~= '' then
-    if tostring(seller) ~= ARGV[9] then return -7 end
+local actual_seller = ''
+if seller ~= nil and seller ~= cjson.null then actual_seller = tostring(seller) end
+if actual_seller ~= ARGV[9] then return -7 end
+if actual_seller ~= '' then
     local seller_raw = redis.call('GET', KEYS[4])
     if not seller_raw then return -7 end
     local seller_user = cjson.decode(seller_raw)
     if tostring(seller_user.wallet_currency or '') ~= product_currency then return -7 end
 end
+if seller_price ~= tonumber(ARGV[10]) then return -9 end
 local fx_rate = tonumber(ARGV[6]) or 0
 local buyer_price = seller_price
 if product_currency ~= buyer_currency then
@@ -892,7 +895,7 @@ def purchase_product_atomic(uid, pid, oid):
             MARKETPLACE_PURCHASE_LUA,
             keys=[f"hootpay:user:{uid}", "hootpay:products", "hootpay:pending_orders",
                   f"hootpay:user:{product.get('seller')}" if product.get("seller") else "hootpay:user:__admin__"],
-            args=[str(uid), str(pid), str(oid), str(rate), buyer_currency, str(fx_rate), str(fx_date), product_currency, str(product.get("seller") or "")]
+            args=[str(uid), str(pid), str(oid), str(rate), buyer_currency, str(fx_rate), str(fx_date), product_currency, str(product.get("seller") or ""), str(product.get("price", 0))]
         )
         if isinstance(result, bytes): result=result.decode()
         if isinstance(result, str):
@@ -907,7 +910,7 @@ def purchase_product_atomic(uid, pid, oid):
         else:
             try: code=int(result)
             except Exception: return None, "failed"
-        return None, {-1:"balance", -2:"stock", -3:"user", -4:"product", -5:"self", -6:"price", -7:"currency", -8:"fx_unavailable"}.get(code, "failed")
+        return None, {-1:"balance", -2:"stock", -3:"user", -4:"product", -5:"self", -6:"price", -7:"currency", -8:"fx_unavailable", -9:"product_changed"}.get(code, "failed")
     except Exception:
         print("MARKETPLACE PURCHASE FAILED")
         return None, "database"
