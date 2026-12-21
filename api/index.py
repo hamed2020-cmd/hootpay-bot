@@ -2745,7 +2745,8 @@ def tg(m,d):
 def bottom_keyboard(uid):
     unread = unread_user_notification_count(uid)
     notification_label = f"🔔 إشعاراتي ({unread})" if unread > 0 else "🔔 إشعاراتي"
-    rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":notification_label}],[{"text":"👤 الحسابات"},{"text":"📦 منتجاتي"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"}],[{"text":"💸 بيع"},{"text":"➕ شحن"}]]
+    rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":notification_label}],[{"text":"👤 الحسابات"},{"text":"📦 منتجاتي"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"}]]
+    rows.append([{"text":"💸 بيع"},{"text":"➕ شحن"}] if can_user_sell(uid) else [{"text":"➕ شحن"}])
     if can_access_withdrawal(uid):
         rows[-1].append({"text":"🏧 سحب"})
     rows[-1].append({"text":"🆘 الدعم"})
@@ -7003,7 +7004,8 @@ def show_user_notification(chat_id, uid, notification_id, page=0, message_id=Non
 def bottom_keyboard(uid):
     unread = unread_user_notification_count(uid)
     notification_label = f"🔔 إشعاراتي ({unread})" if unread > 0 else "🔔 إشعاراتي"
-    rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":notification_label}],[{"text":"👤 الحسابات"},{"text":"📦 منتجاتي"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"}],[{"text":"💸 بيع"},{"text":"➕ شحن"}]]
+    rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":notification_label}],[{"text":"👤 الحسابات"},{"text":"📦 منتجاتي"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"}]]
+    rows.append([{"text":"💸 بيع"},{"text":"➕ شحن"}] if can_user_sell(uid) else [{"text":"➕ شحن"}])
     if can_access_withdrawal(uid):
         rows[-1].append({"text":"🏧 سحب"})
     rows[-1].append({"text":"🆘 الدعم"})
@@ -7899,10 +7901,11 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         stock = item.get("stock")
         stock_text = "غير محدد" if stock is None else str(stock)
         status_text = "متاح الآن" if item.get("available") is True else "غير متاح حاليًا"
+        display_price = boompay_display_price(item, uid)
         detail_lines = [
             f"💎 <b>{esc(item.get('name') or item.get('provider_id'))}</b>",
             "━━━━━━━━━━━━━━━━━━",
-            f"💵 السعر: <b>{esc(boompay_display_price(item, uid))}</b>",
+            f"💵 السعر: <b>{esc(display_price)}</b>",
         ]
         if item.get("duration") is not None:
             detail_lines.append(f"⏳ مدة الاشتراك: {esc(item.get('duration'))}")
