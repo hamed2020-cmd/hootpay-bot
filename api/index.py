@@ -3631,7 +3631,7 @@ def handle_text(uid, chat_id, text, chat_type=""):
     elif step=="sell_password":
         st["password"]=text.strip()[:100]; st["step"]="sell_recovery"; save_state(uid, st); send(chat_id, "✅ تمام.\n\n<b>4/6 - إيميل الريكفري أو 2FA؟</b>\nلو مفيش اكتب: مفيش")
     elif step=="sell_recovery":
-        st["recovery"]=text.strip()[:100]; st["step"]="sell_price"; save_state(uid, st); send(chat_id, "✅ تمام.\n\n<b>5/6 - السعر؟</b>")
+        st["recovery"]=text.strip()[:100]; st["step"]="sell_price"; save_state(uid, st); send(chat_id, f"✅ تمام.\n\n<b>5/6 - السعر بعملة محفظتك ({esc(get_user_currency(uid) or 'غير متاحة')})؟</b>")
     elif step=="sell_price":
         price=valid_amount(text)
         if price is None: send(chat_id, "اكتب رقم أكبر من صفر"); return
