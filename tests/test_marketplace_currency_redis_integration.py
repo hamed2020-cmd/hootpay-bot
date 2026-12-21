@@ -31,11 +31,11 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
         self.commission_key = self.prefix + ":commission:EGP"
         self.ledger_key = self.prefix + ":ledger:EGP"
         self.client.set(self.buyer_key, json.dumps({
-            "id": "buyer", "wallet_currency": "USD",
+            "id": "buyer", "country_confirmed": True, "wallet_currency": "USD",
             "topup": 0, "earnings": 5, "held": 0, "orders": []
         }))
         self.client.set(self.seller_key, json.dumps({
-            "id": "seller", "wallet_currency": "EGP",
+            "id": "seller", "country_confirmed": True, "wallet_currency": "EGP",
             "topup": 0, "earnings": 0, "held": 0, "orders": []
         }))
         self.client.set(self.products_key, json.dumps([{
@@ -110,6 +110,42 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
         buyer = json.loads(self.client.get(self.buyer_key))
         self.assertEqual(buyer["earnings"], 5)
         self.assertEqual(buyer["held"], 0)
+
+    def test_purchase_rejects_unconfirmed_or_migration_required_buyer_atomically(self):
+        original = json.loads(self.client.get(self.buyer_key))
+        for field, value in (("country_confirmed", False),
+                             ("wallet_currency_migration_required", True)):
+            with self.subTest(field=field):
+                buyer = dict(original)
+                buyer[field] = value
+                self.client.set(self.buyer_key, json.dumps(buyer))
+                result = self.purchase()
+                self.assertEqual(result, -7)
+                stored = json.loads(self.client.get(self.buyer_key))
+                product = json.loads(self.client.get(self.products_key))[0]
+                self.assertEqual(stored["held"], 0)
+                self.assertEqual(stored["earnings"], 5)
+                self.assertEqual(product["stock"], 1)
+                self.assertEqual(json.loads(self.client.get(self.pending_key)), [])
+        self.client.set(self.buyer_key, json.dumps(original))
+
+    def test_purchase_rejects_unconfirmed_or_migration_required_seller_atomically(self):
+        original = json.loads(self.client.get(self.seller_key))
+        for field, value in (("country_confirmed", False),
+                             ("wallet_currency_migration_required", True)):
+            with self.subTest(field=field):
+                seller = dict(original)
+                seller[field] = value
+                self.client.set(self.seller_key, json.dumps(seller))
+                result = self.purchase()
+                self.assertEqual(result, -7)
+                buyer = json.loads(self.client.get(self.buyer_key))
+                product = json.loads(self.client.get(self.products_key))[0]
+                self.assertEqual(buyer["held"], 0)
+                self.assertEqual(buyer["earnings"], 5)
+                self.assertEqual(product["stock"], 1)
+                self.assertEqual(json.loads(self.client.get(self.pending_key)), [])
+        self.client.set(self.seller_key, json.dumps(original))
 
     def account_purchase(self, order_id="account-order", now=1000):
         self.client.set(self.products_key, json.dumps([{
