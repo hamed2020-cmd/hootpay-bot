@@ -335,6 +335,18 @@ class MarketplaceCurrencyTests(unittest.TestCase):
         self.assertEqual(fake.args[-3:], ["USD", "50", "2026-12-21"])
 
 
+    def test_seller_credentials_reject_empty_username_and_password(self):
+        for step in ("sell_username", "sell_password"):
+            with self.subTest(step=step), \
+                 patch.object(bot, "get_state", return_value={"step": step}), \
+                 patch.object(bot, "save_state") as save_state, \
+                 patch.object(bot, "send") as send_message, \
+                 patch.object(bot, "telegram_delete_message"):
+                bot.handle_text("seller-1", 123, "   ", "private", 456)
+                save_state.assert_not_called()
+                send_message.assert_called_once()
+                self.assertIn("مطلوب", send_message.call_args.args[1])
+
     def test_account_escrow_worker_never_releases_a_disputed_order(self):
         order = {
             "oid": "escrow-1", "uid": "buyer", "seller": "seller",
