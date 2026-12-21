@@ -3687,7 +3687,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id,msg_id,f"📦 لا توجد طلبات متجر عادية معلقة.\nحسابات تحت ضمان 24 ساعة: {len(held_accounts)}.\nالبلاغات تُراجع من زر بلاغات الحسابات.",[[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]]); return
         kb=[]
         for i,x in enumerate(regular_orders):
-            kb.append([{"text":f"✅ تأكيد - {esc(x['name'])[:20]} - {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}","callback_data":f"ao_ok:{x.get('oid', i)}"}])
+            kb.append([{"text":f"✅ تأكيد - {esc(x['name'])[:20]} - {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))} — 🆔 {esc(x.get('uid','غير متاح'))}","callback_data":f"ao_ok:{x.get('oid', i)}"}])
             kb.append([{"text":f"❌ رفض - ID: {esc(x['uid'])}","callback_data":f"ao_no:{x.get('oid', i)}"}])
         kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
         edit(chat_id,msg_id,f"📦 <b>طلبات المتجر العادية المعلقة: {len(regular_orders)}</b>\n🔐 حسابات تحت ضمان 24 ساعة: {len(held_accounts)}\nحسابات المستخدمين لا تُسوّى من هذه الشاشة.",kb)
@@ -7897,7 +7897,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id,msg_id,f"📦 لا توجد طلبات متجر عادية معلقة.\nحسابات تحت ضمان 24 ساعة: {len(held_accounts)}.\nالبلاغات تُراجع من زر بلاغات الحسابات.",[[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]]); return
         kb=[]
         for i,x in enumerate(regular_orders):
-            kb.append([{"text":f"✅ تأكيد - {esc(x['name'])[:20]} - {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}","callback_data":f"ao_ok:{x.get('oid', i)}"}])
+            kb.append([{"text":f"✅ تأكيد - {esc(x['name'])[:20]} - {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))} — 🆔 {esc(x.get('uid','غير متاح'))}","callback_data":f"ao_ok:{x.get('oid', i)}"}])
             kb.append([{"text":f"❌ رفض - ID: {esc(x['uid'])}","callback_data":f"ao_no:{x.get('oid', i)}"}])
         kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
         edit(chat_id,msg_id,f"📦 <b>طلبات المتجر العادية المعلقة: {len(regular_orders)}</b>\n🔐 حسابات تحت ضمان 24 ساعة: {len(held_accounts)}\nحسابات المستخدمين لا تُسوّى من هذه الشاشة.",kb)
