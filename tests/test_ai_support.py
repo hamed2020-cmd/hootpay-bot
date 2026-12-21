@@ -1,0 +1,227 @@
+import json
+import os
+import unittest
+from unittest.mock import Mock, patch
+
+import ai_support
+
+
+class FakeRedis:
+    def __init__(self, values=None):
+        self.values = dict(values or {})
+        self.read_keys = []
+        self.deleted = []
+        self.eval_calls = []
+
+    def get(self, key):
+        self.read_keys.append(key)
+        return self.values.get(key)
+
+    def set(self, key, value, ex=None):
+        self.values[key] = value
+        return True
+
+    def expire(self, key, ttl):
+        return True
+
+    def delete(self, key):
+        self.deleted.append(key)
+        self.values.pop(key, None)
+        return 1
+
+    def eval(self, script, keys=None, args=None):
+        self.eval_calls.append((script, keys, args))
+        key = keys[0]
+        current = int(self.values.get(key, 0))
+        if "INCR" in script:
+            current += 1
+            if current > int(args[1]):
+                current -= 1
+                self.values[key] = current
+                return 0
+            self.values[key] = current
+            return current
+        if "DECR" in script:
+            current = max(0, current - 1)
+            self.values[key] = current
+            return current
+        raise AssertionError("Unexpected Lua script")
+
+
+class BotStub:
+    def __init__(self, redis):
+        self.redis = redis
+        self.REDIS_DOWN = False
+        self.SUPPORT = "@hamedanany"
+        self.VOD_NUMBER = "01001399284"
+        self.ETS_NUMBER = "01116335907"
+        self.requests = Mock()
+        self.sent = []
+        self.telegram_language = Mock(return_value="ar")
+
+    @staticmethod
+    def esc(value):
+        import html
+        return html.escape(str(value), quote=False)
+
+    def send(self, chat_id, message, keyboard=None, bottom=False):
+        self.sent.append((str(chat_id), message, keyboard, bottom))
+        return True
+
+
+def j(value):
+    return json.dumps(value, ensure_ascii=False)
+
+
+class AISupportTests(unittest.TestCase):
+    def setUp(self):
+        self.uid = "10001"
+        self.redis = FakeRedis({
+            f"hootpay:user:{self.uid}": j({
+                "id": self.uid, "country_confirmed": True, "country_code": "EG",
+                "wallet_currency": "EGP", "topup": 120, "earnings": 35,
+                "held": 20, "orders": [],
+            }),
+            "hootpay:pending_orders": j([]),
+            "hootpay:boompay:pending_orders": j([]),
+            "hootpay:boompay:orders": j([]),
+            "hootpay:pending_topup": j([]),
+            "hootpay:pending_withdraw": j([]),
+            "hootpay:products": j([]),
+            "hootpay:boompay:catalog": j({"products": []}),
+        })
+        self.bot = BotStub(self.redis)
+        self.assertTrue(ai_support.start_session(self.bot, self.uid, self.uid, "private"))
+        self.bot.sent.clear()
+
+    def test_welcome_starts_separate_persistent_session_and_end_button(self):
+        self.assertTrue(ai_support.session_active(self.redis, self.uid))
+        session = json.loads(self.redis.get(ai_support.session_key(self.uid)))
+        self.assertTrue(session["active"])
+        self.assertEqual(self.bot.sent[0][2][0][0]["callback_data"], "support:end")
+
+    def test_end_session_removes_only_support_session_and_context(self):
+        self.redis.set(ai_support.history_key(self.uid), j([{"role": "user", "content": "hi"}]))
+        self.assertTrue(ai_support.end_session(self.redis, self.uid))
+        self.assertFalse(ai_support.session_active(self.redis, self.uid))
+        self.assertIn(ai_support.history_key(self.uid), self.redis.deleted)
+
+    def test_balance_uses_real_current_users_database_values_without_calling_groq(self):
+        self.assertTrue(ai_support.handle_message(self.bot, self.uid, self.uid, "عايز اعرف رصيدي", "private"))
+        answer = self.bot.sent[-1][1]
+        self.assertIn("120.00 ج.م", answer)
+        self.assertIn("35.00 ج.م", answer)
+        self.assertIn("155.00 ج.م", answer)
+        self.assertIn("20.00 ج.م", answer)
+        self.bot.requests.post.assert_not_called()
+
+    def test_other_users_records_are_never_read_or_returned(self):
+        other = "20002"
+        self.redis.set(f"hootpay:user:{other}", j({
+            "id": other, "country_confirmed": True, "wallet_currency": "EGP",
+            "topup": 99999, "earnings": 99999, "held": 0, "orders": [],
+        }))
+        self.assertTrue(ai_support.handle_message(self.bot, self.uid, self.uid, "balance", "private"))
+        answer = self.bot.sent[-1][1]
+        self.assertNotIn("99999", answer)
+        self.assertNotIn(f"hootpay:user:{other}", self.redis.read_keys)
+
+    def test_order_lookup_filters_all_lists_to_current_telegram_uid(self):
+        self.redis.set("hootpay:pending_orders", j([
+            {"uid": self.uid, "oid": "MY-ORDER-1", "name": "My service", "price": 50, "buyer_currency": "EGP"},
+            {"uid": "20002", "oid": "OTHER-ORDER", "name": "Secret order", "price": 999},
+        ]))
+        self.assertTrue(ai_support.handle_message(self.bot, self.uid, self.uid, "آخر طلب عندي", "private"))
+        answer = self.bot.sent[-1][1]
+        self.assertIn("MY-ORDER-1", answer)
+        self.assertNotIn("OTHER-ORDER", answer)
+        self.assertNotIn("Secret order", answer)
+
+    def test_topup_status_reads_only_own_pending_records_and_excludes_proof(self):
+        self.redis.set("hootpay:pending_topup", j([
+            {"uid": self.uid, "oid": "TOP-1", "amount": 100, "currency": "EGP", "method": "Vodafone Cash", "status": "pending", "proof": "PRIVATE_IMAGE"},
+            {"uid": "20002", "oid": "TOP-OTHER", "amount": 500, "proof": "OTHER_SECRET"},
+        ]))
+        self.assertTrue(ai_support.handle_message(self.bot, self.uid, self.uid, "حالة عملية الشحن", "private"))
+        answer = self.bot.sent[-1][1]
+        self.assertIn("TOP-1", answer)
+        self.assertNotIn("TOP-OTHER", answer)
+        self.assertNotIn("PRIVATE_IMAGE", answer)
+        self.assertNotIn("OTHER_SECRET", answer)
+
+    def test_daily_limit_is_ten_successful_support_replies(self):
+        for _ in range(10):
+            self.assertTrue(ai_support.handle_message(self.bot, self.uid, self.uid, "رصيدي", "private"))
+        self.assertFalse(ai_support.handle_message(self.bot, self.uid, self.uid, "رصيدي", "private"))
+        self.assertIn("10", self.bot.sent[-1][1])
+
+    def test_failed_groq_call_does_not_consume_quota(self):
+        response = Mock()
+        response.ok = False
+        self.bot.requests.post.return_value = response
+        with patch.dict(os.environ, {"GROQ_API_KEY": "test-key", "AI_SUPPORT_PROVIDER": "groq"}):
+            self.assertFalse(ai_support.handle_message(self.bot, self.uid, self.uid, "How do I create an order?", "private"))
+        usage_key = ai_support._daily_usage_key(self.uid)
+        self.assertEqual(int(self.redis.get(usage_key) or 0), 0)
+        self.assertEqual(self.bot.requests.post.call_args.kwargs["headers"]["Authorization"], "Bearer test-key")
+
+    def test_generic_groq_request_uses_public_context_only_and_no_tools(self):
+        response = Mock()
+        response.ok = True
+        response.json.return_value = {"choices": [{"message": {"content": "Choose a category, then a service."}}]}
+        self.bot.requests.post.return_value = response
+        with patch.dict(os.environ, {"GROQ_API_KEY": "test-key", "GROQ_MODEL": "openai/gpt-oss-20b"}):
+            self.assertTrue(ai_support.handle_message(self.bot, self.uid, self.uid, "How do I create an order?", "private"))
+        payload = self.bot.requests.post.call_args.kwargs["json"]
+        self.assertEqual(payload["model"], "openai/gpt-oss-20b")
+        self.assertNotIn("tools", payload)
+        prompt = payload["messages"][0]["content"]
+        self.assertIn("strictly read-only", prompt)
+        self.assertNotIn("120.00", prompt)
+        self.assertNotIn("hootpay:user:", prompt)
+
+    def test_sensitive_values_are_redacted_before_groq(self):
+        response = Mock()
+        response.ok = True
+        response.json.return_value = {"choices": [{"message": {"content": "Please do not share passwords."}}]}
+        self.bot.requests.post.return_value = response
+        with patch.dict(os.environ, {"GROQ_API_KEY": "test-key"}):
+            self.assertTrue(ai_support.handle_message(
+                self.bot, self.uid, self.uid,
+                "My password: SecretPass123 and email me@example.com. How do I order?",
+                "private",
+            ))
+        prompt = self.bot.requests.post.call_args.kwargs["json"]["messages"][-1]["content"]
+        self.assertNotIn("SecretPass123", prompt)
+        self.assertNotIn("me@example.com", prompt)
+        self.assertIn("[REDACTED_PRIVATE_VALUE]", prompt)
+
+    def test_private_account_turns_are_not_replayed_to_groq_later(self):
+        self.assertTrue(ai_support.handle_message(self.bot, self.uid, self.uid, "رصيدي", "private"))
+        response = Mock()
+        response.ok = True
+        response.json.return_value = {"choices": [{"message": {"content": "I can explain the order process."}}]}
+        self.bot.requests.post.return_value = response
+        with patch.dict(os.environ, {"GROQ_API_KEY": "test-key"}):
+            self.assertTrue(ai_support.handle_message(self.bot, self.uid, self.uid, "How do I place an order?", "private"))
+        model_messages = self.bot.requests.post.call_args.kwargs["json"]["messages"]
+        self.assertFalse(any("120.00" in item["content"] for item in model_messages))
+
+    def test_support_session_does_not_start_in_group_chat(self):
+        other_bot = BotStub(self.redis)
+        self.assertFalse(ai_support.start_session(other_bot, self.uid, -100, "group"))
+        self.assertFalse(ai_support.session_active(self.redis, self.uid))
+
+    def test_main_menu_command_detection_in_supported_locales(self):
+        translations = {
+            "🏠 القائمة": {"en": "🏠 Home", "fr": "🏠 Accueil"},
+            "🆘 الدعم": {"en": "🆘 Support", "fr": "🆘 Assistance"},
+        }
+        self.assertTrue(ai_support.is_main_menu_command(self.uid, "🏠 Home", translations))
+        self.assertTrue(ai_support.is_main_menu_command(self.uid, "💰 الرصيد", translations))
+        self.assertFalse(ai_support.is_main_menu_command(self.uid, "🆘 Assistance", translations))
+        self.assertTrue(ai_support.is_support_button_text(self.uid, "🆘 Assistance", translations))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -6,6 +6,7 @@ import math
 from flask import Flask, request, jsonify, make_response
 from cryptography.fernet import Fernet, InvalidToken
 from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured, BoomPayUncertainResult, BoomPayConflict, extract_product_list, normalize_product, extract_balance_usd, provider_idempotency_key, customer_input_fields, extract_order, classify_order_status, build_order_payload, fetch_usd_egp_rate
+import ai_support
 app = Flask(__name__)
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMIN_ID = os.environ.get("ADMIN_ID", "")
@@ -8049,20 +8050,24 @@ def handle(upd):
         m=upd["message"]; uid=str(m["from"]["id"]); chat_id=m["chat"]["id"]; text=m.get("text","") or ""
         if not check_rate(uid): return
         if text.startswith("/start"):
+            ai_support.end_session(redis, uid)
             send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>", bottom=True); clear_state(uid)
         elif not is_country_confirmed(uid):
             send_country_prompt(chat_id)
         elif text.startswith("/wipe"):
+            ai_support.end_session(redis, uid)
             if is_admin(uid):
                 if wipe_all(): send(chat_id, "✅ اتمسحت منتجات المتجر وأقسامه.")
                 else: send(chat_id, "⚠️ لا يمكن مسح المتجر الآن: قاعدة البيانات غير متاحة أو توجد طلبات شراء معلقة. عالج الطلبات أولاً.")
             else: send(chat_id, "❌ انت مش أدمن.")
         elif text.startswith("/reset"):
+            ai_support.end_session(redis, uid)
             if is_admin(uid):
                 if wipe_all(): send(chat_id, "✅ اتمسحت منتجات المتجر وأقسامه.")
                 else: send(chat_id, "⚠️ لا يمكن مسح المتجر الآن: قاعدة البيانات غير متاحة أو توجد طلبات شراء معلقة. عالج الطلبات أولاً.")
             else: send(chat_id, "❌ انت مش أدمن.")
         elif text.startswith("/admin"):
+            ai_support.end_session(redis, uid)
             if is_admin(uid): admin_panel(chat_id)
             else: send(chat_id, "❌ انت مش أدمن.")
         else: handle_text(uid, chat_id, text, m.get("chat", {}).get("type", ""), m.get("message_id"))
@@ -8146,6 +8151,13 @@ def admin_panel(chat_id):
 
 
 def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
+    if data == "support:end":
+        ai_support.end_session(redis, uid)
+        edit(chat_id, msg_id, ai_support.text_for(sys.modules[__name__], uid, "ended"))
+        send(chat_id, ai_support.text_for(sys.modules[__name__], uid, "back"), bottom=True)
+        return
+    if ai_support.session_active(redis, uid):
+        ai_support.end_session(redis, uid)
     admin_prefixes = ("admin_","mrestock:","mrestock_confirm:","mrestock_status:","bp_restock:","bp_restock_confirm:","adisp_release:","adisp_refund:","adisp_view:","aescrow_view:","aescrow_retry:","account_edit:","account_delete_confirm:","account_delete:","bp_admin_","bp_admin_done:","bp_admin_no:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
     if data.startswith(admin_prefixes) and not is_admin(uid):
         edit(chat_id, msg_id, "❌ انت مش أدمن.")
@@ -9269,6 +9281,23 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
 def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     if not is_country_confirmed(uid): send_country_prompt(chat_id); return
     pending_state = get_state(uid)
+    # Dedicated support session: main-menu actions close it and continue normally.
+    if ai_support.session_active(redis, uid):
+        if ai_support.is_end_button_text(uid, text):
+            ai_support.end_session(redis, uid)
+            send(chat_id, ai_support.text_for(sys.modules[__name__], uid, "ended"), bottom=True)
+            return
+        if ai_support.is_support_button_text(uid, text, UI_TRANSLATIONS):
+            send(chat_id, ai_support.text_for(sys.modules[__name__], uid, "already"))
+            return
+        if ai_support.is_main_menu_command(uid, text, UI_TRANSLATIONS):
+            ai_support.end_session(redis, uid)
+        else:
+            ai_support.handle_message(sys.modules[__name__], uid, chat_id, text, chat_type)
+            return
+    elif ai_support.is_support_button_text(uid, text, UI_TRANSLATIONS):
+        ai_support.start_session(sys.modules[__name__], uid, chat_id, chat_type)
+        return
     pending_step = pending_state.get("step")
     if pending_step in ("admin_notify_user_id", "admin_notify_message"):
         if text.strip().lower() in ("إلغاء", "الغاء", "/cancel"):
