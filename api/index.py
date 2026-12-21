@@ -1327,20 +1327,6 @@ def settle_regular_order_atomic(order, action):
         return 0
     try:
         oid = str(order.get("oid") or f"legacy-{order.get('uid')}-{order.get('pid')}-{order.get('price')}")
-        result = redis.eval(
-            REGULAR_ORDER_SETTLEMENT_LUA,
-            keys=[
-                f"hootpay:orders:settlement:{oid}",
-                "hootpay:pending_orders",
-                f"hootpay:user:{order['uid']}",
-                "hootpay:products",
-                f"hootpay:platform:product_sales_total:{str(order.get('buyer_currency') or 'EGP').upper()}"
-            ],
-            args=[
-                oid, action, "", "", str(order.get("uid", "")),
-                str(order.get("pid", "")), str(order.get("price", 0))
-            ]
-        )
         rate = get_marketplace_commission_rate()
         price = float(order.get("price", 0))
         if not math.isfinite(price) or price <= 0 or not math.isfinite(rate) or not 0 <= rate <= 100:
