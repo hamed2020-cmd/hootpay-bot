@@ -1386,7 +1386,8 @@ if not string.match(country, '^[A-Z][A-Z]$')
     or tostring(user.wallet_currency or '') ~= 'EGP' then return -3 end
 local amount=tonumber(ARGV[2]) or 0
 local earnings=tonumber(user.earnings) or 0
-if amount < 100 or amount ~= math.floor(amount) or amount % 100 ~= 0 then return -5 end
+if amount ~= amount or amount == math.huge or amount == -math.huge
+    or amount < 100 or amount ~= math.floor(amount) or amount % 100 ~= 0 then return -5 end
 local raw=redis.call('GET',KEYS[2])
 local list=raw and cjson.decode(raw) or {}
 local item=cjson.decode(ARGV[1])
