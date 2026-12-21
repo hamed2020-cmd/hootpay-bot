@@ -55,6 +55,25 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
             product_currency, seller_id, expected_price,
         )
 
+    def test_topup_submit_rejects_amount_below_configured_currency_minimum(self):
+        pending_key = self.prefix + ":topup-pending"
+        egp_min_key = self.prefix + ":minimum:EGP"
+        usd_min_key = self.prefix + ":minimum:USD"
+        self.addCleanup(self.client.delete, pending_key, egp_min_key, usd_min_key)
+        self.client.set(egp_min_key, "75")
+        def submit(amount, currency, proof):
+            item = {"uid": "customer", "amount": amount, "currency": currency,
+                    "method": "test", "proof": proof}
+            return self.client.eval(
+                bot.TOPUP_SUBMIT_LUA, 2, pending_key,
+                egp_min_key if currency == "EGP" else usd_min_key,
+                json.dumps(item),
+            )
+        self.assertEqual(submit(50, "EGP", "egp-low"), -3)
+        self.assertEqual(submit(75, "EGP", "egp-valid"), 1)
+        self.assertEqual(submit(0.5, "USD", "usd-low"), -3)
+        self.assertEqual(submit(1, "USD", "usd-valid"), 1)
+
     def test_regular_platform_product_sales_are_tracked_only_after_successful_settlement(self):
         user_key = self.prefix + ":regular-buyer"
         pending_key = self.prefix + ":regular-pending"
