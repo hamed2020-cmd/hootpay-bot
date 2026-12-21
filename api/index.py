@@ -608,7 +608,18 @@ def convert_marketplace_amount(amount, from_currency, to_currency, rate):
 
 
 def format_currency_amount(amount, currency):
-    symbol = 'ج.م' if currency == 'EGP' else '    currency = str(product.get('price_currency') or 'EGP').upper()
+    symbol = 'ج.م' if currency == 'EGP' else '$'
+    try:
+        value = Decimal(str(amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if not value.is_finite():
+            value = Decimal("0.00")
+    except (InvalidOperation, TypeError, ValueError, OverflowError):
+        value = Decimal("0.00")
+    return f"{value:,.2f} {symbol}"
+
+
+def product_price_label(product, viewer_uid=None):
+    currency = str(product.get('price_currency') or 'EGP').upper()
     if currency not in ('EGP', 'USD'):
         currency = 'EGP'
     label = format_currency_amount(product.get('price', 0), currency)
