@@ -755,6 +755,16 @@ for i, candidate in ipairs(pending) do
     if same_id or legacy_match then pending_index = i break end
 end
 if not pending_index then return -5 end
+local pending_order = pending[pending_index]
+if pending_order.account_sale == true then
+    local force_admin_resolution = ARGV[18] == '1'
+    if action == 'done' and not force_admin_resolution then
+        if pending_order.escrow_status ~= 'held' then return -8 end
+        if (tonumber(pending_order.escrow_until) or 0) > (tonumber(ARGV[13]) or 0) then return -9 end
+    elseif action == 'rejected' and not force_admin_resolution then
+        return -10
+    end
+end
 
 -- Decode and validate every record before writing anything.
 local buyer_raw = redis.call('GET', KEYS[2])
@@ -873,7 +883,7 @@ def process_marketplace_account_escrow_order(order_id, now=None):
     return {"ok":True,"status":"released","seller_net":net}
 
 
-def settle_marketplace_order_atomic(order, action):
+def settle_marketplace_order_atomic(order, action, allow_disputed=False):
     if not redis or REDIS_DOWN or not order.get("seller"):
         return 0
     try:
@@ -913,7 +923,7 @@ def settle_marketplace_order_atomic(order, action):
                 str(order.get("use_top", 0)), str(order.get("use_earn", 0)),
                 str(buyer_gross), str(order.get("pid", "")), str(order["seller"]),
                 str(int(time.time())), str(order.get("uid", "")),
-                seller_currency, buyer_currency, str(fx_rate)
+                seller_currency, buyer_currency, str(fx_rate), "1" if allow_disputed else "0"
             ]
         )
         return int(result)
@@ -2567,7 +2577,7 @@ def verify_qstash_request(raw_body, signature, expected_url=None, now=None):
 def publish_marketplace_account_escrow_release(order_id, delay_seconds=86400):
     if not _qstash_configuration_ready() or not order_id: return "rejected"
     destination=quote(QSTASH_WORKER_URL,safe=":/")
-    dedupe="hootpay-acct-escrow-"+hashlib.sha256(str(order_id).encode()).hexdigest()[:48]
+    dedupe="hootpay-acct-escrow-"+hashlib.sha256((str(order_id)+":"+str(delay_seconds)+":"+str(int(time.time()))).encode()).hexdigest()[:48]
     outcome="uncertain"
     for _ in range(2):
         try:
@@ -3423,7 +3433,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not order or not order.get("account_sale") or order.get("escrow_status")!="disputed":
             edit(chat_id,msg_id,"البلاغ غير موجود أو تمت معالجته بالفعل."); return
         action="done" if data.startswith("adisp_release:") else "rejected"
-        settled=settle_marketplace_order_atomic(order,action)
+        settled=settle_marketplace_order_atomic(order,action,True)
         if settled==2: edit(chat_id,msg_id,"الطلب اتعالج بالفعل."); return
         if settled!=1: edit(chat_id,msg_id,"⚠️ تعذرت التسوية الآمنة. لم تتغير الأرصدة؛ حاول بعد التأكد من قاعدة البيانات."); return
         if action=="done":
@@ -3637,7 +3647,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if order.get("account_sale"):
             scheduled=publish_marketplace_account_escrow_release(order["oid"],86400)
             if scheduled=="rejected":
-                rollback=settle_marketplace_order_atomic(order,"rejected")
+                rollback=settle_marketplace_order_atomic(order,"rejected",True)
                 if rollback==1:
                     edit(chat_id,msg_id,"⚠️ تعذر جدولة ضمان الـ24 ساعة. تم إلغاء الشراء وإرجاع المبلغ بالكامل؛ لم يتم تسليم الحساب.")
                     return
