@@ -5287,14 +5287,14 @@ def purchase_product_atomic(uid, pid, oid):
                 return None, "fx_unavailable"
             fx_rate, fx_date = quote["rate"], quote["date"]
         rate=10.0 if is_account_sale else get_marketplace_commission_rate()
+        expected_price = money_amount(product.get("price", 0))
+        if expected_price is None:
+            return None, "price"
         result=redis.eval(
             MARKETPLACE_PURCHASE_LUA,
             keys=[f"hootpay:user:{uid}", "hootpay:products", "hootpay:pending_orders",
                   f"hootpay:user:{product.get('seller')}" if product.get("seller") else "hootpay:user:__admin__"],
-            expected_price = money_amount(product.get("price", 0))
-        if expected_price is None:
-            return None, "price"
-        args=[str(uid), str(pid), str(oid), str(rate), buyer_currency, str(fx_rate), str(fx_date), product_currency, str(product.get("seller") or ""), str(expected_price), str(int(time.time()))]
+            args=[str(uid), str(pid), str(oid), str(rate), buyer_currency, str(fx_rate), str(fx_date), product_currency, str(product.get("seller") or ""), str(expected_price), str(int(time.time()))]
         )
         if isinstance(result, bytes): result=result.decode()
         if isinstance(result, str):
@@ -8917,13 +8917,6 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             send(chat_id, "⚠️ تعذر حفظ المنتج في قاعدة البيانات. لم تتم إضافته؛ حاول مرة أخرى.")
             return
         clear_state(uid); send(chat_id, f"✅ اتحفظت: {esc(st['name'])} - {esc(st['price'])} ج في قسم {esc(cat)}")
-    try:
-        value = Decimal(str(amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        if not value.is_finite():
-            value = Decimal("0.00")
-    except (InvalidOperation, TypeError, ValueError, OverflowError):
-        value = Decimal("0.00")
-    return f"{value:,.2f} {symbol}"
 
 
 def product_price_label(product, viewer_uid=None):
@@ -12959,13 +12952,6 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             send(chat_id, "⚠️ تعذر حفظ المنتج في قاعدة البيانات. لم تتم إضافته؛ حاول مرة أخرى.")
             return
         clear_state(uid); send(chat_id, f"✅ اتحفظت: {esc(st['name'])} - {esc(st['price'])} ج في قسم {esc(cat)}")
-    try:
-        value = Decimal(str(amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        if not value.is_finite():
-            value = Decimal("0.00")
-    except (InvalidOperation, TypeError, ValueError, OverflowError):
-        value = Decimal("0.00")
-    return f"{value:,.2f} {symbol}"
 
 
 def product_price_label(product, viewer_uid=None):
@@ -13601,14 +13587,14 @@ def purchase_product_atomic(uid, pid, oid):
                 return None, "fx_unavailable"
             fx_rate, fx_date = quote["rate"], quote["date"]
         rate=10.0 if is_account_sale else get_marketplace_commission_rate()
+        expected_price = money_amount(product.get("price", 0))
+        if expected_price is None:
+            return None, "price"
         result=redis.eval(
             MARKETPLACE_PURCHASE_LUA,
             keys=[f"hootpay:user:{uid}", "hootpay:products", "hootpay:pending_orders",
                   f"hootpay:user:{product.get('seller')}" if product.get("seller") else "hootpay:user:__admin__"],
-            expected_price = money_amount(product.get("price", 0))
-        if expected_price is None:
-            return None, "price"
-        args=[str(uid), str(pid), str(oid), str(rate), buyer_currency, str(fx_rate), str(fx_date), product_currency, str(product.get("seller") or ""), str(expected_price), str(int(time.time()))]
+            args=[str(uid), str(pid), str(oid), str(rate), buyer_currency, str(fx_rate), str(fx_date), product_currency, str(product.get("seller") or ""), str(expected_price), str(int(time.time()))]
         )
         if isinstance(result, bytes): result=result.decode()
         if isinstance(result, str):
