@@ -105,6 +105,14 @@ class AISupportTests(unittest.TestCase):
         self.assertFalse(ai_support.session_active(self.redis, self.uid))
         self.assertIn(ai_support.history_key(self.uid), self.redis.deleted)
 
+    def test_account_currency_query_returns_only_confirmed_currency(self):
+        self.bot.telegram_language.return_value = "en"
+        self.assertTrue(ai_support.handle_message(self.bot, self.uid, self.uid, "What is my account currency?", "private"))
+        answer = self.bot.sent[-1][1]
+        self.assertIn("EGP", answer)
+        self.assertNotIn("120.00", answer)
+        self.bot.requests.post.assert_not_called()
+
     def test_balance_uses_real_current_users_database_values_without_calling_groq(self):
         self.assertTrue(ai_support.handle_message(self.bot, self.uid, self.uid, "عايز اعرف رصيدي", "private"))
         answer = self.bot.sent[-1][1]
@@ -240,6 +248,9 @@ class AISupportTests(unittest.TestCase):
         self.assertTrue(ai_support.is_main_menu_command(self.uid, "💰 الرصيد", translations))
         self.assertFalse(ai_support.is_main_menu_command(self.uid, "🆘 Assistance", translations))
         self.assertTrue(ai_support.is_support_button_text(self.uid, "🆘 Assistance", translations))
+        self.assertTrue(ai_support.is_main_menu_command(self.uid, "🔔 إشعاراتي (3)", {"🔔 إشعاراتي": {"en": "🔔 Notifications"}}))
+        self.assertTrue(ai_support.is_main_menu_command(self.uid, "🔔 Notifications (3)", {"🔔 إشعاراتي": {"en": "🔔 Notifications"}})
+        self.assertEqual(ai_support.canonical_main_menu_text("🔔 Notifications (3)", {"🔔 إشعاراتي": {"en": "🔔 Notifications"}}), "🔔 إشعاراتي")
 
     def test_mutation_request_is_refused_without_groq_or_balance_change(self):
         before = self.redis.get(f"hootpay:user:{self.uid}")

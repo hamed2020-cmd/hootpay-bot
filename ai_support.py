@@ -250,6 +250,8 @@ def canonical_main_menu_text(text, translations=None):
         for source, localized in translations.items():
             if value == source:
                 return source
+            if source == "🔔 إشعاراتي" and re.fullmatch(re.escape(source) + r"\s+\(\d+\)", value):
+                return source
             if isinstance(localized, dict):
                 for label in localized.values():
                     if value == label:
@@ -267,6 +269,8 @@ def is_main_menu_command(uid, text, translations=None):
             if source in ("🆘 الدعم", "الدعم"):
                 continue
             if value == source:
+                return True
+            if source == "🔔 إشعاراتي" and re.fullmatch(re.escape(source) + r"\s+\(\d+\)", value):
                 return True
             if isinstance(localized, dict):
                 if value in localized.values():
@@ -390,11 +394,23 @@ def _private_intent(text):
         return "topup_status"
     if re.search(r"(حالة\s*(?:عملية\s*)?السحب|سحوباتي|طلب\s*السحب|withdraw(?:al)?\s+status|my\s+withdrawals?|payout\s+status)", value):
         return "withdraw_status"
+    if re.search(r"(عملة\s*(?:الحساب|حسابي|محفظتي)|(?:account|wallet)\s+currency|what\s+currency\s+is\s+my\s+account)", value):
+        return "currency"
     if re.search(r"(رصيد|balance|wallet|available\s+funds)", value):
         return "balance"
     if re.search(r"(طلباتي|آخر\s*طلب|الطلب\s*(?:رقم|رقمه)|حالة\s*الطلب|متأخر|متأخره|اوردر|أوردر|my\s+orders?|last\s+order|order\s*(?:status|number|id|#)|order\s+(?:is\s+)?(?:delayed|late)|delayed\s+order|late\s+order|track\s+my\s+order)", value):
         return "orders"
     return None
+
+def _format_currency(bot, uid, user):
+    currency = str(user.get("wallet_currency") or "").upper()
+    if user.get("country_confirmed") is not True or currency not in ("EGP", "USD"):
+        if language_for(bot, uid) == "ar":
+            return "عملة محفظتك غير مؤكدة في قاعدة البيانات. تواصل مع الدعم البشري: @hamedanany"
+        return "Your wallet currency is not confirmed in the database. Human support: @hamedanany"
+    if language_for(bot, uid) == "ar":
+        return f"عملة محفظتك المسجلة في Hoot Pay هي: {currency}."
+    return f"Your Hoot Pay wallet currency is: {currency}."
 
 def _format_balance(bot, uid, user):
     currency = str(user.get("wallet_currency") or "").upper()
@@ -540,6 +556,8 @@ def private_data_answer(bot, uid, text):
     user = _read_user(client, uid)
     if user is None:
         return text_for(bot, uid, "no_user")
+    if intent == "currency":
+        return _format_currency(bot, uid, user)
     if intent == "balance":
         return _format_balance(bot, uid, user)
     if intent == "orders":
