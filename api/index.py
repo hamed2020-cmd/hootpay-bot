@@ -68,7 +68,9 @@ def decrypt_account_credentials(encrypted):
 def account_delivery_text(order):
     credentials=decrypt_account_credentials(order.get("account_delivery_enc"))
     if not credentials: return "\n⚠️ تعذر فك تشفير بيانات الحساب بأمان. تواصل مع الدعم."
-    return (f"\n🔐 <b>بيانات الحساب:</b>\n👤 اسم المستخدم: <code>{esc(credentials.get('username',''))}</code>"
+    return (f"\n🖥 المنصة: {esc(order.get('account_platform',''))}"
+            f"\n📝 الوصف: {esc(order.get('account_desc',''))}"
+            f"\n🔐 <b>بيانات الحساب:</b>\n👤 اسم المستخدم: <code>{esc(credentials.get('username',''))}</code>"
             f"\n🔑 كلمة المرور: <code>{esc(credentials.get('password',''))}</code>"
             f"\n📧 الاسترداد: <code>{esc(credentials.get('recovery','') or 'غير مسجل')}</code>"
             f"\n\n⚠️ غيّر كلمة المرور وبيانات الاسترداد فور استلام الحساب.")
