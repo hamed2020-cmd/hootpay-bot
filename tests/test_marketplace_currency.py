@@ -169,7 +169,9 @@ class MarketplaceCurrencyTests(unittest.TestCase):
             "id": "acc-1", "price": 100, "price_currency": "EGP",
             "stock": 1, "seller": "seller", "account_credentials_enc": "encrypted",
         }
-        with patch.object(bot, "get_products", return_value=[product]), \
+        with patch.object(bot, "redis", object()), \
+             patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_products", return_value=[product]), \
              patch.object(bot, "edit") as edit_message, \
              patch.object(bot, "purchase_product_atomic") as purchase:
             bot.handle_cb("buyer", 123, 456, "buy:acc-1", "group")
@@ -378,6 +380,7 @@ class MarketplaceCurrencyTests(unittest.TestCase):
         for step in ("sell_username", "sell_password"):
             with self.subTest(step=step), \
                  patch.object(bot, "is_country_confirmed", return_value=True), \
+                 patch.object(bot, "can_user_sell", return_value=True), \
                  patch.object(bot, "get_state", return_value={"step": step}), \
                  patch.object(bot, "save_state") as save_state, \
                  patch.object(bot, "send") as send_message, \
