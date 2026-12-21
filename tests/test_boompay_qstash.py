@@ -186,6 +186,20 @@ class QStashWorkerLifecycleTests(unittest.TestCase):
         self.assertTrue(dedupe.startswith("hootpay-boomp-"))
         self.assertEqual(publish.call_args.kwargs.get("delay"), "17s")
 
+    def test_account_escrow_message_routes_to_account_worker_not_boompay(self):
+        body = b'{"type":"marketplace_account_escrow","oid":"escrow-123"}'
+        with patch.object(app, "verify_qstash_request", return_value=True), \
+             patch.object(app, "process_marketplace_account_escrow_order", return_value={"ok": True, "status": "released"}) as account_worker, \
+             patch.object(app, "run_boompay_worker") as boompay_worker:
+            response = self.client.post(
+                "/internal/boompay/qstash-worker", data=body,
+                headers={"Upstash-Signature": "valid-test-signature"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["status"], "released")
+        account_worker.assert_called_once_with("escrow-123")
+        boompay_worker.assert_not_called()
+
     def test_human_action_orders_do_not_keep_qstash_chain_alive(self):
         with patch.object(app, "get_boompay_fulfillment_mode", return_value="automatic"), \
              patch.object(app, "redis", object()), \

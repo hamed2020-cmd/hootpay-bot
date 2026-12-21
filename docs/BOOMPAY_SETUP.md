@@ -12,7 +12,7 @@
 - Admins can run a read-only catalog preview, or separately sync the catalog into a dedicated Redis snapshot for the Telegram storefront. The sync includes only products explicitly marked available, with positive stock when stock is supplied, and USD pricing; it refreshes the USD/EGP reference rate and applies the 5% Telegram margin. It does not create provider orders.
 - BoomPay customer prices are rounded to the nearest Egyptian piastre (0.01 EGP) using decimal `ROUND_HALF_UP`; exact half-piastre values round upward. The pricing helper applies this by default.
 - Credential entry is restricted to the administrator's private Telegram chat. The bot attempts to delete the incoming message immediately after reading it; do not paste the key into a group or shared chat.
-- BoomPay API keys, customer input, and delivery data are encrypted using the dedicated `BOOMPAY_ENCRYPTION_SECRET` (at least 32 characters). The current code does not use `WEBHOOK_SECRET` for BoomPay encryption. Rotating `BOOMPAY_ENCRYPTION_SECRET` makes previously encrypted BoomPay data unreadable; do not rotate it unless you have a verified migration and recovery plan. `TELEGRAM_WEBHOOK_SECRET`, when configured, is a separate Telegram webhook-authentication secret and is not the BoomPay encryption key.
+- BoomPay API keys, customer input, delivery data, and seller account credentials/state are encrypted using the dedicated `BOOMPAY_ENCRYPTION_SECRET` (at least 32 characters). The current code does not use `WEBHOOK_SECRET` for BoomPay encryption. Rotating `BOOMPAY_ENCRYPTION_SECRET` makes previously encrypted BoomPay data and marketplace account credentials unreadable; do not rotate it unless you have a verified migration and recovery plan. `TELEGRAM_WEBHOOK_SECRET`, when configured, is a separate Telegram webhook-authentication secret and is not the BoomPay encryption key.
 - Requests use explicit connect/read timeouts and sanitized error messages.
 - Every newly reserved Telegram BoomPay order now receives a deterministic provider `Idempotency-Key` derived from its immutable Hoot Pay order ID and persists it in the same atomic Redis reservation as `provider_submission_state=not_submitted`. The key is prepared before any future provider POST so retries can reuse it; the current storefront remains Manual and does not submit provider orders.
 - Order creation validates the documented `product_id` + positive integer `quantity` contract, and permits either supplier `input` or local/manual `customer_data` (not both). A caller-supplied stable `Idempotency-Key` is mandatory.
@@ -30,7 +30,7 @@ Set these in the deployment platform, not in Git:
 
 | Variable | Required | Purpose |
 |---|---:|---|
-| `BOOMPAY_ENCRYPTION_SECRET` | Yes | Dedicated strong random secret, at least 32 characters; derives the Fernet key used for BoomPay credentials, customer input, and delivery data |
+| `BOOMPAY_ENCRYPTION_SECRET` | Yes | Dedicated strong random secret, at least 32 characters; derives separate Fernet keys for BoomPay credentials/customer input/delivery data and Hoot Pay marketplace account credentials |
 | `UPSTASH_REDIS_REST_URL` | Yes for financial operations | Durable shared storage |
 | `UPSTASH_REDIS_REST_TOKEN` | Yes for financial operations | Upstash authentication |
 | `CRON_SECRET` | No for QStash | Legacy protection for the older worker and poll endpoints only |
@@ -75,7 +75,7 @@ Add these environment variables to the Vercel project (never commit their values
 | `QSTASH_TOKEN` | Yes | QStash publish API token |
 | `QSTASH_CURRENT_SIGNING_KEY` | Yes | Current QStash request-verification key |
 | `QSTASH_NEXT_SIGNING_KEY` | Yes | Next QStash request-verification key; supports key rotation |
-| `QSTASH_WORKER_URL` | Yes | Exact public HTTPS URL ending in `/internal/boompay/qstash-worker` |
+| `QSTASH_WORKER_URL` (or existing `QSTASH_URL`) | Yes | Exact public HTTPS URL ending in `/internal/boompay/qstash-worker`; `QSTASH_WORKER_URL` takes precedence if both are set |
 | `BOOMPAY_QSTASH_DELAY_SECONDS` | No | Follow-up delay, default 10; allowed range 5–300 seconds |
 
 Get the token and both signing keys from the Upstash QStash Console. Set `QSTASH_WORKER_URL` to the deployed Vercel domain and exact route. The code readiness check reports QStash configured only when all four required values are present and the URL passes HTTPS/path validation.
@@ -119,8 +119,9 @@ Supplier products must declare one valid `input_key`; if `required_fields` is pr
 ## Provider status polling endpoint
 
 - A protected POST endpoint is available at /internal/boompay/poll. It requires CRON_SECRET to be set to a random secret of at least 32 characters and the exact Authorization: Bearer header. It is disabled with HTTP 503 when the secret is absent/too short and rejects invalid credentials with HTTP 403.
-- Polling considers only orders whose durable submission state is accepted and which have a provider order code. It uses GET /v1/orders/{code}; it never submits a provider order.
-- A per-order Redis Lua claim enforces a minimum five-second interval and prevents overlapping poll workers from checking the same order simultaneously.
+- Polling considers only orders whose durable submission state is accepted and which have a provider order code. It uses GET /v1/orders/{code}; it never submits a provider order. The returned provider order code must exactly match the requested code; a mismatched response is ignored and cannot update status or settle the Hoot Pay reservation.
+- A per-order Redis Lua claim enforces a minimum five-second interval and prevents overlapping poll workers from checking the same order simultaneously. A provider status must be durably written to Redis before any terminal settlement is attempted.
+- The atomic system-settlement Lua guard rechecks that the reservation is still accepted, the provider code still matches, and the stored provider status is the corresponding terminal status (COMPLETED, FAILED, or CANCELLED). This closes the gap between the external status response and the financial ledger mutation. The only pre-submission system refund exception is a definite initial QStash scheduling rejection; uncertain scheduling outcomes are not refunded.
 - Pending and unknown provider states remain pending. COMPLETED is settled only when delivery data is present; missing delivery is left unresolved for support instead of falsely completing. FAILED and CANCELLED use the existing atomic rejection/refund operation, which is idempotent. SUPPORT_REQUIRED remains unresolved for support and is not automatically refunded.
 - An external scheduler/worker must call the endpoint at the provider's recommended cadence. Do not rely on a once-per-minute Vercel Cron schedule for a five-second polling requirement. No scheduler is configured by this code change.
 - AWAITING_ACTIVATION_INFO remains pending because the supplied provider documentation does not define the follow-up endpoint or request schema.

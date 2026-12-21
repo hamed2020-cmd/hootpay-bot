@@ -150,7 +150,9 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
         self.assertEqual(bot.boompay_category_labels(snapshot)["provider_crunchyroll"], "Crunchyroll")
 
     def test_bottom_keyboard_does_not_reveal_provider_name(self):
-        labels = [button["text"] for row in bot.BOTTOM_KB["keyboard"] for button in row]
+        with patch.object(bot, "can_access_withdrawal", return_value=True):
+            keyboard = bot.bottom_keyboard("test-user")
+        labels = [button["text"] for row in keyboard["keyboard"] for button in row]
         self.assertNotIn("🏪 BoomPay", labels)
 
 
