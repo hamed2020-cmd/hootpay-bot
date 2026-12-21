@@ -609,6 +609,36 @@ class UserNotificationTests(unittest.TestCase):
         self.assertFalse(item["read"])
         self.assertIn("while #items > 5", script)
 
+    def test_remember_telegram_language_persists_valid_language_code(self):
+        user = {"id": "123456", "telegram_language_code": "en"}
+        with patch.object(bot, "get_user", return_value=user), patch.object(bot, "save_user") as save_user:
+            self.assertTrue(bot.remember_telegram_language("123456", {"language_code": "pt-BR"}))
+        self.assertEqual(user["telegram_language_code"], "pt-br")
+        save_user.assert_called_once_with(user)
+
+    def test_remember_telegram_language_rejects_invalid_or_missing_code(self):
+        user = {"id": "123456"}
+        with patch.object(bot, "get_user", return_value=user), patch.object(bot, "save_user") as save_user:
+            self.assertFalse(bot.remember_telegram_language("123456", {"language_code": "<script>"}))
+            self.assertFalse(bot.remember_telegram_language("123456", {}))
+        save_user.assert_not_called()
+
+    def test_product_purchase_button_uses_language_and_wallet_currency(self):
+        user = {"telegram_language_code": "en"}
+        product = {"id": "p1", "price": 100, "price_currency": "EGP"}
+        with patch.object(bot, "get_user", return_value=user), \
+             patch.object(bot, "get_user_currency", return_value="USD"), \
+             patch.object(bot, "product_price_label", return_value="$2.00"):
+            buy, back = bot.localized_product_action_labels("123456", product)
+        self.assertEqual(buy, "🛒 Buy now • $2.00")
+        self.assertEqual(back, "⬅ Back")
+
+    def test_product_purchase_button_fails_closed_without_confirmed_currency(self):
+        product = {"id": "p1", "price": 100, "price_currency": "EGP"}
+        with patch.object(bot, "get_user", return_value={"telegram_language_code": "ar"}), \
+             patch.object(bot, "get_user_currency", return_value=None):
+            self.assertEqual(bot.localized_product_action_labels("123456", product), (None, None))
+
     def test_notification_controls_are_visible_in_user_and_admin_menus(self):
         keyboard = bot.bottom_keyboard("123456")
         labels = [button["text"] for row in keyboard["keyboard"] for button in row]
