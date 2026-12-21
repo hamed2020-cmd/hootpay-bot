@@ -7584,7 +7584,7 @@ def admin_panel(chat_id):
         [{"text":"🔐 إعدادات مزود BoomPay","callback_data":"admin_boompay"}],
         [{"text":"🔍 بحث ب ID مستخدم","callback_data":"admin_search"}],
         [{"text":"🔔 إرسال إشعار لمستخدم","callback_data":"admin_notify_user"}],
-        [{"text":"📣 إعلان منتج متاح من جديد","callback_data":"admin_manage","style":"primary"}],
+        [{"text":"📣 إعلان منتج متاح من جديد","callback_data":"admin_manage"}],
         [{"text":"🗑 مسح كل المنتجات","callback_data":"admin_wipe"}],
     ])
 
