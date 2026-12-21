@@ -340,9 +340,9 @@ class MarketplaceCurrencyTests(unittest.TestCase):
             "oid": "escrow-1", "uid": "buyer", "seller": "seller",
             "account_sale": True, "escrow_status": "disputed", "escrow_until": 1000,
         }
-        with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), \\
-             patch.object(bot, "get_list", return_value=[order]), \\
-             patch.object(bot, "settle_marketplace_order_atomic") as settle, \\
+        with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_list", return_value=[order]), \
+             patch.object(bot, "settle_marketplace_order_atomic") as settle, \
              patch.object(bot, "publish_marketplace_account_escrow_release") as publish:
             result = bot.process_marketplace_account_escrow_order("escrow-1", now=2000)
         self.assertEqual(result, {"ok": True, "status": "disputed"})
@@ -354,9 +354,9 @@ class MarketplaceCurrencyTests(unittest.TestCase):
             "oid": "escrow-2", "uid": "buyer", "seller": "seller",
             "account_sale": True, "escrow_status": "held", "escrow_until": 1900,
         }
-        with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), \\
-             patch.object(bot, "get_list", return_value=[order]), \\
-             patch.object(bot, "publish_marketplace_account_escrow_release", return_value="accepted") as publish, \\
+        with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_list", return_value=[order]), \
+             patch.object(bot, "publish_marketplace_account_escrow_release", return_value="accepted") as publish, \
              patch.object(bot, "settle_marketplace_order_atomic") as settle:
             result = bot.process_marketplace_account_escrow_order("escrow-2", now=1500)
         self.assertEqual(result, {"ok": True, "status": "rescheduled"})
@@ -370,9 +370,9 @@ class MarketplaceCurrencyTests(unittest.TestCase):
             "escrow_until": 1900, "seller_gross": 100, "seller_currency": "EGP",
             "commission_rate": 10,
         }
-        with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), \\
-             patch.object(bot, "get_list", return_value=[order]), \\
-             patch.object(bot, "settle_marketplace_order_atomic", return_value=1) as settle, \\
+        with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_list", return_value=[order]), \
+             patch.object(bot, "settle_marketplace_order_atomic", return_value=1) as settle, \
              patch.object(bot, "send") as send_message:
             result = bot.process_marketplace_account_escrow_order("escrow-3", now=1900)
         self.assertEqual(result["status"], "released")
@@ -385,9 +385,9 @@ class MarketplaceCurrencyTests(unittest.TestCase):
             "oid": "escrow-4", "uid": "buyer", "seller": "seller",
             "account_sale": True, "escrow_status": "held", "escrow_until": 1900,
         }
-        with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), \\
-             patch.object(bot, "get_list", return_value=[order]), \\
-             patch.object(bot, "settle_marketplace_order_atomic", return_value=0), \\
+        with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_list", return_value=[order]), \
+             patch.object(bot, "settle_marketplace_order_atomic", return_value=0), \
              patch.object(bot, "send") as send_message:
             result = bot.process_marketplace_account_escrow_order("escrow-4", now=1900)
         self.assertEqual(result, {"ok": False, "status": "settlement_failed"})
