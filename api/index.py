@@ -1013,7 +1013,9 @@ local buyer_currency = tostring(user.wallet_currency or '')
 if (product_currency ~= 'EGP' and product_currency ~= 'USD')
     or (buyer_currency ~= 'EGP' and buyer_currency ~= 'USD')
     or buyer_currency ~= ARGV[5]
-    or product_currency ~= ARGV[8] then return -7 end
+    or product_currency ~= ARGV[8]
+    or user.country_confirmed ~= true
+    or user.wallet_currency_migration_required == true then return -7 end
 local actual_seller = ''
 if seller ~= nil and seller ~= cjson.null then actual_seller = tostring(seller) end
 if actual_seller ~= ARGV[9] then return -7 end
@@ -1021,7 +1023,9 @@ if actual_seller ~= '' then
     local seller_raw = redis.call('GET', KEYS[4])
     if not seller_raw then return -7 end
     local seller_user = cjson.decode(seller_raw)
-    if tostring(seller_user.wallet_currency or '') ~= product_currency then return -7 end
+    if tostring(seller_user.wallet_currency or '') ~= product_currency
+        or seller_user.country_confirmed ~= true
+        or seller_user.wallet_currency_migration_required == true then return -7 end
 end
 if seller_price ~= tonumber(ARGV[10]) then return -9 end
 local fx_rate = tonumber(ARGV[6]) or 0
