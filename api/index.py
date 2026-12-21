@@ -1034,6 +1034,7 @@ if actual_seller ~= '' then
         or tostring(seller_user.wallet_currency or '') ~= product_currency
         or seller_user.country_confirmed ~= true
         or seller_user.wallet_currency_migration_required == true then return -7 end
+end
 if seller_price ~= tonumber(ARGV[10]) then return -9 end
 local fx_rate = tonumber(ARGV[6]) or 0
 local buyer_price = seller_price
