@@ -87,6 +87,26 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
         self.assertEqual(ledger[0]["buyer_currency"], "USD")
         self.assertIn(json.loads(self.client.get(self.pending_key)), ([], {}))
 
+    def test_settlement_rejects_wallets_that_are_no_longer_financially_eligible(self):
+        order = self.account_purchase(now=1000)
+        buyer = json.loads(self.client.get(self.buyer_key))
+        buyer["wallet_currency_migration_required"] = True
+        self.client.set(self.buyer_key, json.dumps(buyer))
+        self.assertEqual(self.settle_account(order, now=87400), -7)
+        buyer["wallet_currency_migration_required"] = False
+        self.client.set(self.buyer_key, json.dumps(buyer))
+
+        seller = json.loads(self.client.get(self.seller_key))
+        seller["country_confirmed"] = False
+        self.client.set(self.seller_key, json.dumps(seller))
+        self.assertEqual(self.settle_account(order, now=87400), -6)
+
+        buyer = json.loads(self.client.get(self.buyer_key))
+        seller = json.loads(self.client.get(self.seller_key))
+        self.assertEqual(buyer["held"], 2)
+        self.assertEqual(seller["earnings"], 0)
+        self.assertEqual(len(json.loads(self.client.get(self.pending_key))), 1)
+
     def test_changed_listing_price_is_rejected_without_reserving_balance(self):
         self.client.set(self.products_key, json.dumps([{
             "id": "p1", "name": "Test account", "price": 101,
