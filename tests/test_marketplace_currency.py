@@ -1,0 +1,138 @@
+"""Unit tests for Hoot Pay's EGP/USD wallet and marketplace currency model."""
+import json
+import unittest
+from unittest.mock import patch
+
+import api.index as bot
+
+
+class MarketplaceCurrencyTests(unittest.TestCase):
+    def test_country_wallet_currency_is_egp_only_for_egypt(self):
+        self.assertEqual(bot.account_currency_for_country("EG"), "EGP")
+        for code in ("US", "SA", "AE", "FR", ""):
+            with self.subTest(code=code):
+                self.assertEqual(bot.account_currency_for_country(code), "USD")
+
+    def test_conversion_uses_usd_egp_quote_and_rounds_to_cents(self):
+        self.assertEqual(bot.convert_marketplace_amount(2, "USD", "EGP", 50), 100)
+        self.assertEqual(bot.convert_marketplace_amount(100, "EGP", "USD", 50), 2)
+        self.assertEqual(bot.convert_marketplace_amount(1.239, "USD", "USD", 50), 1.24)
+
+    def test_conversion_rejects_unknown_currency_and_invalid_rate(self):
+        self.assertIsNone(bot.convert_marketplace_amount(10, "EUR", "USD", 50))
+        self.assertIsNone(bot.convert_marketplace_amount(10, "EGP", "USD", 0))
+        self.assertIsNone(bot.convert_marketplace_amount(-1, "EGP", "USD", 50))
+
+    def test_get_user_currency_requires_country_confirmation_and_matching_wallet(self):
+        with patch.object(bot, "get_user", return_value={
+            "country_confirmed": True, "country_code": "EG", "wallet_currency": "EGP"
+        }):
+            self.assertEqual(bot.get_user_currency("egyptian"), "EGP")
+        with patch.object(bot, "get_user", return_value={
+            "country_confirmed": True, "country_code": "US", "wallet_currency": "USD"
+        }):
+            self.assertEqual(bot.get_user_currency("foreign"), "USD")
+        with patch.object(bot, "get_user", return_value={
+            "country_confirmed": False, "country_code": "US", "wallet_currency": "USD"
+        }):
+            self.assertIsNone(bot.get_user_currency("unconfirmed"))
+        with patch.object(bot, "get_user", return_value={
+            "country_confirmed": True, "country_code": "US", "wallet_currency": "EGP"
+        }):
+            self.assertIsNone(bot.get_user_currency("mismatch"))
+
+    def test_country_confirmation_initializes_zero_balance_wallet_currency(self):
+        class FakeRedis:
+            value = None
+            def set(self, key, value):
+                self.value = value
+            def get(self, key):
+                return self.value
+        user = {"id": "u", "topup": 0, "earnings": 0, "held": 0, "orders": []}
+        with patch.object(bot, "redis", FakeRedis()), patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_user", return_value=user):
+            self.assertTrue(bot.save_confirmed_country("u", {
+                "country_code": "US", "country_name": "United States", "currency": "USD"
+            }))
+        self.assertEqual(user["wallet_currency"], "USD")
+        self.assertFalse(user.get("wallet_currency_migration_required", False))
+
+    def test_nonzero_legacy_balance_is_not_silently_reinterpreted(self):
+        class FakeRedis:
+            value = None
+            def set(self, key, value):
+                self.value = value
+            def get(self, key):
+                return self.value
+        user = {"id": "u", "topup": 10, "earnings": 0, "held": 0, "orders": []}
+        with patch.object(bot, "redis", FakeRedis()), patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_user", return_value=user):
+            self.assertTrue(bot.save_confirmed_country("u", {
+                "country_code": "US", "country_name": "United States", "currency": "USD"
+            }))
+        self.assertTrue(user["wallet_currency_migration_required"])
+        self.assertIsNone(user.get("wallet_currency"))
+
+    def test_purchase_converts_listing_price_and_passes_fx_snapshot_to_lua(self):
+        class FakeRedis:
+            args = None
+            keys = None
+            def eval(self, script, keys, args):
+                self.keys, self.args = keys, args
+                return json.dumps({
+                    "price": 2.0, "buyer_currency": "USD", "seller_gross": 100.0,
+                    "seller_currency": "EGP", "fx_rate": 50.0
+                })
+        fake = FakeRedis()
+        product = {"id": "p1", "price": 100, "price_currency": "EGP", "stock": 1}
+        with patch.object(bot, "redis", fake), patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_user_currency", return_value="USD"), \
+             patch.object(bot, "get_products", return_value=[product]), \
+             patch.object(bot, "get_usd_egp_rate_cached", return_value={"rate": 50.0, "date": "2026-12-21"}), \
+             patch.object(bot, "get_marketplace_commission_rate", return_value=10):
+            order, error = bot.purchase_product_atomic("buyer", "p1", "order-1")
+        self.assertIsNone(error)
+        self.assertEqual(order["buyer_currency"], "USD")
+        self.assertEqual(fake.args[4:], ["USD", "50.0", "2026-12-21", "EGP"])
+
+    def test_settlement_uses_seller_currency_commission_bucket(self):
+        class FakeRedis:
+            keys = None
+            args = None
+            def eval(self, script, keys, args):
+                self.keys, self.args = keys, args
+                return 1
+        fake = FakeRedis()
+        order = {
+            "oid": "o1", "uid": "buyer", "seller": "seller", "pid": "p1",
+            "price": 2, "buyer_currency": "USD", "seller_gross": 100,
+            "seller_currency": "EGP", "fx_rate": 50, "commission_rate": 10
+        }
+        with patch.object(bot, "redis", fake), patch.object(bot, "REDIS_DOWN", False):
+            self.assertEqual(bot.settle_marketplace_order_atomic(order, "done"), 1)
+        self.assertEqual(fake.keys[3], "hootpay:marketplace:commission_total:EGP")
+        self.assertEqual(fake.keys[4], "hootpay:marketplace:commission_ledger:EGP")
+        self.assertEqual(fake.args[2:6], ["100.0", "10.0", "10.0", "90.0"])
+        self.assertEqual(fake.args[15], "USD")
+
+    def test_boompay_reservation_converts_egp_catalog_price_to_usd_wallet(self):
+        class FakeRedis:
+            args = None
+            def eval(self, script, keys, args):
+                self.args = args
+                return json.dumps({"price": 2.4, "price_currency": "USD"})
+        fake = FakeRedis()
+        product = {"provider_id": "svc", "customer_price_egp": "120", "required_fields": []}
+        with patch.object(bot, "redis", fake), patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_user_currency", return_value="USD"), \
+             patch.object(bot, "get_usd_egp_rate_cached", return_value={"rate": 50, "date": "2026-12-21"}), \
+             patch.object(bot, "get_user", return_value={"id": "buyer"}), \
+             patch.object(bot, "get_boompay_fulfillment_mode", return_value="manual"):
+            order, error = bot.reserve_boompay_order_atomic("buyer", product, "o1", "v1")
+        self.assertIsNone(error)
+        self.assertEqual(order["price_currency"], "USD")
+        self.assertEqual(fake.args[-3:], ["USD", "50", "2026-12-21"])
+
+
+if __name__ == "__main__":
+    unittest.main()
