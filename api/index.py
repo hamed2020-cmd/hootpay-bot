@@ -3937,7 +3937,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         category = data.split(":", 1)[1]
         products = get_account_products(category)
         if not products:
-            edit(chat_id, msg_id, "لا توجد حسابات متاحة في هذا القسم حاليًا.", [[{"text":"⬅ أقسام الحسابات","callback_data":"menu_accounts"}]]); return
+            edit(chat_id, msg_id, "لا توجد حسابات متاحة في هذا القسم حاليًا.", [[{"text":"⬅ أقسام الحسابات","callback_data":"menu_accounts","style":"primary"}]]); return
         keyboard = []
         for product in products:
             keyboard.append([{"text": f"👤 {category} — {product_price_label(product, uid)}", "callback_data": f"acc_prod:{product['id']}", "style":"primary"}])
@@ -3949,8 +3949,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not product:
             edit(chat_id, msg_id, "الحساب غير متاح أو تم بيعه.", [[{"text":"⬅ أقسام الحسابات","callback_data":"menu_accounts"}]]); return
         edit(chat_id, msg_id, account_product_card(product, uid), [
-            [{"text":"🛒 شراء الحساب","callback_data":f"buy:{pid}"}],
-            [{"text":"⬅ رجوع للقسم","callback_data":f"acc_cat:{product['cat']}"}],
+            [{"text":"🛒 شراء الحساب","callback_data":f"buy:{pid}","style":"success"}],
+            [{"text":"⬅ رجوع للقسم","callback_data":f"acc_cat:{product['cat']}","style":"primary"}],
         ])
     elif data=="menu_home":
         edit(chat_id, msg_id, "🏠 <b>القائمة الرئيسية</b>\\nاستخدم الأزرار بالأسفل لاختيار الخدمة.")
