@@ -3717,6 +3717,10 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not can_user_sell(uid) or not get_user_currency(uid):
             scope_message = "🇪🇬 خدمة بيع الحسابات متاحة للمصريين فقط حاليًا." if get_marketplace_selling_scope() == 'egypt_only' else "⚠️ لازم تأكد دولة حسابك قبل استخدام البيع."
             edit(chat_id, msg_id, scope_message); return
+        if chat_type!="private":
+            edit(chat_id,msg_id,"🔒 بيع الحسابات متاح في المحادثة الخاصة فقط."); return
+        if account_credentials_fernet() is None:
+            edit(chat_id,msg_id,"⚠️ تشفير بيانات الحساب غير مضبوط. لم نبدأ جمع بياناتك؛ تواصل مع الدعم."); return
         save_state(uid, {"step":"sell_platform"}); edit(chat_id, msg_id, "💸 <b>بيع حساب</b>\n\n<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>\nمثال: TikTok / Canva / Netflix")
     elif data=="menu_withdraw":
         if not can_access_withdrawal(uid): edit(chat_id, msg_id, "🇪🇬 السحب متاح للمصريين فقط حسب إعدادات الإدارة الحالية."); return
@@ -3910,6 +3914,10 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         if not can_user_sell(uid) or not get_user_currency(uid):
             scope_message = "🇪🇬 خدمة بيع الحسابات متاحة للمصريين فقط حاليًا." if get_marketplace_selling_scope() == 'egypt_only' else "⚠️ لازم تأكد دولة حسابك قبل استخدام البيع."
             send(chat_id, scope_message); return
+        if chat_type!="private":
+            send(chat_id,"🔒 بيع الحسابات متاح في المحادثة الخاصة فقط."); return
+        if account_credentials_fernet() is None:
+            send(chat_id,"⚠️ تشفير بيانات الحساب غير مضبوط. لم نبدأ جمع بياناتك؛ تواصل مع الدعم."); return
         save_state(uid, {"step":"sell_platform"}); send(chat_id, "💸 <b>بيع حساب</b>\n\n<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>\nمثال: TikTok / Canva / Netflix"); return
     if text in ("➕ شحن","شحن"):
         if get_user_currency(uid) != "EGP":
