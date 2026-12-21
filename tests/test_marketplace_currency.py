@@ -362,6 +362,7 @@ class MarketplaceCurrencyTests(unittest.TestCase):
     def test_seller_credentials_reject_empty_username_and_password(self):
         for step in ("sell_username", "sell_password"):
             with self.subTest(step=step), \
+                 patch.object(bot, "is_country_confirmed", return_value=True), \
                  patch.object(bot, "get_state", return_value={"step": step}), \
                  patch.object(bot, "save_state") as save_state, \
                  patch.object(bot, "send") as send_message, \
