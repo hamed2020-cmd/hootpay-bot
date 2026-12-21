@@ -15,7 +15,7 @@ CRON_SECRET = os.environ.get("CRON_SECRET", "")
 QSTASH_TOKEN = os.environ.get("QSTASH_TOKEN", "")
 QSTASH_CURRENT_SIGNING_KEY = os.environ.get("QSTASH_CURRENT_SIGNING_KEY", "")
 QSTASH_NEXT_SIGNING_KEY = os.environ.get("QSTASH_NEXT_SIGNING_KEY", "")
-QSTASH_WORKER_URL = os.environ.get("QSTASH_WORKER_URL", "").strip()
+QSTASH_WORKER_URL = os.environ.get("QSTASH_WORKER_URL", os.environ.get("QSTASH_URL", "")).strip()
 try:
     BOOMPAY_QSTASH_DELAY_SECONDS = max(5, min(300, int(os.getenv("BOOMPAY_QSTASH_DELAY_SECONDS", "10"))))
 except (TypeError, ValueError):
