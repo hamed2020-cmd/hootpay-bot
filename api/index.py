@@ -797,8 +797,20 @@ if action == 'done' then
     local seller_raw = redis.call('GET', KEYS[3])
     if not seller_raw then return -2 end
     seller = cjson.decode(seller_raw)
-    if tostring(seller.wallet_currency or '') ~= ARGV[15] then return -6 end
-    if tostring(buyer.wallet_currency or '') ~= ARGV[16] then return -7 end
+    local seller_country = string.upper(tostring(seller.country_code or ''))
+    if not string.match(seller_country, '^[A-Z][A-Z]$')
+        or (ARGV[15] == 'EGP' and seller_country ~= 'EG')
+        or (ARGV[15] == 'USD' and seller_country == 'EG')
+        or tostring(seller.wallet_currency or '') ~= ARGV[15]
+        or seller.country_confirmed ~= true
+        or seller.wallet_currency_migration_required == true then return -6 end
+    local buyer_country = string.upper(tostring(buyer.country_code or ''))
+    if not string.match(buyer_country, '^[A-Z][A-Z]$')
+        or (ARGV[16] == 'EGP' and buyer_country ~= 'EG')
+        or (ARGV[16] == 'USD' and buyer_country == 'EG')
+        or tostring(buyer.wallet_currency or '') ~= ARGV[16]
+        or buyer.country_confirmed ~= true
+        or buyer.wallet_currency_migration_required == true then return -7 end
     local total_raw = redis.call('GET', KEYS[4])
     total = total_raw and tonumber(cjson.decode(total_raw)) or 0
     local ledger_raw = redis.call('GET', KEYS[5])
