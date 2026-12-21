@@ -658,7 +658,7 @@ def localized_boompay_action_labels(uid, item, display_price=None):
     """Build the buy button from the exact price already shown in product details."""
     try:
         user = get_user(str(uid))
-        language = str(user.get("telegram_language_code") or "en").lower().split("-", 1)[0]
+        language = telegram_language(uid)
     except Exception:
         language = "en"
     labels = {
@@ -797,6 +797,62 @@ def get_user(uid):
     return u
 def save_user(u): db_set(f"hootpay:user:{u['id']}", u)
 
+
+
+SUPPORTED_TELEGRAM_LANGUAGES = {"ar", "en", "fr", "de", "es", "tr", "pt", "ru"}
+UI_TRANSLATIONS = {
+"🏠 القائمة":{"en":"🏠 Home","fr":"🏠 Accueil","de":"🏠 Startseite","es":"🏠 Inicio","tr":"🏠 Ana sayfa","pt":"🏠 Início","ru":"🏠 Главная"},
+"💰 الرصيد":{"en":"💰 Balance","fr":"💰 Solde","de":"💰 Guthaben","es":"💰 Saldo","tr":"💰 Bakiye","pt":"💰 Saldo","ru":"💰 Баланс"},
+"🔔 إشعاراتي":{"en":"🔔 Notifications","fr":"🔔 Notifications","de":"🔔 Benachrichtigungen","es":"🔔 Notificaciones","tr":"🔔 Bildirimler","pt":"🔔 Notificações","ru":"🔔 Уведомления"},
+"👤 الحسابات":{"en":"👤 Accounts","fr":"👤 Comptes","de":"👤 Konten","es":"👤 Cuentas","tr":"👤 Hesaplar","pt":"👤 Contas","ru":"👤 Аккаунты"},
+"📦 منتجاتي":{"en":"📦 My listings","fr":"📦 Mes annonces","de":"📦 Meine Angebote","es":"📦 Mis anuncios","tr":"📦 İlanlarım","pt":"📦 Meus anúncios","ru":"📦 Мои объявления"},
+"📋 طلباتي":{"en":"📋 My orders","fr":"📋 Mes commandes","de":"📋 Meine Bestellungen","es":"📋 Mis pedidos","tr":"📋 Siparişlerim","pt":"📋 Meus pedidos","ru":"📋 Мои заказы"},
+"👤 حسابي":{"en":"👤 My account","fr":"👤 Mon compte","de":"👤 Mein Konto","es":"👤 Mi cuenta","tr":"👤 Hesabım","pt":"👤 Minha conta","ru":"👤 Мой аккаунт"},
+"💸 بيع":{"en":"💸 Sell","fr":"💸 Vendre","de":"💸 Verkaufen","es":"💸 Vender","tr":"💸 Satış yap","pt":"💸 Vender","ru":"💸 Продать"},
+"➕ شحن":{"en":"➕ Top up","fr":"➕ Recharger","de":"➕ Aufladen","es":"➕ Recargar","tr":"➕ Bakiye yükle","pt":"➕ Adicionar saldo","ru":"➕ Пополнить"},
+"🏧 سحب":{"en":"🏧 Withdraw","fr":"🏧 Retirer","de":"🏧 Auszahlen","es":"🏧 Retirar","tr":"🏧 Para çek","pt":"🏧 Sacar","ru":"🏧 Вывести"},
+"🆘 الدعم":{"en":"🆘 Support","fr":"🆘 Assistance","de":"🆘 Support","es":"🆘 Soporte","tr":"🆘 Destek","pt":"🆘 Suporte","ru":"🆘 Поддержка"},
+"⬅ لوحة الأدمن":{"en":"⬅ Admin panel","fr":"⬅ Panneau admin","de":"⬅ Adminbereich","es":"⬅ Panel de administración","tr":"⬅ Yönetici paneli","pt":"⬅ Painel admin","ru":"⬅ Панель администратора"},
+"⬅ القائمة الرئيسية":{"en":"⬅ Main menu","fr":"⬅ Menu principal","de":"⬅ Hauptmenü","es":"⬅ Menú principal","tr":"⬅ Ana menü","pt":"⬅ Menu principal","ru":"⬅ Главное меню"},
+"⬅️ رجوع للقسم":{"en":"⬅️ Back to category","fr":"⬅️ Retour à la catégorie","de":"⬅️ Zurück zur Kategorie","es":"⬅️ Volver a la categoría","tr":"⬅️ Kategoriye dön","pt":"⬅️ Voltar à categoria","ru":"⬅️ Назад к категории"},
+"📂 الأقسام":{"en":"📂 Categories","fr":"📂 Catégories","de":"📂 Kategorien","es":"📂 Categorías","tr":"📂 Kategoriler","pt":"📂 Categorias","ru":"📂 Категории"},
+"🛒 شراء الآن":{"en":"🛒 Buy now","fr":"🛒 Acheter","de":"🛒 Jetzt kaufen","es":"🛒 Comprar ahora","tr":"🛒 Şimdi satın al","pt":"🛒 Comprar agora","ru":"🛒 Купить"},
+"افتح 🏠 القائمة لاختيار القسم والمنتج.":{"en":"Open 🏠 Home to choose a category and product.","fr":"Ouvrez 🏠 Accueil pour choisir une catégorie et un produit.","de":"Öffne 🏠 Startseite, um eine Kategorie und ein Produkt auszuwählen.","es":"Abre 🏠 Inicio para elegir una categoría y un producto.","tr":"Kategori ve ürün seçmek için 🏠 Ana sayfayı açın.","pt":"Abra 🏠 Início para escolher uma categoria e um produto.","ru":"Откройте 🏠 Главную, чтобы выбрать категорию и товар."},
+"لا توجد منتجات متاحة في هذا القسم.":{"en":"No products are currently available in this category.","fr":"Aucun produit n’est actuellement disponible dans cette catégorie.","de":"In dieser Kategorie sind derzeit keine Produkte verfügbar.","es":"No hay productos disponibles actualmente en esta categoría.","tr":"Bu kategoride şu anda ürün bulunmuyor.","pt":"Não há produtos disponíveis nesta categoria no momento.","ru":"В этой категории сейчас нет доступных товаров."},
+"لا توجد حسابات معروضة للبيع حاليًا.":{"en":"There are no accounts listed for sale right now.","fr":"Aucun compte n’est actuellement proposé à la vente.","de":"Derzeit werden keine Konten zum Verkauf angeboten.","es":"No hay cuentas anunciadas para la venta en este momento.","tr":"Şu anda satışta hesap bulunmuyor.","pt":"Não há contas à venda no momento.","ru":"Сейчас нет аккаунтов в продаже."},
+"لم تعرض أي حساب للبيع حتى الآن.":{"en":"You have not listed any accounts for sale yet.","fr":"Vous n’avez encore mis aucun compte en vente.","de":"Du hast noch keine Konten zum Verkauf angeboten.","es":"Todavía no has puesto ninguna cuenta a la venta.","tr":"Henüz satış için hesap listelemediniz.","pt":"Você ainda não anunciou nenhuma conta para venda.","ru":"Вы ещё не выставляли аккаунты на продажу."},
+"اختر المنصة التي تريد تصفح حساباتها:":{"en":"Choose the platform whose accounts you want to browse:","fr":"Choisissez la plateforme dont vous souhaitez parcourir les comptes :","de":"Wähle die Plattform, deren Konten du ansehen möchtest:","es":"Elige la plataforma para explorar sus cuentas:","tr":"Hesaplarına göz atmak istediğiniz platformu seçin:","pt":"Escolha a plataforma cujas contas deseja ver:","ru":"Выберите платформу, аккаунты которой хотите просмотреть:"},
+"🛒 المتجر - اختر قسم:":{"en":"🛒 Store — choose a category:","fr":"🛒 Boutique — choisissez une catégorie :","de":"🛒 Shop — wähle eine Kategorie:","es":"🛒 Tienda — elige una categoría:","tr":"🛒 Mağaza — bir kategori seçin:","pt":"🛒 Loja — escolha uma categoria:","ru":"🛒 Магазин — выберите категорию:"},
+"🛒 المتجر فاضي - مفيش منتجات خالص":{"en":"🛒 The store is empty — no products are available.","fr":"🛒 La boutique est vide — aucun produit disponible.","de":"🛒 Der Shop ist leer — keine Produkte verfügbar.","es":"🛒 La tienda está vacía — no hay productos disponibles.","tr":"🛒 Mağaza boş — kullanılabilir ürün yok.","pt":"🛒 A loja está vazia — não há produtos disponíveis.","ru":"🛒 Магазин пуст — товаров пока нет."},
+"حصلت مشكلة، جرب تاني":{"en":"Something went wrong. Please try again.","fr":"Une erreur s’est produite. Veuillez réessayer.","de":"Ein Fehler ist aufgetreten. Bitte versuche es erneut.","es":"Se produjo un error. Inténtalo de nuevo.","tr":"Bir sorun oluştu. Lütfen tekrar deneyin.","pt":"Ocorreu um erro. Tente novamente.","ru":"Произошла ошибка. Попробуйте ещё раз."},
+"👋 أهلاً بيك في <b>Hoot Pay</b>":{"en":"👋 Welcome to <b>Hoot Pay</b>","fr":"👋 Bienvenue sur <b>Hoot Pay</b>","de":"👋 Willkommen bei <b>Hoot Pay</b>","es":"👋 Te damos la bienvenida a <b>Hoot Pay</b>","tr":"👋 <b>Hoot Pay</b>'e hoş geldiniz","pt":"👋 Boas-vindas ao <b>Hoot Pay</b>","ru":"👋 Добро пожаловать в <b>Hoot Pay</b>"},
+"❌ انت مش أدمن.":{"en":"❌ You are not an administrator.","fr":"❌ Vous n’êtes pas administrateur.","de":"❌ Du bist kein Administrator.","es":"❌ No eres administrador.","tr":"❌ Yönetici değilsiniz.","pt":"❌ Você não é administrador.","ru":"❌ У вас нет прав администратора."},
+"🌍 تأكيد الدولة والمتابعة":{"en":"🌍 Confirm country and continue","fr":"🌍 Confirmer le pays et continuer","de":"🌍 Land bestätigen und fortfahren","es":"🌍 Confirmar país y continuar","tr":"🌍 Ülkeyi onayla ve devam et","pt":"🌍 Confirmar país e continuar","ru":"🌍 Подтвердить страну и продолжить"},
+"🌍 <b>تأكيد الدولة مطلوب</b>":{"en":"🌍 <b>Country confirmation required</b>","fr":"🌍 <b>Confirmation du pays requise</b>","de":"🌍 <b>Länderbestätigung erforderlich</b>","es":"🌍 <b>Se requiere confirmar el país</b>","tr":"🌍 <b>Ülke onayı gerekiyor</b>","pt":"🌍 <b>É necessária a confirmação do país</b>","ru":"🌍 <b>Требуется подтверждение страны</b>"},
+}
+def telegram_language(uid):
+    try:
+        code = str(get_user(str(uid)).get("telegram_language_code") or "en").lower().split("-", 1)[0]
+    except Exception:
+        code = "en"
+    return code if code in SUPPORTED_TELEGRAM_LANGUAGES else "en"
+
+def localize_telegram_payload(chat_id, value):
+    """Translate known bot UI phrases only; never call an external service."""
+    language = telegram_language(chat_id)
+    if language == "ar":
+        return value
+    if isinstance(value, dict):
+        return {key: localize_telegram_payload(chat_id, item) if key in {"text", "caption", "title", "description", "reply_markup", "inline_keyboard", "keyboard"} or isinstance(item, (dict, list)) else item for key, item in value.items()}
+    if isinstance(value, list):
+        return [localize_telegram_payload(chat_id, item) for item in value]
+    if isinstance(value, str):
+        for source in sorted(UI_TRANSLATIONS, key=len, reverse=True):
+            replacement = UI_TRANSLATIONS[source].get(language)
+            if replacement:
+                value = value.replace(source, replacement)
+        return value
+    return value
 
 def remember_telegram_language(uid, telegram_user):
     """Persist Telegram's current interface language for later localized broadcasts."""
@@ -2747,6 +2803,7 @@ def normalize_telegram_payload(value, key=None):
 
 def tg(m,d):
     try:
+        d = localize_telegram_payload(d.get('chat_id', d.get('user_id', '')), d)
         d = normalize_telegram_payload(d)
         response = requests.post(f"{API}/{m}", json=d, timeout=10)
         if not response.ok:
@@ -2757,7 +2814,9 @@ def tg(m,d):
         return False
 def bottom_keyboard(uid):
     unread = unread_user_notification_count(uid)
-    notification_label = f"🔔 إشعاراتي ({unread})" if unread > 0 else "🔔 إشعاراتي"
+    language = telegram_language(uid)
+    notification_base = "🔔 إشعاراتي" if language == "ar" else UI_TRANSLATIONS["🔔 إشعاراتي"].get(language, "🔔 Notifications")
+    notification_label = f"{notification_base} ({unread})" if unread > 0 else notification_base
     rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":notification_label}],[{"text":"👤 الحسابات"},{"text":"📦 منتجاتي"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"}]]
     rows.append([{"text":"💸 بيع"},{"text":"➕ شحن"}] if can_user_sell(uid) else [{"text":"➕ شحن"}])
     if can_access_withdrawal(uid):
