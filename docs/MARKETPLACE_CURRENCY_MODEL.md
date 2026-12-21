@@ -30,7 +30,7 @@ BoomPay's customer catalog prices are calculated in EGP. EGP wallets are charged
 
 - Vodafone Cash and Etisalat Cash top-ups are EGP-only and are not offered to USD wallets.
 - Withdrawals remain restricted to confirmed Egyptian EGP wallets.
-- International USD top-up and payout methods are not implemented yet. Non-Egyptian users can still browse and purchase, but need an available USD balance (for example, marketplace earnings or an authorized admin credit) until an international funding rail is added.
+- International USD top-up and payout methods are not implemented yet. Non-Egyptian users can browse and purchase when they have an available USD balance, such as earnings from marketplace sales, until an international funding rail is added.
 
 ## Legacy balances
 
