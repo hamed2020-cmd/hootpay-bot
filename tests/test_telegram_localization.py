@@ -137,5 +137,39 @@ class TelegramLocalizationTests(unittest.TestCase):
         self.assertIn("Подтвердите страну", page)
 
 
+    def test_product_card_localizes_labels_but_preserves_description(self):
+        product = {
+            "id": "p1", "name": "My Product", "emoji": "📦",
+            "stock": 2, "cat": "Tools",
+            "desc": "Customer-authored description: 💰 الرصيد",
+        }
+        with patch.object(bot, "get_user", return_value={"telegram_language_code": "es"}), patch.object(
+            bot, "product_price_label", return_value="10 USD"
+        ):
+            card = bot.product_card(product, viewer_uid="123")
+        self.assertIn("Precio:", card)
+        self.assertIn("Existencias:", card)
+        self.assertIn(product["desc"], card)
+        self.assertIn("My Product", card)
+
+    def test_account_delivery_labels_localize_but_credentials_stay_exact(self):
+        with patch.object(bot, "decrypt_account_credentials", return_value={
+            "username": "UserName-123",
+            "password": "Secret-Pass-456",
+            "recovery": "Recovery-789",
+        }), patch.object(bot, "get_user", return_value={"telegram_language_code": "fr"}):
+            delivery = bot.account_delivery_text({
+                "account_delivery_enc": "encrypted",
+                "account_platform": "Example Platform",
+                "account_desc": "Customer description",
+            }, "123")
+        self.assertIn("Nom d’utilisateur", delivery)
+        self.assertIn("Mot de passe", delivery)
+        self.assertIn("UserName-123", delivery)
+        self.assertIn("Secret-Pass-456", delivery)
+        self.assertIn("Recovery-789", delivery)
+        self.assertIn("Customer description", delivery)
+
+
 if __name__ == "__main__":
     unittest.main()
