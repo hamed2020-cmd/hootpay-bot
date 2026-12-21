@@ -2862,8 +2862,10 @@ def boompay_admin_order_status_label(order):
 
 def admin_panel(chat_id):
     ps=get_list("hootpay:pending_sell"); pt=get_list("hootpay:pending_topup"); pw=get_list("hootpay:pending_withdraw"); po=get_list("hootpay:pending_orders"); bp=get_boompay_pending()
-    send(chat_id, f"🛠 <b>لوحة الأدمن</b>\n\n📦 طلبات شراء معلقة: {len(po)}\n🛍 طلبات BoomPay معلقة: {len(bp)}\n⏳ بيع معلق: {len(ps)}\n⏳ شحن معلق: {len(pt)}\n⏳ سحب معلق: {len(pw)}\n📦 إجمالي المنتجات: {len(get_products())}", [
+    account_disputes=[x for x in po if x.get("account_sale") and x.get("escrow_status")=="disputed"]
+    send(chat_id, f"🛠 <b>لوحة الأدمن</b>\n\n📦 طلبات شراء معلقة: {len(po)}\n🚨 بلاغات الحسابات: {len(account_disputes)}\n🛍 طلبات BoomPay معلقة: {len(bp)}\n⏳ بيع معلق: {len(ps)}\n⏳ شحن معلق: {len(pt)}\n⏳ سحب معلق: {len(pw)}\n📦 إجمالي المنتجات: {len(get_products())}", [
         [{"text":f"📦 طلبات الشراء ({len(po)})","callback_data":"admin_orders"}],
+        [{"text":f"🚨 بلاغات الحسابات ({len(account_disputes)})","callback_data":"admin_account_disputes"}],
         [{"text":"📂 إدارة الأقسام","callback_data":"admin_cats"}],
         [{"text":"🛠 إدارة المنتجات","callback_data":"admin_manage"}],
         [{"text":f"بيع معلق ({len(ps)})","callback_data":"admin_sell"},{"text":f"شحن معلق ({len(pt)})","callback_data":"admin_topup"}],
@@ -2879,7 +2881,7 @@ def admin_panel(chat_id):
     ])
 
 def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
-    admin_prefixes = ("admin_","adisp_release:","adisp_refund:","aescrow_retry:","account_edit:","account_delete_confirm:","account_delete:","bp_admin_","bp_admin_done:","bp_admin_no:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
+    admin_prefixes = ("admin_","adisp_release:","adisp_refund:","adisp_view:","aescrow_retry:","account_edit:","account_delete_confirm:","account_delete:","bp_admin_","bp_admin_done:","bp_admin_no:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
     if data.startswith(admin_prefixes) and not is_admin(uid):
         edit(chat_id, msg_id, "❌ انت مش أدمن.")
         return
@@ -3342,6 +3344,26 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         cname=data[10:]; save_state(uid, {"step":"cat_emoji_edit","cat":cname}); edit(chat_id, msg_id, f"🎨 ابعت الايموجي الجديد لقسم {esc(cname)}:")
     elif data=="cat_add_new":
         save_state(uid, {"step":"cat_add_name"}); edit(chat_id, msg_id, "➕ ابعت اسم القسم الجديد بالانجليزي؟ مثال: TikTok")
+    elif data=="admin_account_disputes":
+        disputes=[x for x in get_list("hootpay:pending_orders") if x.get("account_sale") and x.get("escrow_status")=="disputed"]
+        if not disputes:
+            edit(chat_id,msg_id,"✅ لا توجد بلاغات حسابات معلقة.",[[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]]); return
+        kb=[]
+        for order in disputes:
+            oid=str(order.get("oid",""))
+            kb.append([{"text":f"🚨 {esc(order.get('name','حساب'))} — {esc(order.get('uid'))}","callback_data":f"adisp_view:{oid}"}])
+        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
+        edit(chat_id,msg_id,f"🚨 <b>بلاغات الحسابات المعلقة: {len(disputes)}</b>\\nاختر بلاغًا لمراجعته:",kb)
+    elif data.startswith("adisp_view:"):
+        order_id=data.split(":",1)[1]
+        order=next((x for x in get_list("hootpay:pending_orders") if str(x.get("oid"))==order_id and x.get("account_sale") and x.get("escrow_status")=="disputed"),None)
+        if not order:
+            edit(chat_id,msg_id,"البلاغ غير موجود أو تمت معالجته بالفعل."); return
+        details=(f"🚨 <b>بلاغ حساب</b>\\nالحساب: {esc(order.get('name'))}\\nالكود: <code>{esc(order.get('account_code'))}</code>"
+                 f"\\nالمشتري: {esc(order.get('uid'))}\\nالبائع: {esc(order.get('seller'))}"
+                 f"\\nالمبلغ: {esc(format_currency_amount(order.get('price',0),order.get('buyer_currency','EGP')))}"
+                 f"\\nوقت البلاغ: {esc(order.get('dispute_at','غير متاح'))}")
+        edit(chat_id,msg_id,details,[[{"text":"✅ اعتماد البيع وصرف المستحقات","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id}"}],[{"text":"⬅ البلاغات","callback_data":"admin_account_disputes"}]])
     elif data=="admin_orders":
         lst=get_list("hootpay:pending_orders")
         if not lst: edit(chat_id, msg_id, "مفيش طلبات شراء معلقة."); return
