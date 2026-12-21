@@ -78,6 +78,7 @@ class MarketplaceCurrencyTests(unittest.TestCase):
 
     def test_money_amount_and_fx_conversion_use_lua_compatible_half_up_rounding(self):
         self.assertEqual(bot.money_amount("1.005"), 1.01)
+        self.assertEqual(bot.format_currency_amount("1.005", "EGP"), "1.01 ج.م")
         self.assertEqual(bot.money_amount("2.675"), 2.68)
         self.assertIsNone(bot.money_amount("nan"))
         self.assertIsNone(bot.money_amount("inf"))
