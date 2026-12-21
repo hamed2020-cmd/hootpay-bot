@@ -82,8 +82,9 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
         products_key = self.prefix + ":regular-products"
         marker_key = self.prefix + ":regular-marker"
         sales_key = self.prefix + ":regular-sales:USD"
+        commission_key = self.prefix + ":regular-commission:USD"
         self.addCleanup(self.client.delete, user_key, pending_key, products_key,
-                        marker_key, sales_key)
+                        marker_key, sales_key, commission_key)
         self.client.set(user_key, json.dumps({
             "wallet_currency": "USD", "held": 12, "topup": 0,
             "earnings": 0, "orders": []
@@ -95,18 +96,20 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
         }]))
         self.client.set(products_key, json.dumps([{"id": "service-1", "stock": 0}]))
         result = self.client.eval(
-            bot.REGULAR_ORDER_SETTLEMENT_LUA, 5,
-            marker_key, pending_key, user_key, products_key, sales_key,
-            "regular-order", "done", "", "", "regular-buyer", "service-1", "12"
+            bot.REGULAR_ORDER_SETTLEMENT_LUA, 6,
+            marker_key, pending_key, user_key, products_key, sales_key, commission_key,
+            "regular-order", "done", "", "", "regular-buyer", "service-1", "12", "10"
         )
         self.assertEqual(result, 1)
         self.assertEqual(float(self.client.get(sales_key)), 12)
+        self.assertEqual(float(self.client.get(commission_key)), 1.2)
         self.assertEqual(self.client.eval(
-            bot.REGULAR_ORDER_SETTLEMENT_LUA, 5,
-            marker_key, pending_key, user_key, products_key, sales_key,
-            "regular-order", "done", "", "", "regular-buyer", "service-1", "12"
+            bot.REGULAR_ORDER_SETTLEMENT_LUA, 6,
+            marker_key, pending_key, user_key, products_key, sales_key, commission_key,
+            "regular-order", "done", "", "", "regular-buyer", "service-1", "12", "10"
         ), 2)
         self.assertEqual(float(self.client.get(sales_key)), 12)
+        self.assertEqual(float(self.client.get(commission_key)), 1.2)
 
     def test_egp_listing_is_reserved_in_usd_and_settled_in_seller_currency(self):
         raw = self.purchase()
