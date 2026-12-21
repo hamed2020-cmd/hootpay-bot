@@ -8811,7 +8811,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
              [[{"text": "🔔 إرسال إشعار آخر", "callback_data": "admin_notify_user"}],
               [{"text": "⬅ لوحة الأدمن", "callback_data": "admin_back","style":"primary"}]])
         return
-    if text in ("🔔 إشعاراتي", "إشعاراتي", "/notifications"):
+    if text in ("🔔 إشعاراتي", "إشعاراتي", "/notifications") or re.fullmatch(r"🔔 إشعاراتي(?: \([0-9]+\))?", text):
         if chat_type != "private":
             send(chat_id, "🔒 صندوق الإشعارات متاح في المحادثة الخاصة فقط.")
             return
