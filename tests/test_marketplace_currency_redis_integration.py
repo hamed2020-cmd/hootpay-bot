@@ -345,50 +345,57 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
         self.assertEqual(len(products), 1)
         self.assertEqual(products[0]["seller"], "seller")
 
-    def test_withdrawal_lua_enforces_admin_scope_and_currency(self):
+    def test_withdrawal_lua_enforces_admin_scope_currency_and_amount_rules(self):
         user_key = self.prefix + ":withdraw-user"
         pending_key = self.prefix + ":withdraw-pending"
         scope_key = self.prefix + ":withdraw-scope"
         self.addCleanup(self.client.delete, user_key, pending_key, scope_key)
 
-        def submit(country, wallet_currency, scope):
+        def submit(country, wallet_currency, scope, amount=100, earnings=150):
             self.client.set(user_key, json.dumps({
                 "id": "withdraw-user", "country_confirmed": True,
                 "country_code": country, "wallet_currency": wallet_currency,
-                "earnings": 10, "held": 0
+                "earnings": earnings, "held": 0
             }))
             self.client.set(pending_key, "[]")
             self.client.set(scope_key, scope)
-            item = {"oid": "withdraw-" + country + "-" + scope,
-                    "uid": "withdraw-user", "amount": 5,
+            item = {"oid": "withdraw-" + country + "-" + scope + "-" + str(amount),
+                    "uid": "withdraw-user", "amount": amount,
                     "method": "vodafone", "number": "01000000000"}
             return self.client.eval(
                 bot.WITHDRAW_SUBMIT_LUA, 3,
                 user_key, pending_key, scope_key,
-                json.dumps(item), "5"
+                json.dumps(item), str(amount)
             )
 
         self.assertEqual(submit("EG", "EGP", "egypt_only"), 1)
+        self.assertEqual(json.loads(self.client.get(user_key))["earnings"], 50)
         self.assertEqual(submit("US", "EGP", "egypt_only"), -4)
         self.assertEqual(submit("US", "EGP", "all"), -3)
         self.assertEqual(submit("US", "USD", "all"), -3)
+
+        for invalid in (99, 150, 250, 100.5, 0, "nan", "inf"):
+            self.assertEqual(submit("EG", "EGP", "all", invalid), -5)
+            self.assertEqual(json.loads(self.client.get(user_key))["earnings"], 150)
+            self.assertEqual(json.loads(self.client.get(pending_key)), [])
 
         self.client.set(user_key, json.dumps({
             "id": "withdraw-user", "country_confirmed": True,
             "country_code": "EG", "wallet_currency": "EGP",
             "wallet_currency_migration_required": True,
-            "earnings": 10, "held": 0
+            "earnings": 150, "held": 0
         }))
         self.client.set(pending_key, "[]")
         self.client.set(scope_key, "all")
         item = {"oid": "withdraw-migrating", "uid": "withdraw-user",
-                "amount": 5, "method": "vodafone", "number": "01000000000"}
+                "amount": 100, "method": "vodafone", "number": "01000000000"}
         result = self.client.eval(
             bot.WITHDRAW_SUBMIT_LUA, 3,
-            user_key, pending_key, scope_key, json.dumps(item), "5"
+            user_key, pending_key, scope_key, json.dumps(item), "100"
         )
         self.assertEqual(result, -3)
-        self.assertEqual(json.loads(self.client.get(user_key))["earnings"], 10)
+        self.assertEqual(json.loads(self.client.get(user_key))["earnings"], 150)
+
 
     def test_financial_review_rejects_topup_for_unconfirmed_or_migrating_wallet(self):
         user_key = self.prefix + ":review-user"
