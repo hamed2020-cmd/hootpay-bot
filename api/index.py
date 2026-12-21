@@ -2291,6 +2291,9 @@ def get_account_products(category=None):
         products = [p for p in products if str(p.get("cat", "")).strip() == str(category).strip()]
     return products
 
+def get_seller_account_products(seller_uid):
+    return [p for p in get_account_products() if str(p.get("seller")) == str(seller_uid)]
+
 
 def accounts_categories_kb():
     products = get_account_products()
@@ -3297,7 +3300,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         edit(chat_id, msg_id, f"✅ تم تغيير نطاق السحب إلى: <b>{label}</b>.\n\n{extra}\n\nسيتم تحديث قائمة المستخدم عند عرضها له من جديد.", [[{"text":"🔄 تغيير نطاق السحب مرة أخرى","callback_data":"admin_withdraw_scope_toggle"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
     elif data=="admin_back": admin_panel(chat_id)
     elif data=="menu_my_products":
-        products=[p for p in get_account_products() if str(p.get("seller"))==str(uid)]
+        products=get_seller_account_products(uid)
         if not products:
             edit(chat_id,msg_id,"📦 <b>منتجاتي</b>\\nلم تعرض أي حساب للبيع حتى الآن.",[[{"text":"⬅ القائمة الرئيسية","callback_data":"menu_home"}]]); return
         keyboard=[]
@@ -3308,7 +3311,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         edit(chat_id,msg_id,f"📦 <b>منتجاتي</b>\\nالحسابات التي عرضتها للبيع ({len(products)}):",keyboard)
     elif data.startswith("myacc_prod:"):
         pid=data.split(":",1)[1]
-        product=next((p for p in get_account_products() if str(p.get("id"))==pid and str(p.get("seller"))==str(uid)),None)
+        product=next((p for p in get_seller_account_products(uid) if str(p.get("id"))==pid),None)
         if not product:
             edit(chat_id,msg_id,"الحساب غير موجود ضمن منتجاتك أو لم يعد متاحًا.",[[{"text":"⬅ منتجاتي","callback_data":"menu_my_products"}]]); return
         edit(chat_id,msg_id,account_product_card(product,uid),[
@@ -3318,14 +3321,14 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         ])
     elif data.startswith("myacc_edit:"):
         pid=data.split(":",1)[1]
-        product=next((p for p in get_account_products() if str(p.get("id"))==pid and str(p.get("seller"))==str(uid)),None)
+        product=next((p for p in get_seller_account_products(uid) if str(p.get("id"))==pid),None)
         if not product:
             edit(chat_id,msg_id,"لا يمكنك تعديل هذا الحساب أو أنه لم يعد متاحًا."); return
         save_state(uid,{"step":"my_account_edit_desc","pid":pid})
         edit(chat_id,msg_id,f"📝 <b>تعديل وصف الحساب</b>\\nالكود: <code>{esc(product.get('account_code') or ('ACC-'+str(pid)[-10:].upper()))}</code>\\nالوصف الحالي:\\n{esc(product.get('desc',''))}\\n\\nابعت الوصف الجديد (حتى 300 حرف):")
     elif data.startswith("myacc_delete_confirm:"):
         pid=data.split(":",1)[1]
-        product=next((p for p in get_account_products() if str(p.get("id"))==pid and str(p.get("seller"))==str(uid)),None)
+        product=next((p for p in get_seller_account_products(uid) if str(p.get("id"))==pid),None)
         if not product:
             edit(chat_id,msg_id,"لا يمكنك حذف هذا الحساب أو أنه لم يعد متاحًا."); return
         code=product.get("account_code") or ("ACC-"+str(pid)[-10:].upper())
@@ -3335,7 +3338,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         ])
     elif data.startswith("myacc_delete:"):
         pid=data.split(":",1)[1]
-        product=next((p for p in get_account_products() if str(p.get("id"))==pid and str(p.get("seller"))==str(uid)),None)
+        product=next((p for p in get_seller_account_products(uid) if str(p.get("id"))==pid),None)
         if not product:
             edit(chat_id,msg_id,"الحساب غير موجود ضمن منتجاتك."); return
         removed=delete_products_atomic("id",pid)
@@ -3536,7 +3539,7 @@ def handle_text(uid, chat_id, text, chat_type=""):
     if text in ("🏪 BoomPay","BoomPay","/boompay"):
         send(chat_id, "افتح 🏠 القائمة لاختيار القسم والمنتج."); return
     if text in ("📦 منتجاتي","منتجاتي"):
-        products=[p for p in get_account_products() if str(p.get("seller"))==str(uid)]
+        products=get_seller_account_products(uid)
         if not products:
             send(chat_id,"📦 <b>منتجاتي</b>\\nلم تعرض أي حساب للبيع حتى الآن."); return
         keyboard=[]
@@ -3826,7 +3829,7 @@ def handle_text(uid, chat_id, text, chat_type=""):
         if not description:
             send(chat_id,"❌ الوصف لا يمكن أن يكون فارغًا. ابعت الوصف الجديد:"); return
         pid=str(st.get("pid",""))
-        product=next((p for p in get_account_products() if str(p.get("id"))==pid and str(p.get("seller"))==str(uid)),None)
+        product=next((p for p in get_seller_account_products(uid) if str(p.get("id"))==pid),None)
         if not product:
             clear_state(uid); send(chat_id,"❌ الحساب لم يعد ضمن منتجاتك. لم يتم تعديل أي شيء."); return
         result=update_product_field_atomic(pid,"desc",description)
