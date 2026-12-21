@@ -78,6 +78,9 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
         self.assertIn("السعر", args[2])
         self.assertNotIn("سعر المزود", args[2])
         self.assertNotIn("price_usd", args[2])
+        self.assertTrue(args[3][0][0]["callback_data"].startswith("bp_buy:22:v1234567"))
+        self.assertIn("Buy now", args[3][0][0]["text"])
+        self.assertIn("82.00", args[3][0][0]["text"])
         self.assertEqual(args[3][-1][0]["callback_data"], "bp_cat_page:1:v1234567:provider_chatgpt")
 
 
