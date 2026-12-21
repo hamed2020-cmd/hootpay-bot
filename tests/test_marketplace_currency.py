@@ -271,7 +271,7 @@ class MarketplaceCurrencyTests(unittest.TestCase):
             })
 
     def test_my_orders_never_delivers_account_credentials_in_group_chats(self):
-        user = {"orders": [{"account_sale": True}]}
+        user = {"orders": [{"account_sale": True}], "telegram_language_code": "ar"}
         pending = [{"oid": "account-order", "uid": "buyer", "account_sale": True}]
         with patch.object(bot, "is_country_confirmed", return_value=True), \
              patch.object(bot, "get_user", return_value=user), \
@@ -449,7 +449,7 @@ class MarketplaceCurrencyTests(unittest.TestCase):
             "escrow_until": 9999999999,
         }
         user = {"id": "buyer-1", "topup": 0, "earnings": 0, "held": 100,
-                "orders": [], "wallet_currency": "EGP"}
+                "orders": [], "wallet_currency": "EGP", "telegram_language_code": "ar"}
         with patch.object(bot, "is_country_confirmed", return_value=True), \
              patch.object(bot, "get_user", return_value=user), \
              patch.object(bot, "get_list", side_effect=lambda key: [order] if key == "hootpay:pending_orders" else []), \
