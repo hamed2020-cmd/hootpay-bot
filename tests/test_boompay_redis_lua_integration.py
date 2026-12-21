@@ -31,7 +31,6 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
         self.pending_key = self.prefix + ":pending"
         self.catalog_key = self.prefix + ":catalog"
         self.history_key = self.prefix + ":history"
-        self.profit_key = self.prefix + ":profit"
         self.marker_key = self.prefix + ":settlement"
         self.client.set(self.user_key, json.dumps({
             "topup": 100, "earnings": 50, "held": 0, "orders": [],
@@ -40,7 +39,7 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
         self.client.set(self.pending_key, "[]")
         self.client.set(self.catalog_key, json.dumps({"version": "v1"}))
         self.addCleanup(self.client.delete, self.user_key, self.pending_key,
-                        self.catalog_key, self.history_key, self.profit_key, self.marker_key)
+                        self.catalog_key, self.history_key, self.marker_key)
 
     def reserve(self, oid="order-1"):
         product = {
@@ -59,8 +58,8 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
 
     def settle(self, oid, action, reference="provider-ref", delivery="secret"):
         return self.client.eval(
-            bot.BOOMPAY_SETTLE_LUA, 5,
-            self.marker_key, self.pending_key, self.user_key, self.history_key, self.profit_key, self.profit_key,
+            bot.BOOMPAY_SETTLE_LUA, 4,
+            self.marker_key, self.pending_key, self.user_key, self.history_key, self.profit_key,
             oid, action, reference, delivery, "2000", "manual",
         )
 
@@ -261,8 +260,8 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
         self.client.set(self.pending_key, json.dumps(pending))
 
         result = self.client.eval(
-            bot.BOOMPAY_SETTLE_LUA, 5,
-            self.marker_key, self.pending_key, self.user_key, self.history_key, self.profit_key,
+            bot.BOOMPAY_SETTLE_LUA, 4,
+            self.marker_key, self.pending_key, self.user_key, self.history_key,
             "order-1", "completed", "BP-123", "encrypted-delivery",
             "2000", "system", "BP-123",
         )
@@ -276,8 +275,8 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
     def test_definite_initial_qstash_rejection_can_refund_before_provider_submission(self):
         self.reserve()
         result = self.client.eval(
-            bot.BOOMPAY_SETTLE_LUA, 5,
-            self.marker_key, self.pending_key, self.user_key, self.history_key, self.profit_key,
+            bot.BOOMPAY_SETTLE_LUA, 4,
+            self.marker_key, self.pending_key, self.user_key, self.history_key,
             "order-1", "rejected", "QSTASH_INITIAL_SCHEDULE_REJECTED",
             "", "2000", "system", "",
         )
@@ -296,20 +295,20 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
         self.client.set(self.pending_key, json.dumps(pending))
 
         wrong_code = self.client.eval(
-            bot.BOOMPAY_SETTLE_LUA, 5,
-            self.marker_key, self.pending_key, self.user_key, self.history_key, self.profit_key,
+            bot.BOOMPAY_SETTLE_LUA, 4,
+            self.marker_key, self.pending_key, self.user_key, self.history_key,
             "order-1", "rejected", "FAILED", "", "2000", "system", "BP-OTHER",
         )
         self.assertEqual(wrong_code, -5)
         wrong_status = self.client.eval(
-            bot.BOOMPAY_SETTLE_LUA, 5,
-            self.marker_key, self.pending_key, self.user_key, self.history_key, self.profit_key,
+            bot.BOOMPAY_SETTLE_LUA, 4,
+            self.marker_key, self.pending_key, self.user_key, self.history_key,
             "order-1", "completed", "BP-123", "encrypted-delivery", "2000", "system", "BP-123",
         )
         self.assertEqual(wrong_status, -4)
         correct = self.client.eval(
-            bot.BOOMPAY_SETTLE_LUA, 5,
-            self.marker_key, self.pending_key, self.user_key, self.history_key, self.profit_key,
+            bot.BOOMPAY_SETTLE_LUA, 4,
+            self.marker_key, self.pending_key, self.user_key, self.history_key,
             "order-1", "rejected", "FAILED", "", "2000", "system", "BP-123",
         )
         self.assertEqual(correct, 1)
@@ -329,8 +328,8 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
 
                 self.assertEqual(
                     self.client.eval(
-                        bot.BOOMPAY_SETTLE_LUA, 5,
-                        self.marker_key, self.pending_key, self.user_key, self.history_key, self.profit_key,
+                        bot.BOOMPAY_SETTLE_LUA, 4,
+                        self.marker_key, self.pending_key, self.user_key, self.history_key,
                         "order-1", "rejected", "manual-refund", "", "2000", "manual",
                     ),
                     -4,
@@ -359,8 +358,8 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
                 pending[0]["provider_order_status"] = status
                 self.client.set(self.pending_key, json.dumps(pending))
                 result = self.client.eval(
-                    bot.BOOMPAY_SETTLE_LUA, 5,
-                    self.marker_key, self.pending_key, self.user_key, self.history_key, self.profit_key,
+                    bot.BOOMPAY_SETTLE_LUA, 4,
+                    self.marker_key, self.pending_key, self.user_key, self.history_key,
                     "order-1", "rejected", "manual-confirmed-" + status, "", "2000", "manual",
                 )
                 self.assertEqual(result, 1)
@@ -387,8 +386,8 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
         self.client.set(self.pending_key, json.dumps(pending))
 
         result = self.client.eval(
-            bot.BOOMPAY_SETTLE_LUA, 5,
-            self.marker_key, self.pending_key, self.user_key, self.history_key, self.profit_key,
+            bot.BOOMPAY_SETTLE_LUA, 4,
+            self.marker_key, self.pending_key, self.user_key, self.history_key,
             "order-1", "completed", "BP-WRONG", "encrypted-delivery", "2000", "manual",
         )
         self.assertEqual(result, -5)
@@ -410,8 +409,8 @@ class BoomPayRedisLuaIntegrationTests(unittest.TestCase):
         self.client.set(self.pending_key, json.dumps(pending))
 
         result = self.client.eval(
-            bot.BOOMPAY_SETTLE_LUA, 5,
-            self.marker_key, self.pending_key, self.user_key, self.history_key, self.profit_key,
+            bot.BOOMPAY_SETTLE_LUA, 4,
+            self.marker_key, self.pending_key, self.user_key, self.history_key,
             "order-1", "completed", "BP-123", "encrypted-delivery", "2000", "manual",
         )
         self.assertEqual(result, 1)
