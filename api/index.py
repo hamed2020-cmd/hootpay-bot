@@ -549,6 +549,22 @@ def format_currency_amount(amount, currency):
     return f"{float(amount):,.2f} {symbol}"
 
 
+def product_price_label(product, viewer_uid=None):
+    currency = str(product.get('price_currency') or 'EGP').upper()
+    if currency not in ('EGP', 'USD'):
+        currency = 'EGP'
+    label = format_currency_amount(product.get('price', 0), currency)
+    viewer_currency = get_user_currency(viewer_uid) if viewer_uid is not None else None
+    if viewer_currency and viewer_currency != currency:
+        quote = get_usd_egp_rate_cached()
+        converted = convert_marketplace_amount(product.get('price', 0), currency, viewer_currency, quote['rate']) if quote else None
+        if converted is not None:
+            label += " (حوالي " + format_currency_amount(converted, viewer_currency) + ")"
+        else:
+            label += " (التحويل غير متاح مؤقتًا)"
+    return label
+
+
 def is_egyptian_user(uid):
     """Allow withdrawal features only for country-confirmed Egyptian accounts."""
     try:
@@ -2172,7 +2188,8 @@ def cats_kb():
 def product_card(p, show_admin=False):
     status="🟢 متوفر" if p["stock"]>0 else "🔴 نفذ"
     admin_info = f"\n🆔 <b>ID المنتج:</b> {esc(p['id'])}\n👤 <b>صاحبه:</b> {seller_label(p)}" if show_admin else ""
-    return f"━━━━━━━━━━━━━━\n{esc(p['emoji'])} <b>{esc(p['name'])}</b>\n━━━━━━━━━━━━━━\n\n💰 <b>السعر:</b> {esc(p['price'])} ج\n📦 <b>المخزون:</b> {esc(p['stock'])}  |  {status}\n📂 <b>القسم:</b> {esc(p['cat'])}{admin_info}\n\n📝 <b>الوصف:</b>\n{esc(p['desc'])}\n\n⚠ <b>تنبيه:</b>\nتأكد قبل الشراء، والاستلام عن طريق الدعم {SUPPORT}"
+    price_label = product_price_label(p)
+    return f"━━━━━━━━━━━━━━\n{esc(p['emoji'])} <b>{esc(p['name'])}</b>\n━━━━━━━━━━━━━━\n\n💰 <b>السعر:</b> {esc(price_label)}\n📦 <b>المخزون:</b> {esc(p['stock'])}  |  {status}\n📂 <b>القسم:</b> {esc(p['cat'])}{admin_info}\n\n📝 <b>الوصف:</b>\n{esc(p['desc'])}\n\n⚠ <b>تنبيه:</b>\nتأكد قبل الشراء، والاستلام عن طريق الدعم {SUPPORT}"
 
 
 def _qstash_configuration_ready():
@@ -3082,13 +3099,13 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         cat=data[4:]; kb=[]
         for p in [x for x in get_products() if x["cat"]==cat]:
             st="🟢" if p["stock"]>0 else "🔴"
-            kb.append([{"text":f"{st} {p['emoji']} {esc(p['name'])} - {esc(p['price'])} ج","callback_data":f"prod:{p['id']}"}])
+            kb.append([{"text":f"{st} {p['emoji']} {esc(p['name'])} - {esc(product_price_label(p, uid))}","callback_data":f"prod:{p['id']}"}])
         kb.append([{"text":"⬅ الأقسام","callback_data":"menu_shop"}])
         edit(chat_id, msg_id, f"📂 <b>{CAT_EMOJI.get(cat,'📦')} {esc(cat)}</b>", kb)
     elif data.startswith("prod:"):
         pid=data[5:]; p=next((x for x in get_products() if x["id"]==pid), None)
         if not p: return
-        edit(chat_id, msg_id, product_card(p), [[{"text":"🛒 شراء الآن","callback_data":f"buy:{pid}"}],[{"text":"⬅ رجوع","callback_data":f"cat:{p['cat']}"}]])
+        edit(chat_id, msg_id, product_card(p, viewer_uid=uid), [[{"text":"🛒 شراء الآن","callback_data":f"buy:{pid}"}],[{"text":"⬅ رجوع","callback_data":f"cat:{p['cat']}"}]])
     elif data.startswith("buy:"):
         if not redis or REDIS_DOWN:
             edit(chat_id, msg_id, "⚠️ الشراء متوقف مؤقتًا لحماية الأرصدة. قاعدة البيانات غير متاحة، حاول لاحقًا."); return
@@ -3152,7 +3169,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         product=None
         if action=="accept":
             cat=find_cat(pending.get("platform",""), include_hidden=True) or pending.get("platform","TikTok")
-            product={"id":"u"+uuid.uuid4().hex[:12],"name":f"{cat} - {pending.get('desc','حساب')[:25]}","cat":cat,"price":float(pending.get("price",100)),"stock":1,"desc":pending.get("desc",""),"emoji":cat_emoji(cat),"seller":str(pending["uid"]),"seller_platform":pending.get("platform",""),"seller_username":pending.get("username","")}
+            product={"id":"u"+uuid.uuid4().hex[:12],"name":f"{cat} - {pending.get('desc','حساب')[:25]}","cat":cat,"price":float(pending.get("price",100)),"price_currency":pending.get("price_currency") or "EGP","stock":1,"desc":pending.get("desc",""),"emoji":cat_emoji(cat),"seller":str(pending["uid"]),"seller_platform":pending.get("platform",""),"seller_username":pending.get("username","")}
         result=review_pending_sell_atomic(oid, action, product)
         if result==1:
             send(str(pending["uid"]), "✅ تم قبول حسابك ونزوله في المتجر." if action=="accept" else "❌ تم رفض حسابك.")
@@ -3528,12 +3545,12 @@ def handle_text(uid, chat_id, text, chat_type=""):
     elif step=="sell_price":
         price=valid_amount(text)
         if price is None: send(chat_id, "اكتب رقم أكبر من صفر"); return
-        st["price"]=price; st["step"]="sell_desc"; save_state(uid, st); send(chat_id, "✅ تمام.\n\n<b>6/6 - وصف الحساب؟</b>")
+        st["price"]=price; st["step"]="sell_desc"; save_state(uid, st); send(chat_id, f"✅ تمام.\n\nالسعر بعملة محفظتك: {esc(get_user_currency(uid) or 'غير متاحة')}\n<b>6/6 - وصف الحساب؟</b>")
     elif step=="sell_desc":
-        if not can_user_sell(uid):
-            clear_state(uid); send(chat_id, "⚠️ لم يعد حسابك مؤهلًا للبيع وفق إعدادات البلد الحالية."); return
+        if not can_user_sell(uid) or not get_user_currency(uid):
+            clear_state(uid); send(chat_id, "⚠️ لم يعد حسابك مؤهلًا للبيع أو تعذر تحديد عملة محفظتك."); return
         st["desc"]=text.strip()[:300]
-        item={"oid":uuid.uuid4().hex[:16],"uid":uid,"platform":st.get("platform",""),"username":st.get("username",""),"password":st.get("password",""),"recovery":st.get("recovery",""),"price":st.get("price",100),"desc":st.get("desc","")}
+        item={"oid":uuid.uuid4().hex[:16],"uid":uid,"platform":st.get("platform",""),"username":st.get("username",""),"password":st.get("password",""),"recovery":st.get("recovery",""),"price":st.get("price",100),"price_currency":get_user_currency(uid),"desc":st.get("desc","")}
         sell_result=submit_pending_sell_atomic(item)
         if sell_result != 1:
             if sell_result == -1:
