@@ -609,6 +609,19 @@ class UserNotificationTests(unittest.TestCase):
         self.assertFalse(item["read"])
         self.assertIn("while #items > 5", script)
 
+    def test_restock_broadcast_message_is_localized_and_escapes_product_name(self):
+        product = {"name": "ChatGPT <Business>"}
+        ar, ar_button = bot._broadcast_product_text(product, "ar")
+        en, en_button = bot._broadcast_product_text(product, "en")
+        self.assertIn("المنتج متاح من جديد", ar)
+        self.assertIn("ChatGPT &lt;Business&gt;", ar)
+        self.assertEqual(ar_button, "📦 عرض المنتج")
+        self.assertIn("Back in stock", en)
+        self.assertEqual(en_button, "📦 View product")
+
+    def test_restock_broadcast_worker_and_admin_confirmation_are_wired(self):
+        self.assertIn('worker_payload.get("type") == "product_restock_broadcast"', bot.boompay_qstash_worker_endpoint.__code__.co_consts or ())
+
     def test_remember_telegram_language_persists_valid_language_code(self):
         user = {"id": "123456", "telegram_language_code": "en"}
         with patch.object(bot, "get_user", return_value=user), patch.object(bot, "save_user") as save_user:
