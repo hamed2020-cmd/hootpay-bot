@@ -3733,7 +3733,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ الشراء متوقف مؤقتًا لحماية الأرصدة. قاعدة البيانات غير متاحة، حاول لاحقًا."); return
         pid=data[4:]
         selected_product=next((p for p in get_products() if str(p.get("id"))==str(pid)),None)
-        if selected_product and selected_product.get("seller") and selected_product.get("seller_platform") and chat_type!="private":
+        if selected_product and selected_product.get("seller") and (selected_product.get("seller_platform") or selected_product.get("account_credentials_enc")) and chat_type!="private":
             edit(chat_id,msg_id,"🔒 شراء الحسابات واستلام بيانات الدخول متاحان في المحادثة الخاصة مع البوت فقط."); return
         order, error=purchase_product_atomic(uid, pid, uuid.uuid4().hex[:16])
         if error:
