@@ -7404,6 +7404,11 @@ def boompay_qstash_worker_endpoint():
     if isinstance(worker_payload,dict) and worker_payload.get("type")=="marketplace_account_escrow":
         result=process_marketplace_account_escrow_order(str(worker_payload.get("oid","")))
         return jsonify(result),(200 if result.get("ok") else 503)
+    if isinstance(worker_payload, dict) and worker_payload.get("type") == "product_restock_broadcast":
+        result = process_product_restock_broadcast(
+            str(worker_payload.get("job_id", "")), worker_payload.get("cursor", 0)
+        )
+        return jsonify(result), (200 if result.get("ok") else 503)
     result = run_boompay_worker(limit=5)
     if not result.get("ok"):
         return jsonify(result), 503
