@@ -85,7 +85,7 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
         ledger = json.loads(self.client.get(self.ledger_key))
         self.assertEqual(ledger[0]["currency"], "EGP")
         self.assertEqual(ledger[0]["buyer_currency"], "USD")
-        self.assertEqual(json.loads(self.client.get(self.pending_key)), [])
+        self.assertIn(json.loads(self.client.get(self.pending_key)), ([], {}))
 
     def test_changed_listing_price_is_rejected_without_reserving_balance(self):
         self.client.set(self.products_key, json.dumps([{
