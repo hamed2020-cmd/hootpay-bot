@@ -473,12 +473,41 @@ def is_country_confirmed(uid):
     except Exception: return False
 
 def is_egyptian_user(uid):
-    """Allow seller and withdrawal features only for country-confirmed Egyptian accounts."""
+    """Allow withdrawal features only for country-confirmed Egyptian accounts."""
     try:
         user = get_user(uid)
         return user.get('country_confirmed') is True and str(user.get('country_code', '')).upper() == 'EG'
     except Exception:
         return False
+
+
+def get_marketplace_selling_scope():
+    """Return 'egypt_only' by default; unknown or unavailable settings fail closed."""
+    if not redis or REDIS_DOWN:
+        return 'egypt_only'
+    try:
+        value = redis.get('hootpay:settings:marketplace_selling_scope')
+        if isinstance(value, bytes): value = value.decode('utf-8')
+        return value if value in ('egypt_only', 'all') else 'egypt_only'
+    except Exception:
+        return 'egypt_only'
+
+
+def save_marketplace_selling_scope(scope):
+    if scope not in ('egypt_only', 'all') or not redis or REDIS_DOWN:
+        return False
+    try:
+        redis.set('hootpay:settings:marketplace_selling_scope', scope)
+        return True
+    except Exception:
+        return False
+
+
+def can_user_sell(uid):
+    if not is_country_confirmed(uid):
+        return False
+    scope = get_marketplace_selling_scope()
+    return scope == 'all' or is_egyptian_user(uid)
 
 
 def country_confirmation_page():
@@ -2382,6 +2411,7 @@ def admin_panel(chat_id):
         [{"text":f"بيع معلق ({len(ps)})","callback_data":"admin_sell"},{"text":f"شحن معلق ({len(pt)})","callback_data":"admin_topup"}],
         [{"text":f"سحب معلق ({len(pw)})","callback_data":"admin_withdraw"},{"text":"➕ إضافة خدمة","callback_data":"admin_add"}],
         [{"text":f"💸 عمولة السوق: {get_marketplace_commission_rate():g}%","callback_data":"admin_commission"}],
+        [{"text":f"🌍 البيع: {'لجميع الدول' if get_marketplace_selling_scope() == 'all' else 'للمصريين فقط'} — تغيير","callback_data":"admin_sell_scope_toggle"}],
         [{"text":"🗂 تصنيف منتجات المتجر","callback_data":"admin_boompay_categories"}],
         [{"text":"🔐 إعدادات مزود BoomPay","callback_data":"admin_boompay"}],
         [{"text":"🔍 بحث ب ID مستخدم","callback_data":"admin_search"}],
@@ -2957,6 +2987,14 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         pid=data[11:]; save_state(uid, {"step":"edit_desc","pid":pid}); edit(chat_id, msg_id, "ابعت الوصف الجديد:")
     elif data=="admin_search":
         save_state(uid, {"step":"search_user"}); edit(chat_id, msg_id, "🔍 ابعت ID المستخدم اللي عايز تشوف منتجاته:\n\nالمستخدم بيلاقي الـ ID بتاعه في 👤 حسابي")
+    elif data=="admin_sell_scope_toggle":
+        current = get_marketplace_selling_scope()
+        target = 'egypt_only' if current == 'all' else 'all'
+        if not save_marketplace_selling_scope(target):
+            edit(chat_id, msg_id, "⚠️ تعذر حفظ إعداد البيع في قاعدة البيانات. لم يتم تغيير الوضع.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+            return
+        label = 'المصريون فقط' if target == 'egypt_only' else 'جميع الدول'
+        edit(chat_id, msg_id, f"✅ تم تغيير نطاق البيع إلى: <b>{label}</b>.\n\nالسحب ما زال للمصريين فقط، والشراء متاح للجميع.", [[{"text":"🔄 تغيير نطاق البيع مرة أخرى","callback_data":"admin_sell_scope_toggle"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
     elif data=="admin_back": admin_panel(chat_id)
     elif data=="menu_shop":
         kb=cats_kb()
@@ -2995,7 +3033,9 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data in ("topup_vod","topup_ets"):
         method="فودافون كاش" if data=="topup_vod" else "اتصالات كاش"; num=VOD_NUMBER if data=="topup_vod" else ETS_NUMBER; save_state(uid, {"step":"topup_amount","method":method}); edit(chat_id, msg_id, f"حول على الرقم ده:\n{num}\n\nاكتب المبلغ اللي عايز تشحنه بـ {method}:")
     elif data=="menu_sell":
-        if not is_egyptian_user(uid): edit(chat_id, msg_id, "🇪🇬 خدمة بيع الحسابات متاحة حاليًا للمستخدمين المصريين فقط."); return
+        if not can_user_sell(uid):
+            scope_message = "🇪🇬 خدمة بيع الحسابات متاحة للمصريين فقط حاليًا." if get_marketplace_selling_scope() == 'egypt_only' else "⚠️ لازم تأكد دولة حسابك قبل استخدام البيع."
+            edit(chat_id, msg_id, scope_message); return
         save_state(uid, {"step":"sell_platform"}); edit(chat_id, msg_id, "💸 <b>بيع حساب</b>\n\n<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>\nمثال: TikTok / Canva / Netflix")
     elif data=="menu_withdraw":
         if not is_egyptian_user(uid): edit(chat_id, msg_id, "🇪🇬 السحب متاح للمستخدمين المصريين فقط حاليًا عبر فودافون كاش واتصالات كاش."); return
@@ -3142,7 +3182,9 @@ def handle_text(uid, chat_id, text, chat_type=""):
     if text in ("👤 حسابي","حسابي"):
         u=get_user(uid); send(chat_id, f"👤 <b>حسابك</b>\n🆔 {esc(uid)}\n🟣 {esc(u['topup'])} ج\n🟢 {esc(u['earnings'])} ج\n🔒 محجوز: {esc(u.get('held',0))} ج"); return
     if text in ("💸 بيع","بيع"):
-        if not is_egyptian_user(uid): send(chat_id, "🇪🇬 خدمة بيع الحسابات متاحة حاليًا للمستخدمين المصريين فقط."); return
+        if not can_user_sell(uid):
+            scope_message = "🇪🇬 خدمة بيع الحسابات متاحة للمصريين فقط حاليًا." if get_marketplace_selling_scope() == 'egypt_only' else "⚠️ لازم تأكد دولة حسابك قبل استخدام البيع."
+            send(chat_id, scope_message); return
         save_state(uid, {"step":"sell_platform"}); send(chat_id, "💸 <b>بيع حساب</b>\n\n<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>\nمثال: TikTok / Canva / Netflix"); return
     if text in ("➕ شحن","شحن"): send(chat_id, "➕ <b>شحن رصيد</b>", [[{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}]]); return
     if text in ("🏧 سحب","سحب"):
@@ -3150,9 +3192,13 @@ def handle_text(uid, chat_id, text, chat_type=""):
         save_state(uid, {"step":"withdraw_amount"}); send(chat_id, "🏧 اكتب المبلغ:"); return
     if text in ("🆘 الدعم","الدعم"): send(chat_id, f"🆘 الدعم: {SUPPORT}"); return
     st=get_state(uid); step=st.get("step")
-    if step and (step.startswith("withdraw_") or step.startswith("sell_")) and not is_egyptian_user(uid):
+    if step and step.startswith("withdraw_") and not is_egyptian_user(uid):
         clear_state(uid)
-        send(chat_id, "🇪🇬 البيع والسحب متاحان للمستخدمين المصريين فقط حاليًا. الشراء متاح لجميع الدول.")
+        send(chat_id, "🇪🇬 السحب متاح للمستخدمين المصريين فقط حاليًا.")
+        return
+    if step and step.startswith("sell_") and not can_user_sell(uid):
+        clear_state(uid)
+        send(chat_id, "🇪🇬 البيع متاح للمصريين فقط حاليًا، أو تأكد من دولة حسابك.")
         return
     if not step: send(chat_id, "استخدم القائمة بالأسفل."); return
     if step=="boompay_customer_data":
@@ -3401,8 +3447,8 @@ def handle_text(uid, chat_id, text, chat_type=""):
         if price is None: send(chat_id, "اكتب رقم أكبر من صفر"); return
         st["price"]=price; st["step"]="sell_desc"; save_state(uid, st); send(chat_id, "✅ تمام.\n\n<b>6/6 - وصف الحساب؟</b>")
     elif step=="sell_desc":
-        if not is_egyptian_user(uid):
-            clear_state(uid); send(chat_id, "🇪🇬 بيع الحسابات متاح للمستخدمين المصريين فقط."); return
+        if not can_user_sell(uid):
+            clear_state(uid); send(chat_id, "⚠️ لم يعد حسابك مؤهلًا للبيع وفق إعدادات البلد الحالية."); return
         st["desc"]=text.strip()[:300]
         item={"oid":uuid.uuid4().hex[:16],"uid":uid,"platform":st.get("platform",""),"username":st.get("username",""),"password":st.get("password",""),"recovery":st.get("recovery",""),"price":st.get("price",100),"desc":st.get("desc","")}
         sell_result=submit_pending_sell_atomic(item)
