@@ -618,6 +618,33 @@ def format_currency_amount(amount, currency):
     return f"{value:,.2f} {symbol}"
 
 
+def localized_boompay_action_labels(uid, item):
+    """Return translated BoomPay action labels and the viewer's confirmed wallet price."""
+    try:
+        user = get_user(str(uid))
+        language = str(user.get("telegram_language_code") or "en").lower().split("-", 1)[0]
+    except Exception:
+        language = "en"
+    labels = {
+        "ar": ("🛒 شراء الآن", "⬅️ رجوع للقسم"),
+        "en": ("🛒 Buy now", "⬅️ Back to category"),
+        "fr": ("🛒 Acheter", "⬅️ Retour à la catégorie"),
+        "es": ("🛒 Comprar ahora", "⬅️ Volver a la categoría"),
+        "de": ("🛒 Jetzt kaufen", "⬅️ Zur Kategorie"),
+        "tr": ("🛒 Şimdi satın al", "⬅️ Kategoriye dön"),
+        "pt": ("🛒 Comprar agora", "⬅️ Voltar à categoria"),
+        "ru": ("🛒 Купить", "⬅️ Назад к категории"),
+    }
+    currency = get_user_currency(uid)
+    if currency not in ("EGP", "USD"):
+        return None, None
+    price = boompay_display_price(item, uid)
+    if not price or "غير متاح" in price or "not available" in price.lower():
+        return None, None
+    buy, back = labels.get(language, labels["en"])
+    return buy + " • " + price, back
+
+
 def product_price_label(product, viewer_uid=None):
     currency = str(product.get('price_currency') or 'EGP').upper()
     if currency not in ('EGP', 'USD'):
@@ -7813,10 +7840,16 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             "",
             "⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة.",
         ])
-        edit(chat_id, msg_id, "\n".join(detail_lines), [
-            [{"text":"🛒 شراء الآن","callback_data":f"bp_buy:{index}:{version}"}],
-            [{"text":"⬅️ رجوع للقسم","callback_data":f"bp_cat_page:{page}:{version}:{category}" if category != "all" else "menu_shop"}],
-        ])
+        buy_label, back_label = localized_boompay_action_labels(uid, item)
+        if not buy_label:
+            edit(chat_id, msg_id, "\n".join(detail_lines) + "\n\n⚠️ تعذر تحديد عملة حسابك أو سعر التحويل. لم يتم عرض زر شراء بسعر غير مؤكد.",
+                 [[{"text":"⬅️ رجوع للقسم","callback_data":f"bp_cat_page:{page}:{version}:{category}" if category != "all" else "menu_shop","style":"primary"}]])
+            return
+        product_keyboard = [
+            [{"text": buy_label, "callback_data": f"bp_buy:{index}:{version}", "style": "success"}],
+            [{"text": back_label, "callback_data": f"bp_cat_page:{page}:{version}:{category}" if category != "all" else "menu_shop", "style": "primary"}],
+        ]
+        edit(chat_id, msg_id, "\n".join(detail_lines), product_keyboard)
     elif data.startswith("bp_buy:"):
         if chat_type != "private":
             edit(chat_id,msg_id,"⚠️ إتمام الطلب وإدخال البيانات متاحان في المحادثة الخاصة مع البوت فقط لحماية بياناتك."); return
