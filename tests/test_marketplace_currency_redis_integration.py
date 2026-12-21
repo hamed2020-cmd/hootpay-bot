@@ -111,6 +111,83 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
         self.assertEqual(buyer["earnings"], 5)
         self.assertEqual(buyer["held"], 0)
 
+    def account_purchase(self, order_id="account-order", now=1000):
+        self.client.set(self.products_key, json.dumps([{
+            "id": "p1", "name": "Facebook account", "price": 100,
+            "price_currency": "EGP", "stock": 1, "seller": "seller",
+            "seller_platform": "Facebook", "account_code": "ACC-123",
+            "account_credentials_enc": "encrypted-credentials"
+        }]))
+        raw = self.client.eval(
+            bot.MARKETPLACE_PURCHASE_LUA, 4,
+            self.buyer_key, self.products_key, self.pending_key, self.seller_key,
+            "buyer", "p1", order_id, "10", "USD", "50", "2026-12-21",
+            "EGP", "seller", "100", str(now),
+        )
+        return json.loads(raw)
+
+    def settle_account(self, order, action="done", now=87400, force="0"):
+        gross = float(order["seller_gross"])
+        buyer_amount = float(order["price"])
+        fee = round(gross * 0.10, 2)
+        seller_net = round(gross - fee, 2)
+        buyer_order = {
+            "name": order["name"], "price": buyer_amount, "currency": "USD",
+            "status": "done", "account_sale": True,
+            "account_code": order["account_code"],
+            "account_delivery_enc": order["account_delivery_enc"],
+        }
+        return self.client.eval(
+            bot.MARKETPLACE_SETTLEMENT_LUA, 7,
+            self.marker_key, self.buyer_key, self.seller_key,
+            self.commission_key, self.ledger_key, self.products_key, self.pending_key,
+            order["oid"], action, str(gross), "10", str(fee), str(seller_net),
+            json.dumps(buyer_order), str(order["use_top"]), str(order["use_earn"]),
+            str(buyer_amount), order["pid"], order["seller"], str(now),
+            order["uid"], order["seller_currency"], order["buyer_currency"],
+            str(order["fx_rate"]), force,
+        )
+
+    def test_account_escrow_blocks_release_before_24_hours(self):
+        order = self.account_purchase(now=1000)
+        self.assertTrue(order["account_sale"])
+        self.assertEqual(order["escrow_until"], 87400)
+        self.assertEqual(order["escrow_status"], "held")
+        self.assertEqual(self.settle_account(order, now=87400 - 1), -9)
+        buyer = json.loads(self.client.get(self.buyer_key))
+        seller = json.loads(self.client.get(self.seller_key))
+        self.assertEqual(buyer["held"], 2)
+        self.assertEqual(seller["earnings"], 0)
+        self.assertEqual(len(json.loads(self.client.get(self.pending_key))), 1)
+
+    def test_account_dispute_atomically_blocks_automatic_release_until_admin_resolution(self):
+        order = self.account_purchase(now=1000)
+        reported = self.client.eval(
+            bot.MARKETPLACE_ACCOUNT_DISPUTE_LUA, 1, self.pending_key,
+            order["oid"], "buyer", "2000",
+        )
+        self.assertEqual(reported, 1)
+        self.assertEqual(self.settle_account(order, now=90000), -8)
+        self.assertEqual(self.settle_account(order, now=90000, force="1"), 1)
+        buyer = json.loads(self.client.get(self.buyer_key))
+        seller = json.loads(self.client.get(self.seller_key))
+        self.assertEqual(buyer["held"], 0)
+        self.assertEqual(seller["earnings"], 90)
+        self.assertEqual(buyer["orders"][0]["account_delivery_enc"], "encrypted-credentials")
+
+    def test_disputed_account_refund_does_not_restock_exposed_credentials(self):
+        order = self.account_purchase(now=1000)
+        self.assertEqual(self.client.eval(
+            bot.MARKETPLACE_ACCOUNT_DISPUTE_LUA, 1, self.pending_key,
+            order["oid"], "buyer", "2000",
+        ), 1)
+        self.assertEqual(self.settle_account(order, action="rejected", now=3000, force="1"), 1)
+        buyer = json.loads(self.client.get(self.buyer_key))
+        product = json.loads(self.client.get(self.products_key))[0]
+        self.assertEqual(buyer["held"], 0)
+        self.assertEqual(buyer["earnings"], 5)
+        self.assertEqual(product["stock"], 0)
+
     def test_withdrawal_lua_enforces_admin_scope_and_currency(self):
         user_key = self.prefix + ":withdraw-user"
         pending_key = self.prefix + ":withdraw-pending"
