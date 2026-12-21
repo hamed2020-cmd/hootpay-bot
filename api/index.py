@@ -2743,7 +2743,9 @@ def tg(m,d):
     except Exception:
         return False
 def bottom_keyboard(uid):
-    rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":"🔔 إشعاراتي"}],[{"text":"👤 الحسابات"},{"text":"📦 منتجاتي"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"}],[{"text":"💸 بيع"},{"text":"➕ شحن"}]]
+    unread = unread_user_notification_count(uid)
+    notification_label = f"🔔 إشعاراتي ({unread})" if unread > 0 else "🔔 إشعاراتي"
+    rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":notification_label}],[{"text":"👤 الحسابات"},{"text":"📦 منتجاتي"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"}],[{"text":"💸 بيع"},{"text":"➕ شحن"}]]
     if can_access_withdrawal(uid):
         rows[-1].append({"text":"🏧 سحب"})
     rows[-1].append({"text":"🆘 الدعم"})
@@ -6886,6 +6888,12 @@ def get_user_notifications(uid):
     value = db_get(user_notifications_key(uid), [])
     return value if isinstance(value, list) else []
 
+def unread_user_notification_count(uid):
+    return sum(
+        1 for item in get_user_notifications(uid)
+        if isinstance(item, dict) and item.get("read") is not True
+    )
+
 def add_user_notification(uid, message, sender_uid=None):
     if not redis or REDIS_DOWN:
         return False
@@ -6942,7 +6950,7 @@ def show_user_notifications(chat_id, uid, page=0, message_id=None):
         body = "🔔 <b>صندوق الإشعارات</b>\\n\\nلا توجد إشعارات حتى الآن."
         keyboard = [[{"text": "⬅ لوحة الأدمن" if is_admin(uid) else "🏠 القائمة", "callback_data": "admin_back" if is_admin(uid) else "notifications_close"}]]
     else:
-        unread = sum(1 for item in notifications if isinstance(item, dict) and not item.get("read"))
+        unread = unread_user_notification_count(uid)
         body = f"🔔 <b>إشعاراتك</b> — غير المقروء: {unread}\\nاختر إشعارًا لعرضه:"
         keyboard = []
         for item in visible:
@@ -6978,19 +6986,24 @@ def show_user_notification(chat_id, uid, notification_id, page=0, message_id=Non
         else:
             send(chat_id, text_value, [[{"text": "⬅ الإشعارات", "callback_data": f"notifications_page:{page}","style":"primary"}]])
         return
+    marked_read = False
     if not item.get("read"):
-        mark_user_notification_read(uid, notification_id)
+        marked_read = mark_user_notification_read(uid, notification_id)
     stamp = int(item.get("created_at") or 0)
     date_label = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(stamp)) if stamp > 0 else "وقت غير محدد"
     body = "🔔 <b>رسالة من إدارة Hoot Pay</b>\\n" + esc(date_label) + "\\n\\n" + esc(item.get("message", ""))
     keyboard = [[{"text": "⬅️ رجوع للإشعارات", "callback_data": f"notifications_page:{page}","style":"primary"}]]
     if message_id is not None:
         edit(chat_id, message_id, body, keyboard)
+        if marked_read:
+            send(chat_id, "✅ تم تحديث حالة الإشعار.")
     else:
         send(chat_id, body, keyboard)
 
 def bottom_keyboard(uid):
-    rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":"🔔 إشعاراتي"}],[{"text":"👤 الحسابات"},{"text":"📦 منتجاتي"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"}],[{"text":"💸 بيع"},{"text":"➕ شحن"}]]
+    unread = unread_user_notification_count(uid)
+    notification_label = f"🔔 إشعاراتي ({unread})" if unread > 0 else "🔔 إشعاراتي"
+    rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":notification_label}],[{"text":"👤 الحسابات"},{"text":"📦 منتجاتي"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"}],[{"text":"💸 بيع"},{"text":"➕ شحن"}]]
     if can_access_withdrawal(uid):
         rows[-1].append({"text":"🏧 سحب"})
     rows[-1].append({"text":"🆘 الدعم"})
@@ -8788,8 +8801,11 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             send(chat_id, "⚠️ تعذر حفظ الإشعار في صندوق المستخدم. لم يتم الإرسال.")
             return
         clear_state(uid)
-        delivered = send(target, "🔔 <b>رسالة من إدارة Hoot Pay</b>\\n\\n" + esc(message),
-                         [[{"text": "🔔 فتح صندوق الإشعارات", "callback_data": "notifications_list"}]])
+        delivered = send(
+            target,
+            "🔔 <b>رسالة جديدة من إدارة Hoot Pay</b>\\n\\n" + esc(message) +
+            "\\n\\nافتح «🔔 إشعاراتي» من الأزرار بالأسفل لمتابعة رسائلك."
+        )
         status = "وتم إرسالها فورًا إلى تيليجرام." if delivered else "لكن تعذر إرسال تنبيه فوري إلى تيليجرام؛ ستظل محفوظة في صندوق الإشعارات."
         send(chat_id, f"✅ تم حفظ الإشعار للمستخدم <code>{esc(target)}</code> {status}",
              [[{"text": "🔔 إرسال إشعار آخر", "callback_data": "admin_notify_user"}],
