@@ -93,7 +93,36 @@ class MarketplaceCurrencyTests(unittest.TestCase):
             order, error = bot.purchase_product_atomic("buyer", "p1", "order-1")
         self.assertIsNone(error)
         self.assertEqual(order["buyer_currency"], "USD")
-        self.assertEqual(fake.args[4:], ["USD", "50.0", "2026-12-21", "EGP", "", "100"])
+        self.assertEqual(fake.args[4:], ["USD", "50.0", "2026-12-21", "EGP", "", "100.0"])
+
+    def test_withdrawal_keyboard_respects_admin_scope(self):
+        with patch.object(bot, "get_withdrawal_scope", return_value="egypt_only"), \
+             patch.object(bot, "is_egyptian_user", side_effect=lambda uid: uid == "eg"):
+            egyptian_buttons = [b["text"] for row in bot.bottom_keyboard("eg")["keyboard"] for b in row]
+            foreign_buttons = [b["text"] for row in bot.bottom_keyboard("foreign")["keyboard"] for b in row]
+        self.assertIn("🏧 سحب", egyptian_buttons)
+        self.assertNotIn("🏧 سحب", foreign_buttons)
+
+        with patch.object(bot, "get_withdrawal_scope", return_value="all"), \
+             patch.object(bot, "is_egyptian_user", return_value=False):
+            global_buttons = [b["text"] for row in bot.bottom_keyboard("foreign")["keyboard"] for b in row]
+        self.assertIn("🏧 سحب", global_buttons)
+
+    def test_withdrawal_scope_defaults_closed_and_persists_admin_choice(self):
+        class FakeRedis:
+            values = {}
+            def get(self, key):
+                return self.values.get(key)
+            def set(self, key, value):
+                self.values[key] = value
+        fake = FakeRedis()
+        with patch.object(bot, "redis", fake), patch.object(bot, "REDIS_DOWN", False):
+            self.assertEqual(bot.get_withdrawal_scope(), "egypt_only")
+            self.assertTrue(bot.save_withdrawal_scope("all"))
+            self.assertEqual(bot.get_withdrawal_scope(), "all")
+            self.assertTrue(bot.save_withdrawal_scope("egypt_only"))
+            self.assertEqual(bot.get_withdrawal_scope(), "egypt_only")
+            self.assertFalse(bot.save_withdrawal_scope("unknown"))
 
     def test_settlement_uses_seller_currency_commission_bucket(self):
         class FakeRedis:
