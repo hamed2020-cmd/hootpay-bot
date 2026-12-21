@@ -2287,7 +2287,7 @@ def seller_label(p):
 def get_account_products(category=None):
     products = [p for p in get_products() if p.get("seller") and int(p.get("stock", 0) or 0) > 0]
     if category is not None:
-        products = [p for p in products if str(p.get("cat", "")) == str(category)]
+        products = [p for p in products if str(p.get("cat", "")).strip() == str(category).strip()]
     return products
 
 
@@ -2315,7 +2315,7 @@ def accounts_categories_kb():
 
 def account_product_card(product, viewer_uid):
     # Deliberate allow-list: never render seller_username, credentials, recovery, or internal fields.
-    category = str(product.get("cat", "حساب"))
+    category = str(product.get("cat", "حساب")).strip()
     description = str(product.get("desc", ""))[:300]
     return (f"👤 <b>حساب {esc(category)}</b>\\n\\n"
             f"💰 <b>السعر:</b> {esc(product_price_label(product, viewer_uid))}\\n\\n"
@@ -3461,6 +3461,11 @@ def handle_text(uid, chat_id, text, chat_type=""):
     if not is_country_confirmed(uid): send_country_prompt(chat_id); return
     if text in ("🏪 BoomPay","BoomPay","/boompay"):
         send(chat_id, "افتح 🏠 القائمة لاختيار القسم والمنتج."); return
+    if text in ("👤 الحسابات","الحسابات"):
+        kb = accounts_categories_kb()
+        if len(kb) == 1:
+            send(chat_id, "👤 <b>قسم الحسابات</b>\\nلا توجد حسابات معروضة للبيع حاليًا.", kb); return
+        send(chat_id, "👤 <b>سوق الحسابات</b>\\nاختر المنصة التي تريد تصفح حساباتها:", kb); return
     if text in ("👤 الحسابات","الحسابات"):
         kb = accounts_categories_kb()
         if len(kb) == 1:
