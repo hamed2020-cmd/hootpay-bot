@@ -9,7 +9,7 @@ The AI support feature uses the existing Flask/Telegram webhook and existing Ups
 ## Optional environment variables
 
 - AI_SUPPORT_PROVIDER: defaults to groq. The provider adapter is isolated so another provider can be added later.
-- GROQ_MODEL: defaults to openai/gpt-oss-20b. Set this to another model currently enabled for your Groq account if desired.
+- GROQ_MODEL: defaults to openai/gpt-oss-20b. Set this to another model currently enabled for your Groq account if desired. The Groq call has a short bounded timeout so a slow provider does not hold the Telegram webhook open indefinitely.
 
 ## Privacy and read-only behavior
 

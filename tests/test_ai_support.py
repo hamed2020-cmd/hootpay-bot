@@ -192,6 +192,7 @@ class AISupportTests(unittest.TestCase):
             self.assertTrue(ai_support.handle_message(self.bot, self.uid, self.uid, "How do I create an order?", "private"))
         payload = self.bot.requests.post.call_args.kwargs["json"]
         self.assertEqual(payload["model"], "openai/gpt-oss-20b")
+        self.assertEqual(self.bot.requests.post.call_args.kwargs["timeout"], (2, 5))
         self.assertNotIn("tools", payload)
         prompt = payload["messages"][0]["content"]
         self.assertIn("strictly read-only", prompt)

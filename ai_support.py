@@ -695,7 +695,7 @@ def _groq_completion(bot, messages):
         "https://api.groq.com/openai/v1/chat/completions",
         headers={"Authorization": "Bearer " + api_key, "Content-Type": "application/json"},
         json={"model": model, "messages": messages, "max_completion_tokens": 500},
-        timeout=18,
+        timeout=(2, 5),
     )
     if not getattr(response, "ok", False):
         raise RuntimeError("provider_http_error")
