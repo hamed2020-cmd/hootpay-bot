@@ -6720,7 +6720,7 @@ local ok, items = pcall(cjson.decode, raw)
 if not ok or type(items) ~= 'table' then return -1 end
 local changed = 0
 for i = 1, #items do
-    if tostring(items[i].id or '') == ARGV[1] then
+    if type(items[i]) == 'table' and tostring(items[i].id or '') == ARGV[1] then
         if items[i].read ~= true then
             items[i].read = true
             changed = 1
