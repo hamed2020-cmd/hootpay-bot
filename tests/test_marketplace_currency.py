@@ -164,6 +164,18 @@ class MarketplaceCurrencyTests(unittest.TestCase):
         self.assertTrue(send_message.called)
         self.assertIn("المحادثة الخاصة", send_message.call_args.args[1])
 
+    def test_account_purchase_is_blocked_in_group_even_without_platform_label(self):
+        product = {
+            "id": "acc-1", "price": 100, "price_currency": "EGP",
+            "stock": 1, "seller": "seller", "account_credentials_enc": "encrypted",
+        }
+        with patch.object(bot, "get_products", return_value=[product]), \
+             patch.object(bot, "edit") as edit_message, \
+             patch.object(bot, "purchase_product_atomic") as purchase:
+            bot.handle_cb("buyer", 123, 456, "buy:acc-1", "group")
+        purchase.assert_not_called()
+        self.assertIn("المحادثة الخاصة", edit_message.call_args.args[2])
+
     def test_account_purchase_requires_qstash_escrow_configuration_before_reserving(self):
         product = {"id": "acc-1", "price": 100, "price_currency": "EGP",
                    "stock": 1, "seller": "seller", "seller_platform": "Facebook",
