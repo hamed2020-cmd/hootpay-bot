@@ -22,6 +22,14 @@ The wallet_currency field is assigned when country confirmation is saved. Financ
 
 The FX reference is refreshed through the existing Frankfurter USD/EGP rate adapter and cached for up to six hours. Converted display values are indicative; the purchase reservation stores the exact quote used.
 
+## User-listed account marketplace
+
+- User-listed accounts appear in a separate **Accounts** entry, grouped by platform (Facebook, Gmail, TikTok, Instagram, and any additional seller listing categories).
+- The regular store category browser excludes user-listed account listings so the two storefronts stay separate.
+- Public account details are rendered through an explicit allow-list: platform/category, buyer-currency price, and seller-written description only.
+- Login names, passwords, recovery email addresses, 2FA secrets, seller IDs, and internal account metadata are not included in buyer-facing account cards.
+- Account purchases continue through the existing atomic marketplace reservation and settlement flow; the listing view does not disclose account access data.
+
 ## BoomPay catalog
 
 BoomPay's customer catalog prices are calculated in EGP. EGP wallets are charged in EGP; USD wallets are charged the EGP customer price converted using a separately stored wallet FX snapshot. Provider cost FX metadata remains separate from the buyer wallet FX metadata. Settlement and refunds use the buyer's reserved wallet-currency amount.
