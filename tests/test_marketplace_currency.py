@@ -140,6 +140,24 @@ class MarketplaceCurrencyTests(unittest.TestCase):
         self.assertTrue(any("TikTok (0)" in label for label in labels))
         self.assertTrue(any("Instagram (0)" in label for label in labels))
 
+    def test_my_products_lists_only_the_authenticated_sellers_active_accounts(self):
+        products = [
+            {"id": "mine-1", "seller": "seller-1", "cat": "Facebook", "stock": 1},
+            {"id": "mine-sold", "seller": "seller-1", "cat": "Gmail", "stock": 0},
+            {"id": "other-1", "seller": "seller-2", "cat": "TikTok", "stock": 1},
+            {"id": "admin-1", "seller": None, "cat": "Facebook", "stock": 1},
+        ]
+        with patch.object(bot, "get_products", return_value=products):
+            self.assertEqual([p["id"] for p in bot.get_seller_account_products("seller-1")], ["mine-1"])
+            self.assertEqual([p["id"] for p in bot.get_seller_account_products("seller-2")], ["other-1"])
+
+    def test_my_products_menu_and_owner_checks_are_wired(self):
+        source = bot.handle_cb.__code__.co_consts
+        self.assertIn("myacc_prod:", str(source))
+        self.assertIn("myacc_edit:", str(source))
+        self.assertIn("myacc_delete:", str(source))
+        self.assertIn("get_seller_account_products", str(bot.handle_cb.__code__.co_names))
+
     def test_account_public_card_is_allowlisted_and_hides_access_credentials(self):
         product = {
             "id": "account-1", "seller": "seller-1", "cat": " Facebook",
