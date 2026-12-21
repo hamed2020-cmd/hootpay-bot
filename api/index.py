@@ -24,6 +24,16 @@ try:
 except (TypeError, ValueError):
     BOOMPAY_QSTASH_DELAY_SECONDS = 10
 SUPPORT = "@hamedanany"
+
+
+def get_human_support_id():
+    value = str(db_get("hootpay:settings:human_support_id", "") or "").strip()
+    return value if re.fullmatch(r"[1-9][0-9]{4,19}", value) else ""
+
+
+def get_support_contact():
+    account_id = get_human_support_id()
+    return '<a href="tg://user?id=' + account_id + '">الدعم البشري</a>' if account_id else SUPPORT
 API = f"https://api.telegram.org/bot{BOT_TOKEN}"
 VOD_NUMBER = "01001399284"
 ETS_NUMBER = "01116335907"
@@ -3305,7 +3315,7 @@ def product_card(p, show_admin=False, viewer_uid=None):
     status="🟢 متوفر" if p["stock"]>0 else "🔴 نفذ"
     admin_info = f"\n🆔 <b>ID المنتج:</b> {esc(p['id'])}\n👤 <b>صاحبه:</b> {seller_label(p)}" if show_admin else ""
     price_label = product_price_label(p, viewer_uid)
-    return f"━━━━━━━━━━━━━━\n{esc(p['emoji'])} <b>{esc(p['name'])}</b>\n━━━━━━━━━━━━━━\n\n💰 <b>السعر:</b> {esc(price_label)}\n📦 <b>المخزون:</b> {esc(p['stock'])}  |  {status}\n📂 <b>القسم:</b> {esc(p['cat'])}{admin_info}\n\n📝 <b>الوصف:</b>\n{esc(p['desc'])}\n\n⚠ <b>تنبيه:</b>\nتأكد قبل الشراء، والاستلام عن طريق الدعم {SUPPORT}"
+    return f"━━━━━━━━━━━━━━\n{esc(p['emoji'])} <b>{esc(p['name'])}</b>\n━━━━━━━━━━━━━━\n\n💰 <b>السعر:</b> {esc(price_label)}\n📦 <b>المخزون:</b> {esc(p['stock'])}  |  {status}\n📂 <b>القسم:</b> {esc(p['cat'])}{admin_info}\n\n📝 <b>الوصف:</b>\n{esc(p['desc'])}\n\n⚠ <b>تنبيه:</b>\nتأكد قبل الشراء، والاستلام عن طريق الدعم {get_support_contact()}"
 
 
 def _qstash_configuration_ready():
@@ -3704,6 +3714,7 @@ def admin_panel(chat_id):
         [{"text":f"🏧 نطاق السحب: {'جميع المستخدمين' if get_withdrawal_scope() == 'all' else 'المصريون فقط'} — تغيير","callback_data":"admin_withdraw_scope_toggle"}],
         [{"text":"👤 إدارة حسابات المستخدمين","callback_data":"admin_account_manage"}],
         [{"text":"🗂 تصنيف منتجات المتجر","callback_data":"admin_boompay_categories"}],
+        [{"text":"🧑‍💼 حساب الدعم البشري: " + (get_human_support_id() or "غير مضبوط"),"callback_data":"admin_support_id"}],
         [{"text":"🔐 إعدادات مزود BoomPay","callback_data":"admin_boompay"}],
         [{"text":"🔍 بحث ب ID مستخدم","callback_data":"admin_search"}],
         [{"text":"🔔 إرسال إشعار لمستخدم","callback_data":"admin_notify_user"}],
@@ -4301,7 +4312,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             if settled != 1:
                 edit(chat_id, msg_id, "⚠️ لم يتم تأكيد الطلب. تعذر تحديث الرصيد والطلب بأمان؛ لم يتم اعتماد أي تغيير."); return
         buyer_currency=str(x.get("buyer_currency") or "EGP")
-        send(str(x["uid"]), localize_telegram_payload(x["uid"], "✅ <b>تم اكتمال طلبك!</b>") + "\\n\\n🛒 " + esc(x["name"]) + "\\n💰 " + esc(format_currency_amount(x["price"],buyer_currency)) + " " + localize_telegram_payload(x["uid"], "اتخصمت من رصيدك") + "\\n\\n" + localize_telegram_payload(x["uid"], "للاستلام تواصل مع الدعم: ") + SUPPORT)
+        send(str(x["uid"]), localize_telegram_payload(x["uid"], "✅ <b>تم اكتمال طلبك!</b>") + "\\n\\n🛒 " + esc(x["name"]) + "\\n💰 " + esc(format_currency_amount(x["price"],buyer_currency)) + " " + localize_telegram_payload(x["uid"], "اتخصمت من رصيدك") + "\\n\\n" + localize_telegram_payload(x["uid"], "للاستلام تواصل مع الدعم: ") + get_support_contact())
         edit(chat_id, msg_id, f"✅ تم تأكيد الطلب وخصم {esc(format_currency_amount(x['price'],buyer_currency))} من العميل {esc(x['uid'])}.")
     elif data.startswith("ao_no:"):
         order_ref=data[6:]; lst=get_list("hootpay:pending_orders")
@@ -8218,6 +8229,9 @@ def admin_panel(chat_id):
 
 
 def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
+    if data == "support:human":
+        ai_support.handoff_to_human(sys.modules[__name__], uid, chat_id, "limit")
+        return
     if data == "support:end":
         ai_support.end_session(redis, uid)
         edit(chat_id, msg_id, ai_support.text_for(sys.modules[__name__], uid, "ended"))
@@ -8229,7 +8243,20 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     if data.startswith(admin_prefixes) and not is_admin(uid):
         edit(chat_id, msg_id, "❌ انت مش أدمن.")
         return
-    if data=="admin_notify_cancel":
+    if data=="admin_support_id_cancel":
+        clear_state(uid)
+        edit(chat_id, msg_id, "تم إلغاء تغيير حساب الدعم.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
+    elif data=="admin_support_id":
+        if chat_type != "private" or str(chat_id) != str(uid):
+            edit(chat_id, msg_id, "🔒 تغيير حساب الدعم متاح للأدمن في المحادثة الخاصة فقط.")
+            return
+        if not redis or REDIS_DOWN:
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم تغيير حساب الدعم.")
+            return
+        save_state(uid, {"step":"admin_support_id"})
+        current = get_human_support_id() or "غير مضبوط"
+        edit(chat_id, msg_id, "🧑‍💼 <b>حساب الدعم البشري</b>\\n\\nالحالي: <code>" + esc(current) + "</code>\\nابعت Telegram User ID الجديد (أرقام فقط). لازم يكون الحساب فتح محادثة مع البوت مرة واحدة على الأقل حتى نقدر نبعت له ملخصات التحويل.", [[{"text":"❌ إلغاء","callback_data":"admin_support_id_cancel"}]])
+    elif data=="admin_notify_cancel":
         clear_state(uid)
         edit(chat_id, msg_id, "تم إلغاء إرسال الإشعار.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
     elif data=="admin_notify_user":
@@ -9367,6 +9394,35 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         ai_support.start_session(sys.modules[__name__], uid, chat_id, chat_type)
         return
     pending_step = pending_state.get("step")
+    if pending_step == "admin_support_id":
+        if text.strip().lower() in ("إلغاء", "الغاء", "/cancel"):
+            clear_state(uid)
+            send(chat_id, "تم إلغاء تغيير حساب الدعم.")
+            return
+        if not is_admin(uid) or chat_type != "private" or str(chat_id) != str(uid):
+            clear_state(uid)
+            send(chat_id, "❌ تغيير حساب الدعم متاح للأدمن في المحادثة الخاصة فقط.")
+            return
+        target = text.strip()
+        if not re.fullmatch(r"[1-9][0-9]{4,19}", target):
+            send(chat_id, "❌ Telegram User ID غير صالح. ابعت أرقام الحساب فقط.")
+            return
+        if not redis or REDIS_DOWN:
+            clear_state(uid)
+            send(chat_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم حفظ حساب الدعم.")
+            return
+        try:
+            redis.set("hootpay:settings:human_support_id", target)
+            saved = str(redis.get("hootpay:settings:human_support_id") or "")
+        except Exception:
+            saved = ""
+        if saved != target:
+            clear_state(uid)
+            send(chat_id, "⚠️ تعذر حفظ حساب الدعم. لم يتم تغيير الإعداد.")
+            return
+        clear_state(uid)
+        send(chat_id, "✅ تم حفظ حساب الدعم البشري: <code>" + esc(target) + "</code>\\nسيتم إرسال ملخصات التحويل إلى هذا الحساب.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
+        return
     if pending_step in ("admin_notify_user_id", "admin_notify_message"):
         if text.strip().lower() in ("إلغاء", "الغاء", "/cancel"):
             clear_state(uid)

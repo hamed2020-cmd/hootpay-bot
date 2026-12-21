@@ -58,7 +58,11 @@ class BotStub:
         self.ETS_NUMBER = "01116335907"
         self.requests = Mock()
         self.sent = []
+        self.human_support_id = "20002"
         self.telegram_language = Mock(return_value="ar")
+
+    def get_human_support_id(self):
+        return self.human_support_id
 
     @staticmethod
     def esc(value):
@@ -185,6 +189,26 @@ class AISupportTests(unittest.TestCase):
         for _ in range(10):
             self.assertTrue(ai_support.handle_message(self.bot, self.uid, self.uid, "رصيدي", "private"))
         self.assertFalse(ai_support.handle_message(self.bot, self.uid, self.uid, "رصيدي", "private"))
+        self.assertIn("10", self.bot.sent[-1][1])
+
+    def test_human_request_forwards_transcript_and_closes_ai_session(self):
+        self.assertTrue(ai_support.handle_message(self.bot, self.uid, self.uid, "عايز اعرف حالة رصيدي", "private"))
+        self.assertTrue(ai_support.handle_message(self.bot, self.uid, self.uid, "عايز اتكلم مع موظف", "private"))
+        support_message = next(item[1] for item in self.bot.sent if item[0] == "20002")
+        self.assertIn(self.uid, support_message)
+        self.assertIn("عايز اتكلم مع موظف", support_message)
+        self.assertIn("ملخص المحادثة", support_message)
+        self.assertFalse(ai_support.session_active(self.redis, self.uid))
+        self.assertIn("مش هتحتاج تعيد شرحها", self.bot.sent[-1][1])
+
+    def test_daily_limit_offers_human_handoff_and_preserves_triggering_message(self):
+        for _ in range(ai_support.DAILY_LIMIT):
+            ai_support.reserve_daily_quota(self.redis, self.uid)
+        self.assertFalse(ai_support.handle_message(self.bot, self.uid, self.uid, "عندي مشكلة في طلبي", "private"))
+        keyboard = self.bot.sent[-1][2]
+        self.assertEqual(keyboard[0][0]["callback_data"], "support:human")
+        history = json.loads(self.redis.get(ai_support.history_key(self.uid)))
+        self.assertEqual(history[-1]["content"], "عندي مشكلة في طلبي")
         self.assertIn("10", self.bot.sent[-1][1])
 
     def test_failed_groq_call_does_not_consume_quota(self):
