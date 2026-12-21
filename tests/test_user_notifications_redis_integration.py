@@ -50,8 +50,8 @@ class UserNotificationsRedisIntegrationTests(unittest.TestCase):
         self.assertEqual(len(stored), 5)
 
     def test_mark_read_changes_only_the_matching_notification(self):
-        self.add({"id": "new", "message": "new", "read": False})
         self.add({"id": "old", "message": "old", "read": False})
+        self.add({"id": "new", "message": "new", "read": False})
 
         changed = self.client.eval(
             bot.NOTIFICATION_MARK_READ_LUA, 1, self.key, "old"
