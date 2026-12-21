@@ -366,6 +366,7 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
         buyer["earnings"] = 200
         self.client.set(self.buyer_key, json.dumps(buyer))
         seller = json.loads(self.client.get(self.seller_key))
+        seller["country_code"] = "US"
         seller["wallet_currency"] = "USD"
         self.client.set(self.seller_key, json.dumps(seller))
         self.client.set(self.products_key, json.dumps([{
