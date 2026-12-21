@@ -1163,7 +1163,13 @@ UI_TRANSLATIONS = {
 "<b>ID المنتج:</b>": {"en":"<b>Product ID:</b>","fr":"<b>ID du produit :</b>","de":"<b>Produkt-ID:</b>","es":"<b>ID del producto:</b>","tr":"<b>Ürün ID:</b>","pt":"<b>ID do produto:</b>","ru":"<b>ID товара:</b>"},
 "<b>صاحبه:</b>": {"en":"<b>Owner:</b>","fr":"<b>Propriétaire :</b>","de":"<b>Inhaber:</b>","es":"<b>Propietario:</b>","tr":"<b>Sahibi:</b>","pt":"<b>Proprietário:</b>","ru":"<b>Владелец:</b>"},
 "📝 <b>وصف الحساب:</b>": {"en":"📝 <b>Account description:</b>","fr":"📝 <b>Description du compte :</b>","de":"📝 <b>Kontobeschreibung:</b>","es":"📝 <b>Descripción de la cuenta:</b>","tr":"📝 <b>Hesap açıklaması:</b>","pt":"📝 <b>Descrição da conta:</b>","ru":"📝 <b>Описание аккаунта:</b>"},
-"تأكد قبل الشراء، والاستلام عن طريق الدعم ": {"en":"Please check before purchasing. Delivery is handled through support: ","fr":"Veuillez vérifier avant l’achat. La livraison est assurée par l’assistance : ","de":"Bitte prüfe alles vor dem Kauf. Die Lieferung erfolgt über den Support: ","es":"Comprueba todo antes de comprar. La entrega se realiza a través del soporte: ","tr":"Satın almadan önce kontrol edin. Teslimat destek üzerinden yapılır: ","pt":"Confira antes de comprar. A entrega é feita pelo suporte: ","ru":"Проверьте всё перед покупкой. Доставка осуществляется через поддержку: "}
+"تأكد قبل الشراء، والاستلام عن طريق الدعم ": {"en":"Please check before purchasing. Delivery is handled through support: ","fr":"Veuillez vérifier avant l’achat. La livraison est assurée par l’assistance : ","de":"Bitte prüfe alles vor dem Kauf. Die Lieferung erfolgt über den Support: ","es":"Comprueba todo antes de comprar. La entrega se realiza a través del soporte: ","tr":"Satın almadan önce kontrol edin. Teslimat destek üzerinden yapılır: ","pt":"Confira antes de comprar. A entrega é feita pelo suporte: ","ru":"Проверьте всё перед покупкой. Доставка осуществляется через поддержку: "},
+"معلق": {"en":"Pending","fr":"En attente","de":"Ausstehend","es":"Pendiente","tr":"Beklemede","pt":"Pendente","ru":"Ожидает"},
+"تنفيذ يدوي": {"en":"Manual fulfillment","fr":"Traitement manuel","de":"Manuelle Ausführung","es":"Ejecución manual","tr":"Manuel işlem","pt":"Execução manual","ru":"Ручное выполнение"},
+"🚨 الإبلاغ عن مشكلة في الحساب": {"en":"🚨 Report an account issue","fr":"🚨 Signaler un problème de compte","de":"🚨 Kontoproblem melden","es":"🚨 Informar de un problema con la cuenta","tr":"🚨 Hesap sorunu bildir","pt":"🚨 Relatar um problema na conta","ru":"🚨 Сообщить о проблеме с аккаунтом"},
+"تعذر فك تشفير بيانات تسليم": {"en":"Could not decrypt delivery details","fr":"Impossible de déchiffrer les données de livraison","de":"Lieferdaten konnten nicht entschlüsselt werden","es":"No se pudieron descifrar los datos de entrega","tr":"Teslimat bilgileri çözülemedi","pt":"Não foi possível descriptografar os dados de entrega","ru":"Не удалось расшифровать данные доставки"},
+"البيانات لم تُعرض لحماية حسابك.": {"en":"The data was not displayed to protect your account.","fr":"Les données n’ont pas été affichées afin de protéger votre compte.","de":"Die Daten wurden zum Schutz deines Kontos nicht angezeigt.","es":"Los datos no se mostraron para proteger tu cuenta.","tr":"Hesabınızı korumak için veriler gösterilmedi.","pt":"Os dados não foram exibidos para proteger sua conta.","ru":"Данные не показаны для защиты вашего аккаунта."},
+"بيانات تسليم": {"en":"Delivery details","fr":"Données de livraison","de":"Lieferdaten","es":"Datos de entrega","tr":"Teslimat bilgileri","pt":"Dados de entrega","ru":"Данные доставки"}
 }
 def telegram_language(uid):
     if uid is None or str(uid).strip() == "":
@@ -9302,47 +9308,54 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         )
         send(chat_id, balance_text); return
     if text in ("📋 طلباتي","طلباتي"):
+        tr = lambda phrase: localize_telegram_payload(uid, phrase)
         u=get_user(uid)
         po=[x for x in get_list("hootpay:pending_orders") if str(x.get("uid"))==str(uid)]
         bp_pending=[x for x in get_boompay_pending() if str(x.get("uid"))==str(uid)]
         bp_history=[x for x in get_list(BOOMPAY_HISTORY_KEY) if str(x.get("uid"))==str(uid)]
         if chat_type!="private" and (any(x.get("account_sale") for x in po) or any(o.get("account_sale") for o in u.get("orders",[]))):
-            send(chat_id,"🔒 بيانات الحسابات المشتراة لا تظهر إلا في المحادثة الخاصة مع البوت. افتح البوت بشكل خاص ثم اضغط «📋 طلباتي»."); return
+            send(chat_id, tr("🔒 بيانات الحسابات المشتراة لا تظهر إلا في المحادثة الخاصة مع البوت. افتح البوت بشكل خاص ثم اضغط «📋 طلباتي»."))
+            return
         txt=""
         report_buttons=[]
         if po:
             for x in po:
                 if x.get("account_sale"):
                     state=("بلاغ قيد المراجعة" if x.get("escrow_status")=="disputed" else ("انتهت مدة الضمان - جارٍ اعتماد البيع" if int(x.get("escrow_until") or 0)<=int(time.time()) else "ضمان 24 ساعة"))
-                    txt+=f"🔐 <b>{esc(x.get('name'))}</b> — {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}\nالحالة: {state}\nكود الحساب: <code>{esc(x.get('account_code',''))}</code>"
+                    txt+=f"🔐 <b>{esc(x.get('name'))}</b> — {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}\\n"
+                    txt+=tr("الحالة: ") + tr(state) + "\\n" + tr("كود الحساب: ") + f"<code>{esc(x.get('account_code',''))}</code>"
                     txt+=account_delivery_text(x, uid)
                     if x.get("escrow_status")=="held" and int(x.get("escrow_until") or 0)>int(time.time()):
                         remaining=max(0,int(x["escrow_until"])-int(time.time()))
-                        txt+=f"\n⏳ متبقي تقريبًا: {remaining//3600} ساعة و{(remaining%3600)//60} دقيقة\n"
-                        report_buttons.append([{"text":"🚨 الإبلاغ عن مشكلة في الحساب","callback_data":f"acc_report:{x.get('oid')}"}])
-                    txt+="\n\n"
+                        txt+="\\n" + tr("⏳ متبقي تقريبًا: ") + f"{remaining//3600}" + tr(" ساعة و") + f"{(remaining%3600)//60}" + tr(" دقيقة") + "\\n"
+                        report_buttons.append([{"text":tr("🚨 الإبلاغ عن مشكلة في الحساب"),"callback_data":f"acc_report:{x.get('oid')}"}])
+                    txt+="\\n\\n"
                 else:
-                    txt+=f"- {esc(x['name'])} - {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))} (معلق)\n"
-            txt+="\n"
-        if bp_pending: txt+="🛍 <b>طلباتك المعلقة:</b>\n"+"\n".join([f"- {esc(x.get('name'))} - {esc(format_currency_amount(x.get('price',0),x.get('price_currency','EGP')))} (تنفيذ يدوي — {esc(x.get('oid'))})" for x in bp_pending])+"\n\n"
+                    txt+=f"- {esc(x['name'])} - {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))} (" + tr("معلق") + ")\\n"
+            txt+="\\n"
+        if bp_pending:
+            txt+=tr("🛍 <b>طلباتك المعلقة:</b>")+"\\n"
+            txt+="\\n".join([f"- {esc(x.get('name'))} - {esc(format_currency_amount(x.get('price',0),x.get('price_currency','EGP')))} (" + tr("تنفيذ يدوي") + f" — {esc(x.get('oid'))})" for x in bp_pending])+"\\n\\n"
         if u["orders"]:
-            txt+="✅ <b>طلبات مكتملة:</b>\n"
+            txt+=tr("✅ <b>طلبات مكتملة:</b>")+"\\n"
             for o in u["orders"]:
-                txt+=f"- {esc(o['name'])} - {esc(format_currency_amount(o['price'],o.get('currency',u.get('wallet_currency') or 'EGP')))}\n"
+                txt+=f"- {esc(o['name'])} - {esc(format_currency_amount(o['price'],o.get('currency',u.get('wallet_currency') or 'EGP')))}\\n"
                 if o.get("account_sale"):
-                    txt+=f"كود الحساب: <code>{esc(o.get('account_code',''))}</code>{account_delivery_text(o, uid)}\n"
+                    txt+=tr("كود الحساب: ") + f"<code>{esc(o.get('account_code',''))}</code>" + account_delivery_text(o, uid) + "\\n"
         if bp_history:
-            txt+="📚 <b>سجل BoomPay:</b>\n"+"\n".join([f"- {esc(x.get('name'))} - {esc(format_currency_amount(x.get('price',0),x.get('price_currency','EGP')))} — {'مكتمل' if x.get('status')=='completed' else 'مرفوض/مسترجع'}" for x in bp_history])+"\n"
+            txt+=tr("📚 <b>سجل BoomPay:</b>")+"\\n"
+            txt+="\\n".join([f"- {esc(x.get('name'))} - {esc(format_currency_amount(x.get('price',0),x.get('price_currency','EGP')))} — " + tr("مكتمل" if x.get("status")=="completed" else "مرفوض/مسترجع") for x in bp_history])+"\\n"
             for completed in bp_history:
                 if completed.get("status")=="completed":
                     delivery=decrypt_boompay_delivery(completed)
                     if delivery is None:
-                        txt+=f"\n⚠️ <b>تعذر فك تشفير بيانات تسليم {esc(completed.get('name'))}.</b> البيانات لم تُعرض لحماية حسابك. تواصل مع الدعم لمراجعة إعدادات التشفير.\n"
+                        txt+="\\n⚠️ " + tr("تعذر فك تشفير بيانات تسليم") + f" {esc(completed.get('name'))}. " + tr("البيانات لم تُعرض لحماية حسابك.") + " " + tr("تواصل مع الدعم.") + "\\n"
                     elif delivery:
-                        txt+=f"\n🔐 <b>بيانات تسليم {esc(completed.get('name'))}:</b>\n<code>{esc(delivery)}</code>\n"
+                        txt+="\\n🔐 <b>" + tr("بيانات تسليم") + f" {esc(completed.get('name'))}:</b>\\n<code>{esc(delivery)}</code>\\n"
                     else:
-                        txt+=f"\n⚠️ لا توجد بيانات تسليم محفوظة للطلب {esc(completed.get('oid'))}. تواصل مع الدعم.\n"
-        if not po and not bp_pending and not u["orders"] and not bp_history: txt="📦 مفيش طلبات."
+                        txt+="\\n" + tr("⚠️ لا توجد بيانات تسليم محفوظة للطلب ") + f"{esc(completed.get('oid'))}. " + tr("تواصل مع الدعم.") + "\\n"
+        if not po and not bp_pending and not u["orders"] and not bp_history:
+            txt=tr("📦 مفيش طلبات.")
         send(chat_id, txt, report_buttons if report_buttons else None); return
     if text in ("👤 حسابي","حسابي"):
         u=get_user(uid); currency=get_user_currency(uid) or "غير محددة"
