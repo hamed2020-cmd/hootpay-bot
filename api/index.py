@@ -1201,7 +1201,15 @@ UI_TRANSLATIONS = {
 "🔍 بحث ب ID مستخدم": {"en":"🔍 Search by user ID","fr":"🔍 Rechercher par ID utilisateur","de":"🔍 Nach Benutzer-ID suchen","es":"🔍 Buscar por ID de usuario","tr":"🔍 Kullanıcı ID'si ile ara","pt":"🔍 Buscar por ID de usuário","ru":"🔍 Поиск по ID пользователя"},
 "🔔 إرسال إشعار لمستخدم": {"en":"🔔 Send a user notification","fr":"🔔 Envoyer une notification à un utilisateur","de":"🔔 Benachrichtigung an Nutzer senden","es":"🔔 Enviar notificación a un usuario","tr":"🔔 Kullanıcıya bildirim gönder","pt":"🔔 Enviar notificação a um usuário","ru":"🔔 Отправить уведомление пользователю"},
 "📣 إعلان منتج متاح من جديد": {"en":"📣 Announce a restocked product","fr":"📣 Annoncer le réapprovisionnement d’un produit","de":"📣 Wieder verfügbares Produkt ankündigen","es":"📣 Anunciar producto disponible de nuevo","tr":"📣 Yeniden stoklanan ürünü duyur","pt":"📣 Anunciar produto novamente disponível","ru":"📣 Объявить о поступлении товара"},
-"🗑 مسح كل المنتجات": {"en":"🗑 Clear all products","fr":"🗑 Supprimer tous les produits","de":"🗑 Alle Produkte löschen","es":"🗑 Eliminar todos los productos","tr":"🗑 Tüm ürünleri temizle","pt":"🗑 Limpar todos os produtos","ru":"🗑 Очистить все товары"}
+"🗑 مسح كل المنتجات": {"en":"🗑 Clear all products","fr":"🗑 Supprimer tous les produits","de":"🗑 Alle Produkte löschen","es":"🗑 Eliminar todos los productos","tr":"🗑 Tüm ürünleri temizle","pt":"🗑 Limpar todos os produtos","ru":"🗑 Очистить все товары"},
+"انتهت مدة ضمان حساب ": {"en":"The warranty period for account ","fr":"La période de garantie du compte ","de":"Die Garantiezeit für das Konto ","es":"El período de garantía de la cuenta ","tr":"Hesap garanti süresi ","pt":"O período de garantia da conta ","ru":"Гарантийный срок аккаунта "},
+" بنجاح، وتم اعتماد الطلب.": {"en":" has ended successfully, and the order has been settled.","fr":" est terminée avec succès et la commande a été réglée.","de":" ist erfolgreich abgelaufen und die Bestellung wurde abgerechnet.","es":" ha finalizado correctamente y el pedido se ha liquidado.","tr":" başarıyla sona erdi ve sipariş sonuçlandırıldı.","pt":" terminou com sucesso e o pedido foi liquidado.","ru":" завершился успешно, заказ рассчитан."},
+"💰 انتهى ضمان بيع ": {"en":"💰 The warranty for your sale of ","fr":"💰 La garantie de votre vente de ","de":"💰 Die Garantie für deinen Verkauf von ","es":"💰 La garantía de tu venta de ","tr":"💰 Satışını yaptığınız ürünün garantisi ","pt":"💰 A garantia da sua venda de ","ru":"💰 Гарантия на вашу продажу "},
+"العمولة (": {"en":"Commission (","fr":"Commission (","de":"Provision (","es":"Comisión (","tr":"Komisyon (","pt":"Comissão (","ru":"Комиссия ("},
+"صافي أرباحك: ": {"en":"Your net earnings: ","fr":"Vos gains nets : ","de":"Dein Nettogewinn: ","es":"Tus ganancias netas: ","tr":"Net kazancınız: ","pt":"Seus ganhos líquidos: ","ru":"Ваш чистый доход: "},
+"مستحقاتك محجوزة لمدة 24 ساعة حتى انتهاء الضمان، والعمولة 10%.": {"en":"Your proceeds are held for 24 hours until the warranty period ends. The commission is 10%.","fr":"Vos gains sont bloqués pendant 24 heures jusqu’à la fin de la garantie. La commission est de 10 %.","de":"Dein Erlös wird bis zum Ende der Garantiezeit 24 Stunden einbehalten. Die Provision beträgt 10 %.","es":"Tus ganancias se retienen durante 24 horas hasta que termine la garantía. La comisión es del 10 %.","tr":"Kazancınız garanti süresi bitene kadar 24 saat bekletilir. Komisyon %10'dur.","pt":"Seus ganhos ficam retidos por 24 horas até o fim da garantia. A comissão é de 10%.","ru":"Ваши средства удерживаются 24 часа до окончания гарантии. Комиссия — 10%."},
+"تواصل مع الدعم لمعرفة السبب: ": {"en":"Contact support to learn the reason: ","fr":"Contactez l’assistance pour connaître la raison : ","de":"Wende dich an den Support, um den Grund zu erfahren: ","es":"Contacta con soporte para conocer el motivo: ","tr":"Nedeni öğrenmek için destek ekibiyle iletişime geçin: ","pt":"Entre em contato com o suporte para saber o motivo: ","ru":"Свяжитесь с поддержкой, чтобы узнать причину: "},
+"على": {"en":"via","fr":"via","de":"über","es":"mediante","tr":"üzerinden","pt":"via","ru":"через"}
 }
 def telegram_language(uid):
     if uid is None or str(uid).strip() == "":
@@ -1576,8 +1584,8 @@ def process_marketplace_account_escrow_order(order_id, now=None):
     gross=round(float(order.get("seller_gross",order.get("price",0))),2)
     currency=str(order.get("seller_currency") or "EGP")
     rate=float(order.get("commission_rate",10)); fee=round(gross*rate/100,2); net=round(gross-fee,2)
-    send(str(order["uid"]),f"✅ انتهت مدة ضمان حساب {esc(order.get('name'))} بنجاح، وتم اعتماد الطلب.")
-    send(str(order["seller"]),f"💰 انتهى ضمان بيع {esc(order.get('name'))}.\nالسعر: {esc(format_currency_amount(gross,currency))}\nالعمولة ({rate:g}%): {esc(format_currency_amount(fee,currency))}\nصافي أرباحك المضافة: {esc(format_currency_amount(net,currency))}")
+    send(str(order["uid"]), localize_telegram_payload(order["uid"], "انتهت مدة ضمان حساب ") + esc(order.get("name")) + localize_telegram_payload(order["uid"], " بنجاح، وتم اعتماد الطلب."))
+    send(str(order["seller"]), localize_telegram_payload(order["seller"], "💰 انتهى ضمان بيع ") + esc(order.get("name")) + "\\n" + localize_telegram_payload(order["seller"], "السعر: ") + esc(format_currency_amount(gross,currency)) + "\\n" + localize_telegram_payload(order["seller"], "العمولة (") + f"{rate:g}%): " + esc(format_currency_amount(fee,currency)) + "\\n" + localize_telegram_payload(order["seller"], "صافي أرباحك المضافة: ") + esc(format_currency_amount(net,currency)))
     return {"ok":True,"status":"released","seller_net":net}
 
 
@@ -4284,7 +4292,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             rate=float(x.get("commission_rate", 10))
             fee=round(gross*rate/100,2)
             seller_net=round(gross-fee,2)
-            send(str(x["seller"]), f"💰 تم بيع حسابك: {esc(x['name'])}\nسعر البيع: {esc(format_currency_amount(gross,currency))}\nالعمولة ({rate:g}%): {esc(format_currency_amount(fee,currency))}\nصافي أرباحك: {esc(format_currency_amount(seller_net,currency))}")
+            send(str(x["seller"]), localize_telegram_payload(x["seller"], "💰 تم بيع حسابك: ") + esc(x["name"]) + "\\n" + localize_telegram_payload(x["seller"], "سعر البيع: ") + esc(format_currency_amount(gross,currency)) + "\\n" + localize_telegram_payload(x["seller"], "العمولة (") + f"{rate:g}%): " + esc(format_currency_amount(fee,currency)) + "\\n" + localize_telegram_payload(x["seller"], "صافي أرباحك: ") + esc(format_currency_amount(seller_net,currency)))
         else:
             settled=settle_regular_order_atomic(x, "done")
             if settled == 2:
@@ -4292,7 +4300,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             if settled != 1:
                 edit(chat_id, msg_id, "⚠️ لم يتم تأكيد الطلب. تعذر تحديث الرصيد والطلب بأمان؛ لم يتم اعتماد أي تغيير."); return
         buyer_currency=str(x.get("buyer_currency") or "EGP")
-        send(str(x["uid"]), f"✅ <b>تم اكتمال طلبك!</b>\n\n🛒 {esc(x['name'])}\n💰 {esc(format_currency_amount(x['price'],buyer_currency))} اتخصمت من رصيدك\n\nللاستلام تواصل مع الدعم: {SUPPORT}")
+        send(str(x["uid"]), localize_telegram_payload(x["uid"], "✅ <b>تم اكتمال طلبك!</b>") + "\\n\\n🛒 " + esc(x["name"]) + "\\n💰 " + esc(format_currency_amount(x["price"],buyer_currency)) + " " + localize_telegram_payload(x["uid"], "اتخصمت من رصيدك") + "\\n\\n" + localize_telegram_payload(x["uid"], "للاستلام تواصل مع الدعم: ") + SUPPORT)
         edit(chat_id, msg_id, f"✅ تم تأكيد الطلب وخصم {esc(format_currency_amount(x['price'],buyer_currency))} من العميل {esc(x['uid'])}.")
     elif data.startswith("ao_no:"):
         order_ref=data[6:]; lst=get_list("hootpay:pending_orders")
@@ -4316,7 +4324,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 edit(chat_id, msg_id, "الطلب اتعالج بالفعل."); return
             if settled != 1:
                 edit(chat_id, msg_id, "⚠️ تعذر رفض الطلب واسترجاع المبلغ بأمان. لم يتم اعتماد أي تغيير؛ راجع اتصال Upstash وحالة الطلب."); return
-        send(str(x["uid"]), f"❌ <b>تم رفض طلبك</b>\n\n🛒 {esc(x['name'])}\n💰 {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))} رجعت لرصيدك\n\nتواصل مع الدعم لمعرفة السبب: {SUPPORT}")
+        send(str(x["uid"]), localize_telegram_payload(x["uid"], "❌ <b>تم رفض طلبك</b>") + "\\n\\n🛒 " + esc(x["name"]) + "\\n💰 " + esc(format_currency_amount(x["price"],x.get("buyer_currency","EGP"))) + " " + localize_telegram_payload(x["uid"], "رجعت لرصيدك") + "\\n\\n" + localize_telegram_payload(x["uid"], "تواصل مع الدعم لمعرفة السبب: ") + SUPPORT)
         edit(chat_id, msg_id, f"❌ تم رفض الطلب ورجعت الفلوس للعميل {esc(x['uid'])}.")
     elif data.startswith("acc_report:"):
         if chat_type!="private":
@@ -4578,7 +4586,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             elif scheduled=="uncertain":
                 send(ADMIN_ID,f"⚠️ نتيجة جدولة ضمان الحساب {esc(order.get('oid'))} غير مؤكدة.\\n🆔 <b>ID المشتري:</b> <code>{esc(order.get('uid','غير متاح'))}</code>\\n🆔 <b>ID البائع:</b> <code>{esc(order.get('seller','غير متاح'))}</code>\\nاضغط لإعادة الجدولة الآمنة أو تحقق من QStash.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
             edit(chat_id,msg_id,"✅ <b>تم شراء الحساب وحجز المبلغ في الضمان لمدة 24 ساعة.</b>\n\nبيانات الحساب أصبحت متاحة في «📋 طلباتي». يمكنك الإبلاغ عن مشكلة خلال مدة الضمان.")
-            send(str(order["seller"]),f"💰 تم بيع حسابك {esc(order['name'])}. مستحقاتك محجوزة لمدة 24 ساعة حتى انتهاء الضمان، والعمولة 10%.")
+            send(str(order["seller"]), localize_telegram_payload(order["seller"], "💰 تم بيع حسابك ") + esc(order["name"]) + ". " + localize_telegram_payload(order["seller"], "مستحقاتك محجوزة لمدة 24 ساعة حتى انتهاء الضمان، والعمولة 10%."))
             send(ADMIN_ID,f"🔐 <b>بيع حساب بضمان 24 ساعة</b>\nالحساب: {esc(order['name'])}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالمبلغ: {esc(format_currency_amount(order['price'],order.get('buyer_currency','EGP')))}\nينتهي الضمان: {esc(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime(order['escrow_until'])))}\nالطلب: <code>{esc(order['oid'])}</code>")
         else:
             edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\\n\\n🛒 {esc(order['name'])}\\n💰 {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
@@ -4675,7 +4683,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not item: edit(chat_id,msg_id,"الطلب اتعالج بالفعل أو لم يعد موجودًا."); return
         result=review_financial_atomic("topup",oid,action,str(item["uid"]))
         if result==1:
-            if action=="approve": send(str(item["uid"]),f"✅ تم شحن {esc(item['amount'])} ج")
+            if action=="approve": send(str(item["uid"]), localize_telegram_payload(item["uid"], "تم شحن ") + esc(item["amount"]) + " EGP")
             edit(chat_id,msg_id,"✅ تم اعتماد الشحن." if action=="approve" else "❌ تم رفض الشحن.")
         elif result==2: edit(chat_id,msg_id,"الطلب اتعالج بالفعل.")
         else: edit(chat_id,msg_id,"⚠️ تعذر معالجة طلب الشحن. لم يتم اعتماد أي تغيير.")
@@ -4702,8 +4710,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not item: edit(chat_id,msg_id,"الطلب اتعالج بالفعل أو لم يعد موجودًا."); return
         result=review_financial_atomic("withdraw",oid,action,str(item["uid"]))
         if result==1:
-            if action=="approve": send(str(item["uid"]),f"✅ تم قبول سحب {esc(item['amount'])} ج على {esc(item['method'])} - {esc(item['number'])}")
-            else: send(str(item["uid"]),"❌ تم رفض السحب وإرجاع المبلغ إلى أرباحك المتاحة.")
+            if action=="approve": send(str(item["uid"]), localize_telegram_payload(item["uid"], "تم قبول سحب ") + esc(item["amount"]) + " EGP " + localize_telegram_payload(item["uid"], "على") + " " + esc(item["method"]) + " - " + esc(item["number"]))
+            else: send(str(item["uid"]), localize_telegram_payload(item["uid"], "❌ تم رفض السحب وإرجاع المبلغ إلى أرباحك المتاحة."))
             edit(chat_id,msg_id,"✅ تم اعتماد السحب." if action=="approve" else "❌ تم رفض السحب وإرجاع الرصيد.")
         elif result==2: edit(chat_id,msg_id,"الطلب اتعالج بالفعل.")
         else: edit(chat_id,msg_id,"⚠️ تعذر معالجة طلب السحب. لم يتم اعتماد أي تغيير.")
@@ -5719,8 +5727,8 @@ def process_marketplace_account_escrow_order(order_id, now=None):
     gross=round(float(order.get("seller_gross",order.get("price",0))),2)
     currency=str(order.get("seller_currency") or "EGP")
     rate=float(order.get("commission_rate",10)); fee=round(gross*rate/100,2); net=round(gross-fee,2)
-    send(str(order["uid"]),f"✅ انتهت مدة ضمان حساب {esc(order.get('name'))} بنجاح، وتم اعتماد الطلب.")
-    send(str(order["seller"]),f"💰 انتهى ضمان بيع {esc(order.get('name'))}.\nالسعر: {esc(format_currency_amount(gross,currency))}\nالعمولة ({rate:g}%): {esc(format_currency_amount(fee,currency))}\nصافي أرباحك المضافة: {esc(format_currency_amount(net,currency))}")
+    send(str(order["uid"]), localize_telegram_payload(order["uid"], "انتهت مدة ضمان حساب ") + esc(order.get("name")) + localize_telegram_payload(order["uid"], " بنجاح، وتم اعتماد الطلب."))
+    send(str(order["seller"]), localize_telegram_payload(order["seller"], "💰 انتهى ضمان بيع ") + esc(order.get("name")) + "\\n" + localize_telegram_payload(order["seller"], "السعر: ") + esc(format_currency_amount(gross,currency)) + "\\n" + localize_telegram_payload(order["seller"], "العمولة (") + f"{rate:g}%): " + esc(format_currency_amount(fee,currency)) + "\\n" + localize_telegram_payload(order["seller"], "صافي أرباحك المضافة: ") + esc(format_currency_amount(net,currency)))
     return {"ok":True,"status":"released","seller_net":net}
 
 
@@ -8784,7 +8792,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             rate=float(x.get("commission_rate", 10))
             fee=round(gross*rate/100,2)
             seller_net=round(gross-fee,2)
-            send(str(x["seller"]), f"💰 تم بيع حسابك: {esc(x['name'])}\nسعر البيع: {esc(format_currency_amount(gross,currency))}\nالعمولة ({rate:g}%): {esc(format_currency_amount(fee,currency))}\nصافي أرباحك: {esc(format_currency_amount(seller_net,currency))}")
+            send(str(x["seller"]), localize_telegram_payload(x["seller"], "💰 تم بيع حسابك: ") + esc(x["name"]) + "\\n" + localize_telegram_payload(x["seller"], "سعر البيع: ") + esc(format_currency_amount(gross,currency)) + "\\n" + localize_telegram_payload(x["seller"], "العمولة (") + f"{rate:g}%): " + esc(format_currency_amount(fee,currency)) + "\\n" + localize_telegram_payload(x["seller"], "صافي أرباحك: ") + esc(format_currency_amount(seller_net,currency)))
         else:
             settled=settle_regular_order_atomic(x, "done")
             if settled == 2:
@@ -8792,7 +8800,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             if settled != 1:
                 edit(chat_id, msg_id, "⚠️ لم يتم تأكيد الطلب. تعذر تحديث الرصيد والطلب بأمان؛ لم يتم اعتماد أي تغيير."); return
         buyer_currency=str(x.get("buyer_currency") or "EGP")
-        send(str(x["uid"]), f"✅ <b>تم اكتمال طلبك!</b>\n\n🛒 {esc(x['name'])}\n💰 {esc(format_currency_amount(x['price'],buyer_currency))} اتخصمت من رصيدك\n\nللاستلام تواصل مع الدعم: {SUPPORT}")
+        send(str(x["uid"]), localize_telegram_payload(x["uid"], "✅ <b>تم اكتمال طلبك!</b>") + "\\n\\n🛒 " + esc(x["name"]) + "\\n💰 " + esc(format_currency_amount(x["price"],buyer_currency)) + " " + localize_telegram_payload(x["uid"], "اتخصمت من رصيدك") + "\\n\\n" + localize_telegram_payload(x["uid"], "للاستلام تواصل مع الدعم: ") + SUPPORT)
         edit(chat_id, msg_id, f"✅ تم تأكيد الطلب وخصم {esc(format_currency_amount(x['price'],buyer_currency))} من العميل {esc(x['uid'])}.")
     elif data.startswith("ao_no:"):
         order_ref=data[6:]; lst=get_list("hootpay:pending_orders")
@@ -8816,7 +8824,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 edit(chat_id, msg_id, "الطلب اتعالج بالفعل."); return
             if settled != 1:
                 edit(chat_id, msg_id, "⚠️ تعذر رفض الطلب واسترجاع المبلغ بأمان. لم يتم اعتماد أي تغيير؛ راجع اتصال Upstash وحالة الطلب."); return
-        send(str(x["uid"]), f"❌ <b>تم رفض طلبك</b>\n\n🛒 {esc(x['name'])}\n💰 {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))} رجعت لرصيدك\n\nتواصل مع الدعم لمعرفة السبب: {SUPPORT}")
+        send(str(x["uid"]), localize_telegram_payload(x["uid"], "❌ <b>تم رفض طلبك</b>") + "\\n\\n🛒 " + esc(x["name"]) + "\\n💰 " + esc(format_currency_amount(x["price"],x.get("buyer_currency","EGP"))) + " " + localize_telegram_payload(x["uid"], "رجعت لرصيدك") + "\\n\\n" + localize_telegram_payload(x["uid"], "تواصل مع الدعم لمعرفة السبب: ") + SUPPORT)
         edit(chat_id, msg_id, f"❌ تم رفض الطلب ورجعت الفلوس للعميل {esc(x['uid'])}.")
     elif data.startswith("acc_report:"):
         if chat_type!="private":
@@ -9117,7 +9125,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             elif scheduled=="uncertain":
                 send(ADMIN_ID,f"⚠️ نتيجة جدولة ضمان الحساب {esc(order.get('oid'))} غير مؤكدة.\\n🆔 <b>ID المشتري:</b> <code>{esc(order.get('uid','غير متاح'))}</code>\\n🆔 <b>ID البائع:</b> <code>{esc(order.get('seller','غير متاح'))}</code>\\nاضغط لإعادة الجدولة الآمنة أو تحقق من QStash.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
             edit(chat_id,msg_id,"✅ <b>تم شراء الحساب وحجز المبلغ في الضمان لمدة 24 ساعة.</b>\n\nبيانات الحساب أصبحت متاحة في «📋 طلباتي». يمكنك الإبلاغ عن مشكلة خلال مدة الضمان.")
-            send(str(order["seller"]),f"💰 تم بيع حسابك {esc(order['name'])}. مستحقاتك محجوزة لمدة 24 ساعة حتى انتهاء الضمان، والعمولة 10%.")
+            send(str(order["seller"]), localize_telegram_payload(order["seller"], "💰 تم بيع حسابك ") + esc(order["name"]) + ". " + localize_telegram_payload(order["seller"], "مستحقاتك محجوزة لمدة 24 ساعة حتى انتهاء الضمان، والعمولة 10%."))
             send(ADMIN_ID,f"🔐 <b>بيع حساب بضمان 24 ساعة</b>\nالحساب: {esc(order['name'])}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالمبلغ: {esc(format_currency_amount(order['price'],order.get('buyer_currency','EGP')))}\nينتهي الضمان: {esc(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime(order['escrow_until'])))}\nالطلب: <code>{esc(order['oid'])}</code>")
         else:
             edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\\n\\n🛒 {esc(order['name'])}\\n💰 {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
@@ -9214,7 +9222,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not item: edit(chat_id,msg_id,"الطلب اتعالج بالفعل أو لم يعد موجودًا."); return
         result=review_financial_atomic("topup",oid,action,str(item["uid"]))
         if result==1:
-            if action=="approve": send(str(item["uid"]),f"✅ تم شحن {esc(item['amount'])} ج")
+            if action=="approve": send(str(item["uid"]), localize_telegram_payload(item["uid"], "تم شحن ") + esc(item["amount"]) + " EGP")
             edit(chat_id,msg_id,"✅ تم اعتماد الشحن." if action=="approve" else "❌ تم رفض الشحن.")
         elif result==2: edit(chat_id,msg_id,"الطلب اتعالج بالفعل.")
         else: edit(chat_id,msg_id,"⚠️ تعذر معالجة طلب الشحن. لم يتم اعتماد أي تغيير.")
@@ -9241,8 +9249,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not item: edit(chat_id,msg_id,"الطلب اتعالج بالفعل أو لم يعد موجودًا."); return
         result=review_financial_atomic("withdraw",oid,action,str(item["uid"]))
         if result==1:
-            if action=="approve": send(str(item["uid"]),f"✅ تم قبول سحب {esc(item['amount'])} ج على {esc(item['method'])} - {esc(item['number'])}")
-            else: send(str(item["uid"]),"❌ تم رفض السحب وإرجاع المبلغ إلى أرباحك المتاحة.")
+            if action=="approve": send(str(item["uid"]), localize_telegram_payload(item["uid"], "تم قبول سحب ") + esc(item["amount"]) + " EGP " + localize_telegram_payload(item["uid"], "على") + " " + esc(item["method"]) + " - " + esc(item["number"]))
+            else: send(str(item["uid"]), localize_telegram_payload(item["uid"], "❌ تم رفض السحب وإرجاع المبلغ إلى أرباحك المتاحة."))
             edit(chat_id,msg_id,"✅ تم اعتماد السحب." if action=="approve" else "❌ تم رفض السحب وإرجاع الرصيد.")
         elif result==2: edit(chat_id,msg_id,"الطلب اتعالج بالفعل.")
         else: edit(chat_id,msg_id,"⚠️ تعذر معالجة طلب السحب. لم يتم اعتماد أي تغيير.")
