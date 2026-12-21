@@ -1,4 +1,5 @@
 import os, json, requests, re, html, time, hmac, uuid, hashlib, base64, unicodedata
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from urllib.parse import urlsplit, quote, parse_qsl
 import ipaddress
 from flask import Flask, request, jsonify, make_response
@@ -757,6 +758,68 @@ def get_marketplace_commission_total(currency="EGP"):
         return 0
 
 
+def _profit_decimal(value):
+    try:
+        number = Decimal(str(value))
+        return number if number.is_finite() else None
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+
+
+def get_boompay_profit_totals():
+    """Calculate realized BoomPay margin from completed provider orders only."""
+    totals = {"EGP": Decimal("0.00"), "USD": Decimal("0.00")}
+    count = 0
+    unclassified = 0
+    history = db_get(BOOMPAY_HISTORY_KEY, [])
+    if not isinstance(history, list):
+        history = []
+    for order in history:
+        if not isinstance(order, dict) or str(order.get("status") or "").lower() != "completed":
+            continue
+        if str(order.get("provider") or "").lower() != "boompay":
+            continue
+        currency = str(order.get("price_currency") or "").upper()
+        revenue = _profit_decimal(order.get("price"))
+        provider_cost_usd = _profit_decimal(order.get("provider_usd"))
+        if currency not in totals or revenue is None or provider_cost_usd is None:
+            unclassified += 1
+            continue
+        if currency == "USD":
+            cost = provider_cost_usd
+        else:
+            provider_fx = _profit_decimal(order.get("fx_rate"))
+            if provider_fx is None or provider_fx <= 0:
+                unclassified += 1
+                continue
+            cost = provider_cost_usd * provider_fx
+        totals[currency] += (revenue - cost).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        count += 1
+    return {key: float(value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+            for key, value in totals.items()}, count, unclassified
+
+
+def get_platform_profit_report():
+    boompay, boompay_count, unclassified = get_boompay_profit_totals()
+    commissions = {currency: get_marketplace_commission_total(currency)
+                   for currency in ("EGP", "USD")}
+    sales = {}
+    for currency in ("EGP", "USD"):
+        try:
+            sales[currency] = round(max(0, float(db_get(
+                f"hootpay:platform:product_sales_total:{currency}", 0
+            ))), 2)
+        except (TypeError, ValueError):
+            sales[currency] = 0.0
+    totals = {currency: round(commissions[currency] + boompay[currency], 2)
+              for currency in ("EGP", "USD")}
+    return {
+        "commissions": commissions, "boompay": boompay, "totals": totals,
+        "product_sales": sales, "boompay_orders": boompay_count,
+        "unclassified_boompay_orders": unclassified,
+    }
+
+
 MARKETPLACE_SETTLEMENT_LUA = """
 local marker = redis.call('GET', KEYS[1])
 local action = ARGV[2]
@@ -1179,10 +1242,14 @@ if not products_raw then return -2 end
 local products = cjson.decode(products_raw)
 local price = tonumber(order.price) or 0
 buyer.held = math.floor(math.max(0, (tonumber(buyer.held) or 0) - price) * 100 + 0.5) / 100
+local sales_total = nil
 if action == 'done' then
+    local sales_raw = redis.call('GET', KEYS[5])
+    sales_total = sales_raw and tonumber(cjson.decode(sales_raw)) or 0
     local orders = buyer.orders or {}
     table.insert(orders, {name=tostring(order.name or ''), price=price, currency=tostring(buyer.wallet_currency or 'EGP'), status='done'})
     buyer.orders = orders
+    sales_total = math.floor((sales_total + price) * 100 + 0.5) / 100
 elseif action == 'rejected' then
     buyer.topup = math.floor(((tonumber(buyer.topup) or 0) + (tonumber(order.use_top) or 0)) * 100 + 0.5) / 100
     buyer.earnings = math.floor(((tonumber(buyer.earnings) or 0) + (tonumber(order.use_earn) or 0)) * 100 + 0.5) / 100
@@ -1201,7 +1268,11 @@ end
 table.remove(pending, found)
 redis.call('SET', KEYS[2], cjson.encode(pending))
 redis.call('SET', KEYS[3], cjson.encode(buyer))
-if action == 'rejected' then redis.call('SET', KEYS[4], cjson.encode(products)) end
+if action == 'rejected' then
+    redis.call('SET', KEYS[4], cjson.encode(products))
+elseif action == 'done' then
+    redis.call('SET', KEYS[5], cjson.encode(sales_total))
+end
 redis.call('SET', KEYS[1], action)
 return 1
 """
@@ -1217,7 +1288,8 @@ def settle_regular_order_atomic(order, action):
                 f"hootpay:orders:settlement:{oid}",
                 "hootpay:pending_orders",
                 f"hootpay:user:{order['uid']}",
-                "hootpay:products"
+                "hootpay:products",
+                f"hootpay:platform:product_sales_total:{str(order.get('buyer_currency') or 'EGP').upper()}"
             ],
             args=[
                 oid, action, "", "", str(order.get("uid", "")),
@@ -2952,6 +3024,7 @@ def admin_panel(chat_id):
     account_disputes=[x for x in po if x.get("account_sale") and x.get("escrow_status")=="disputed"]
     held_accounts=[x for x in po if x.get("account_sale") and x.get("escrow_status")=="held"]
     send(chat_id, f"🛠 <b>لوحة الأدمن</b>\n\n📦 طلبات شراء معلقة: {len(po)}\n🔐 حسابات تحت ضمان 24 ساعة: {len(held_accounts)}\n🚨 بلاغات الحسابات: {len(account_disputes)}\n🛍 طلبات BoomPay معلقة: {len(bp)}\n⏳ بيع معلق: {len(ps)}\n⏳ شحن معلق: {len(pt)}\n⏳ سحب معلق: {len(pw)}\n📦 إجمالي المنتجات: {len(get_products())}", [
+        [{"text":"💰 أرباح المنصة","callback_data":"admin_profit"}],
         [{"text":f"📦 طلبات الشراء ({len(po)})","callback_data":"admin_orders"}],
         [{"text":f"🚨 بلاغات الحسابات ({len(account_disputes)})","callback_data":"admin_account_disputes"}],
         [{"text":f"🔐 حسابات تحت الضمان ({len(held_accounts)})","callback_data":"admin_account_escrows"}],
@@ -2974,7 +3047,28 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     if data.startswith(admin_prefixes) and not is_admin(uid):
         edit(chat_id, msg_id, "❌ انت مش أدمن.")
         return
-    if data=="admin_wipe":
+    if data=="admin_profit":
+        if not redis or REDIS_DOWN:
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة؛ لا يمكن حساب الأرباح بأمان.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+            return
+        report = get_platform_profit_report()
+        body = (
+            "💰 <b>أرباح منصة Hoot Pay</b>\\n\\n"
+            "<b>صافي الربح المسجل:</b>\\n"
+            f"🇪🇬 {format_currency_amount(report['totals']['EGP'], 'EGP')}\\n"
+            f"🌍 {format_currency_amount(report['totals']['USD'], 'USD')}\\n\\n"
+            "<b>تفصيل مصادر الربح:</b>\\n"
+            f"• عمولات سوق المستخدمين والحسابات: {format_currency_amount(report['commissions']['EGP'], 'EGP')} + {format_currency_amount(report['commissions']['USD'], 'USD')}\\n"
+            f"• هامش طلبات BoomPay المكتملة: {format_currency_amount(report['boompay']['EGP'], 'EGP')} + {format_currency_amount(report['boompay']['USD'], 'USD')}\\n"
+            f"• طلبات BoomPay المحسوبة: {report['boompay_orders']}\\n\\n"
+            "<b>مبيعات منتجات المتجر:</b>\\n"
+            f"• إجمالي المبيعات المسجل: {format_currency_amount(report['product_sales']['EGP'], 'EGP')} + {format_currency_amount(report['product_sales']['USD'], 'USD')}\\n"
+            "⚠️ مبيعات منتجات المتجر معروضة كحجم مبيعات وليست ضمن صافي الربح؛ تكلفة شراء هذه المنتجات غير مسجلة حاليًا.\\n"
+            "إيداعات العملاء وأرصدتهم المحجوزة والسحوبات ليست أرباحًا للمنصة.\\n"
+            + (f"\\n⚠️ توجد {report['unclassified_boompay_orders']} طلبات BoomPay مكتملة قديمة تعذر حساب هامشها لغياب بيانات تكلفة أو سعر صرف كافٍ." if report['unclassified_boompay_orders'] else "")
+        )
+        edit(chat_id, msg_id, body, [[{"text":"🔄 تحديث الأرباح","callback_data":"admin_profit"}],[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+    elif data=="admin_wipe":
         if wipe_all(): edit(chat_id, msg_id, "✅ اتمسحت منتجات المتجر وأقسامه.")
         else: edit(chat_id, msg_id, "⚠️ لا يمكن مسح المتجر الآن: قاعدة البيانات غير متاحة أو توجد طلبات شراء معلقة. عالج الطلبات أولاً.")
     elif data=="admin_boompay":
