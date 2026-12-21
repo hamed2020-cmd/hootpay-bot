@@ -749,6 +749,35 @@ def get_marketplace_commission_rate():
     except:
         return 10
 
+def get_minimum_topup(currency="EGP"):
+    currency = str(currency or "").upper()
+    if currency not in ("EGP", "USD"):
+        return None
+    default = 50.0 if currency == "EGP" else 1.0
+    try:
+        value = float(db_get(f"hootpay:settings:minimum_topup:{currency}", default))
+        if not math.isfinite(value) or value <= 0:
+            return default
+        return round(value, 2)
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
+def save_minimum_topup(currency, amount):
+    currency = str(currency or "").upper()
+    try:
+        amount = float(amount)
+        if currency not in ("EGP", "USD") or not math.isfinite(amount) or not 0 < amount <= 1000000000:
+            return False
+        if not redis or REDIS_DOWN:
+            return False
+        key = f"hootpay:settings:minimum_topup:{currency}"
+        db_set(key, round(amount, 2))
+        return not REDIS_DOWN and float(db_get(key, -1)) == round(amount, 2)
+    except Exception:
+        return False
+
+
 def get_marketplace_commission_total(currency="EGP"):
     currency = currency if currency in ("EGP", "USD") else "EGP"
     value = db_get(f"hootpay:marketplace:commission_total:{currency}", 0)
@@ -1302,9 +1331,15 @@ def settle_regular_order_atomic(order, action):
         return 0
 
 TOPUP_SUBMIT_LUA = """
+local item=cjson.decode(ARGV[1])
+local currency=string.upper(tostring(item.currency or item.price_currency or 'EGP'))
+if currency ~= 'EGP' and currency ~= 'USD' then return -2 end
+local min_raw=redis.call('GET',KEYS[2])
+local minimum=min_raw and tonumber(min_raw) or (currency == 'EGP' and 50 or 1)
+local amount=tonumber(item.amount) or 0
+if minimum <= 0 or amount < minimum then return -3 end
 local raw=redis.call('GET',KEYS[1])
 local list=raw and cjson.decode(raw) or {}
-local item=cjson.decode(ARGV[1])
 for _,existing in ipairs(list) do
     if tostring(existing.uid or '')==tostring(item.uid or '')
         and tostring(existing.method or '')==tostring(item.method or '')
@@ -1388,7 +1423,13 @@ return 1
 def submit_topup_atomic(item):
     if not redis or REDIS_DOWN: return False
     try:
-        r=redis.eval(TOPUP_SUBMIT_LUA,keys=["hootpay:pending_topup"],args=[json.dumps(item,ensure_ascii=False)])
+        currency = str(item.get("currency") or item.get("price_currency") or "EGP").upper()
+        if currency not in ("EGP", "USD"): return False
+        r=redis.eval(
+            TOPUP_SUBMIT_LUA,
+            keys=["hootpay:pending_topup", f"hootpay:settings:minimum_topup:{currency}"],
+            args=[json.dumps(item,ensure_ascii=False)]
+        )
         return int(r) == 1
     except Exception:
         print("TOPUP SUBMIT FAILED")
@@ -3033,6 +3074,7 @@ def admin_panel(chat_id):
         [{"text":f"بيع معلق ({len(ps)})","callback_data":"admin_sell"},{"text":f"شحن معلق ({len(pt)})","callback_data":"admin_topup"}],
         [{"text":f"سحب معلق ({len(pw)})","callback_data":"admin_withdraw"},{"text":"➕ إضافة خدمة","callback_data":"admin_add"}],
         [{"text":f"💸 عمولة السوق: {get_marketplace_commission_rate():g}%","callback_data":"admin_commission"}],
+        [{"text":"💳 الحد الأدنى للشحن","callback_data":"admin_topup_limits"}],
         [{"text":f"🌍 البيع: {'لجميع الدول' if get_marketplace_selling_scope() == 'all' else 'للمصريين فقط'} — تغيير","callback_data":"admin_sell_scope_toggle"}],
         [{"text":f"🏧 نطاق السحب: {'جميع المستخدمين' if get_withdrawal_scope() == 'all' else 'المصريون فقط'} — تغيير","callback_data":"admin_withdraw_scope_toggle"}],
         [{"text":"👤 إدارة حسابات المستخدمين","callback_data":"admin_account_manage"}],
@@ -3474,6 +3516,25 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "✅ تم حذف مفتاح BoomPay المحفوظ.")
         else:
             edit(chat_id, msg_id, "⚠️ تعذر حذف المفتاح لأن قاعدة البيانات غير متاحة.")
+    elif data=="admin_topup_limits":
+        egp_min = get_minimum_topup("EGP")
+        usd_min = get_minimum_topup("USD")
+        edit(chat_id, msg_id,
+             "💳 <b>الحد الأدنى للشحن</b>\\n\\n"
+             f"🇪🇬 المصريون: <b>{format_currency_amount(egp_min, 'EGP')}</b>\\n"
+             f"🌍 غير المصريين: <b>{format_currency_amount(usd_min, 'USD')}</b>\\n\\n"
+             "اختر العملة التي تريد تغيير حدها الأدنى:",
+             [[{"text":"✏ تغيير حد المصريين (EGP)","callback_data":"admin_topup_min_egp"}],
+              [{"text":"✏ تغيير حد غير المصريين (USD)","callback_data":"admin_topup_min_usd"}],
+              [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+    elif data in ("admin_topup_min_egp", "admin_topup_min_usd"):
+        currency = "EGP" if data.endswith("_egp") else "USD"
+        save_state(uid, {"step": "admin_min_topup", "currency": currency})
+        edit(chat_id, msg_id,
+             f"ابعت الحد الأدنى الجديد للشحن بعملة {currency}.\\n"
+             f"الحد الحالي: {format_currency_amount(get_minimum_topup(currency), currency)}\\n"
+             "لازم يكون رقم أكبر من صفر، ويمكنك استخدام الكسور.",
+             [[{"text":"⬅ إعدادات الحد الأدنى","callback_data":"admin_topup_limits"}]])
     elif data=="admin_commission":
         rate=get_marketplace_commission_rate()
         total_egp=get_marketplace_commission_total("EGP")
@@ -4395,16 +4456,33 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         for p in prods:
             send(chat_id, product_card(p, show_admin=True), [[{"text":"🗑 حذف","callback_data":f"mdel:{p['id']}"},{"text":"✏ تعديل","callback_data":f"mprod:{p['id']}"}]])
         return
+    if step=="admin_min_topup":
+        if not is_admin(uid):
+            clear_state(uid); send(chat_id, "❌ انت مش أدمن."); return
+        currency = str(st.get("currency") or "").upper()
+        if currency not in ("EGP", "USD"):
+            clear_state(uid); send(chat_id, "⚠️ إعداد العملة غير صالح."); return
+        if not redis or REDIS_DOWN:
+            send(chat_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم تغيير الحد الأدنى."); return
+        amount = valid_amount(text.strip().replace(",", "."))
+        if amount is None or not save_minimum_topup(currency, amount):
+            send(chat_id, "❌ المبلغ غير صالح أو تعذر حفظه. ابعت رقمًا أكبر من صفر، بحد أقصى 1,000,000,000."); return
+        clear_state(uid)
+        send(chat_id, f"✅ تم تحديث الحد الأدنى للشحن إلى <b>{format_currency_amount(amount, currency)}</b>.", [[{"text":"💳 إعدادات الحد الأدنى","callback_data":"admin_topup_limits"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+        return
     if step=="topup_amount":
         if get_user_currency(uid) != "EGP":
             clear_state(uid); send(chat_id, "⚠️ وسائل الشحن الحالية متاحة لمحافظ الجنيه المصري فقط."); return
         amt=valid_amount(text)
-        if amt is None: send(chat_id, "اكتب مبلغ أكبر من صفر"); return
-        st["amount"]=amt; st["step"]="topup_proof"; save_state(uid, st); num=VOD_NUMBER if st['method']=="فودافون كاش" else ETS_NUMBER; send(chat_id, f"حول {esc(amt)} ج على الرقم ده:\n{num}\n\nبعد ما تحول، هتجيلك رسالة فيها رقم العملية، انسخه وابعته هنا:")
+        minimum = get_minimum_topup("EGP")
+        if amt is None: send(chat_id, "اكتب مبلغًا صحيحًا أكبر من صفر."); return
+        if amt < minimum:
+            send(chat_id, f"❌ الحد الأدنى للشحن حاليًا {format_currency_amount(minimum, 'EGP')}. اكتب مبلغًا مساويًا له أو أكبر."); return
+        st["amount"]=amt; st["currency"]="EGP"; st["step"]="topup_proof"; save_state(uid, st); num=VOD_NUMBER if st['method']=="فودافون كاش" else ETS_NUMBER; send(chat_id, f"حول {esc(amt)} ج على الرقم ده:\n{num}\n\nبعد ما تحول، هتجيلك رسالة فيها رقم العملية، انسخه وابعته هنا:")
     elif step=="topup_proof":
         if get_user_currency(uid) != "EGP":
             clear_state(uid); send(chat_id, "⚠️ وسائل الشحن الحالية متاحة لمحافظ الجنيه المصري فقط."); return
-        item={"oid":uuid.uuid4().hex[:16],"uid":uid,"amount":st["amount"],"method":st["method"],"proof":text[:100]}
+        item={"oid":uuid.uuid4().hex[:16],"uid":uid,"amount":st["amount"],"currency":st.get("currency","EGP"),"method":st["method"],"proof":text[:100]}
         if not submit_topup_atomic(item):
             send(chat_id,"⚠️ طلب الشحن ده موجود بالفعل وفي انتظار المراجعة، أو تعذر الاتصال بقاعدة البيانات. راجع طلباتك قبل إعادة الإرسال.")
             return
