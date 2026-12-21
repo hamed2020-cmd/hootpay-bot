@@ -314,8 +314,49 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
 
         self.assertEqual(submit("EG", "EGP", "egypt_only"), 1)
         self.assertEqual(submit("US", "EGP", "egypt_only"), -4)
-        self.assertEqual(submit("US", "EGP", "all"), 1)
+        self.assertEqual(submit("US", "EGP", "all"), -3)
         self.assertEqual(submit("US", "USD", "all"), -3)
+
+        self.client.set(user_key, json.dumps({
+            "id": "withdraw-user", "country_confirmed": True,
+            "country_code": "EG", "wallet_currency": "EGP",
+            "wallet_currency_migration_required": True,
+            "earnings": 10, "held": 0
+        }))
+        self.client.set(pending_key, "[]")
+        self.client.set(scope_key, "all")
+        item = {"oid": "withdraw-migrating", "uid": "withdraw-user",
+                "amount": 5, "method": "vodafone", "number": "01000000000"}
+        result = self.client.eval(
+            bot.WITHDRAW_SUBMIT_LUA, 3,
+            user_key, pending_key, scope_key, json.dumps(item), "5"
+        )
+        self.assertEqual(result, -3)
+        self.assertEqual(json.loads(self.client.get(user_key))["earnings"], 10)
+
+    def test_financial_review_rejects_topup_for_unconfirmed_or_migrating_wallet(self):
+        user_key = self.prefix + ":review-user"
+        pending_key = self.prefix + ":review-topups"
+        marker_key = self.prefix + ":review-marker"
+        self.addCleanup(self.client.delete, user_key, pending_key, marker_key)
+        for country_confirmed, migration_required in ((False, False), (True, True)):
+            self.client.set(user_key, json.dumps({
+                "id": "review-user", "country_confirmed": country_confirmed,
+                "country_code": "EG", "wallet_currency": "EGP",
+                "wallet_currency_migration_required": migration_required,
+                "topup": 0, "earnings": 0, "held": 0, "orders": []
+            }))
+            self.client.set(pending_key, json.dumps([{
+                "oid": "topup-review", "uid": "review-user", "amount": 20
+            }]))
+            result = self.client.eval(
+                bot.FINANCIAL_REVIEW_LUA, 3,
+                marker_key, pending_key, user_key,
+                "topup-review", "approve", "topup"
+            )
+            self.assertEqual(result, -2)
+            self.assertEqual(json.loads(self.client.get(user_key))["topup"], 0)
+            self.assertEqual(len(json.loads(self.client.get(pending_key))), 1)
 
     def test_usd_listing_is_reserved_in_egp_for_egyptian_buyer(self):
         buyer = json.loads(self.client.get(self.buyer_key))
