@@ -1,0 +1,178 @@
+"""Telegram locale selection and bot-owned UI translation tests."""
+import unittest
+from unittest.mock import patch
+
+import api.index as bot
+
+
+class TelegramLocalizationTests(unittest.TestCase):
+    def test_supported_languages_translate_menu_and_buttons(self):
+        expected = {
+            "ar": "🏠 القائمة",
+            "en": "🏠 Home",
+            "fr": "🏠 Accueil",
+            "de": "🏠 Startseite",
+            "es": "🏠 Inicio",
+            "tr": "🏠 Ana sayfa",
+            "pt": "🏠 Início",
+            "ru": "🏠 Главная",
+        }
+        for language, label in expected.items():
+            with self.subTest(language=language), patch.object(
+                bot, "get_user", return_value={"telegram_language_code": language}
+            ):
+                payload = bot.localize_telegram_payload("123", {
+                    "chat_id": 123,
+                    "text": "🏠 القائمة",
+                    "reply_markup": {"keyboard": [[{"text": "💰 الرصيد"}]]},
+                })
+                self.assertEqual(payload["text"], label)
+                if language == "ar":
+                    self.assertEqual(payload["reply_markup"]["keyboard"][0][0]["text"], "💰 الرصيد")
+                else:
+                    self.assertNotEqual(payload["reply_markup"]["keyboard"][0][0]["text"], "💰 الرصيد")
+
+    def test_unsupported_locale_falls_back_to_english(self):
+        with patch.object(bot, "get_user", return_value={"telegram_language_code": "ja-JP"}):
+            self.assertEqual(bot.localize_telegram_payload("123", "🏠 القائمة"), "🏠 Home")
+
+    def test_arabic_locale_keeps_arabic_text(self):
+        with patch.object(bot, "get_user", return_value={"telegram_language_code": "ar-EG"}):
+            self.assertEqual(bot.localize_telegram_payload("123", "🏠 القائمة"), "🏠 القائمة")
+
+    def test_callback_data_and_user_credentials_are_not_translated(self):
+        with patch.object(bot, "get_user", return_value={"telegram_language_code": "fr"}):
+            payload = bot.localize_telegram_payload("123", {
+                "chat_id": 123,
+                "text": "🏠 القائمة",
+                "reply_markup": {"inline_keyboard": [[{
+                    "text": "🛒 شراء الآن",
+                    "callback_data": "bp_buy:12:v3",
+                }]]},
+            })
+        self.assertEqual(payload["text"], "🏠 Accueil")
+        button = payload["reply_markup"]["inline_keyboard"][0][0]
+        self.assertEqual(button["text"], "🛒 Acheter")
+        self.assertEqual(button["callback_data"], "bp_buy:12:v3")
+
+
+    def test_selling_and_withdrawal_prompts_are_localized(self):
+        samples = {
+            "en": ("Enter Vodafone or Etisalat:", "💸 <b>Sell an account</b>"),
+            "fr": ("Saisissez Vodafone ou Etisalat :", "💸 <b>Vendre un compte</b>"),
+            "de": ("Gib Vodafone oder Etisalat ein:", "💸 <b>Konto verkaufen</b>"),
+            "es": ("Escribe Vodafone o Etisalat:", "💸 <b>Vender una cuenta</b>"),
+            "tr": ("Vodafone veya Etisalat yazın:", "💸 <b>Hesap sat</b>"),
+            "pt": ("Digite Vodafone ou Etisalat:", "💸 <b>Vender uma conta</b>"),
+            "ru": ("Введите Vodafone или Etisalat:", "💸 <b>Продать аккаунт</b>"),
+        }
+        for language, expected in samples.items():
+            with self.subTest(language=language), patch.object(
+                bot, "get_user", return_value={"telegram_language_code": language}
+            ):
+                translated = bot.localize_telegram_payload("123", [
+                    "اكتب فودافون أو اتصالات:",
+                    "💸 <b>بيع حساب</b>",
+                ])
+                self.assertEqual(tuple(translated), expected)
+
+    def test_order_status_and_seller_message_are_localized(self):
+        with patch.object(bot, "get_user", return_value={"telegram_language_code": "de"}):
+            translated = bot.localize_telegram_payload("123", [
+                "✅ <b>تم اكتمال طلبك!</b>",
+                "💰 تم بيع حسابك: Example",
+            ])
+        self.assertEqual(translated[0], "✅ <b>Deine Bestellung ist abgeschlossen!</b>")
+        self.assertEqual(translated[1], "💰 تم بيع حسابك: Example")
+
+    def test_user_supplied_description_is_not_modified(self):
+        description = "حساب ممتاز - contact me at example@example.com"
+        with patch.object(bot, "get_user", return_value={"telegram_language_code": "en"}):
+            self.assertEqual(bot.localize_telegram_payload("123", description), description)
+
+
+    def test_final_telegram_sender_applies_localization_and_newline_normalization(self):
+        response = type("Response", (), {"ok": True, "json": lambda self: {"ok": True}})()
+        with patch.object(bot, "get_user", return_value={"telegram_language_code": "fr"}), patch.object(
+            bot.requests, "post", return_value=response
+        ) as post:
+            self.assertTrue(bot.tg("sendMessage", {
+                "chat_id": 123,
+                "text": "🏠 القائمة",
+                "reply_markup": {"inline_keyboard": [[{
+                    "text": "🛒 شراء الآن",
+                    "callback_data": "buy:product:7",
+                }]]},
+            }))
+        payload = post.call_args.kwargs["json"]
+        self.assertEqual(payload["text"], "🏠 Accueil")
+        normalized = bot.normalize_telegram_payload({"text": "line one\\n\\nline two"})
+        self.assertEqual(normalized["text"], "line one\n\nline two")
+        button = payload["reply_markup"]["inline_keyboard"][0][0]
+        self.assertEqual(button["text"], "🛒 Acheter")
+        self.assertEqual(button["callback_data"], "buy:product:7")
+
+    def test_notification_text_is_localized_without_translating_admin_custom_message(self):
+        custom_message = "Your custom promotion: SUPER-SALE-20"
+        with patch.object(bot, "get_user", return_value={"telegram_language_code": "es"}):
+            payload = bot.localize_telegram_payload("123", {
+                "chat_id": 123,
+                "text": "🔔 <b>رسالة من إدارة Hoot Pay</b>\\n" + custom_message,
+            })
+            header = bot.localize_telegram_payload("123", "🔔 <b>رسالة من إدارة Hoot Pay</b>")
+        self.assertIn(custom_message, payload["text"])
+        self.assertIn("رسالة من إدارة Hoot Pay", payload["text"])
+        self.assertEqual(header, "🔔 <b>Mensaje de la administración de Hoot Pay</b>")
+        self.assertEqual(bot.localize_telegram_payload("123", custom_message), custom_message)
+
+
+    def test_customer_text_is_not_changed_by_matching_ui_words(self):
+        description = "This is a customer description containing 💰 الرصيد and مكتمل."
+        with patch.object(bot, "get_user", return_value={"telegram_language_code": "en"}):
+            self.assertEqual(bot.localize_telegram_payload("123", description), description)
+
+    def test_country_confirmation_webapp_contains_supported_locales(self):
+        page = bot.country_confirmation_page()
+        self.assertIn('id="pageTitle"', page)
+        self.assertIn("Confirm your country", page)
+        self.assertIn("Confirmez votre pays", page)
+        self.assertIn("Land bestätigen", page)
+        self.assertIn("Подтвердите страну", page)
+
+
+    def test_product_card_localizes_labels_but_preserves_description(self):
+        product = {
+            "id": "p1", "name": "My Product", "emoji": "📦",
+            "stock": 2, "cat": "Tools",
+            "desc": "Customer-authored description: 💰 الرصيد",
+        }
+        with patch.object(bot, "get_user", return_value={"telegram_language_code": "es"}), patch.object(
+            bot, "product_price_label", return_value="10 USD"
+        ):
+            card = bot.product_card(product, viewer_uid="123")
+        self.assertIn("Precio:", card)
+        self.assertIn("Existencias:", card)
+        self.assertIn(product["desc"], card)
+        self.assertIn("My Product", card)
+
+    def test_account_delivery_labels_localize_but_credentials_stay_exact(self):
+        with patch.object(bot, "decrypt_account_credentials", return_value={
+            "username": "UserName-123",
+            "password": "Secret-Pass-456",
+            "recovery": "Recovery-789",
+        }), patch.object(bot, "get_user", return_value={"telegram_language_code": "fr"}):
+            delivery = bot.account_delivery_text({
+                "account_delivery_enc": "encrypted",
+                "account_platform": "Example Platform",
+                "account_desc": "Customer description",
+            }, "123")
+        self.assertIn("Nom d’utilisateur", delivery)
+        self.assertIn("Mot de passe", delivery)
+        self.assertIn("UserName-123", delivery)
+        self.assertIn("Secret-Pass-456", delivery)
+        self.assertIn("Recovery-789", delivery)
+        self.assertIn("Customer description", delivery)
+
+
+if __name__ == "__main__":
+    unittest.main()

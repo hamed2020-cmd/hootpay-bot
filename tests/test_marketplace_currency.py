@@ -125,6 +125,40 @@ class MarketplaceCurrencyTests(unittest.TestCase):
         self.assertEqual(user["wallet_currency"], "USD")
         self.assertFalse(user.get("wallet_currency_migration_required", False))
 
+    def test_confirmed_egyptian_legacy_wallet_is_migrated_without_changing_amounts(self):
+        before = {
+            "id": "legacy-eg", "country_confirmed": True, "country_code": "EG",
+            "wallet_currency": None, "wallet_currency_migration_required": True,
+            "topup": 125.5, "earnings": 30, "held": 10,
+        }
+        after = {
+            **before, "wallet_currency": "EGP",
+            "wallet_currency_migration_required": False,
+        }
+        with patch.object(bot, "get_user", side_effect=[before, after]), \
+             patch.object(bot, "migrate_legacy_egyptian_wallet_currency", return_value=True) as migrate:
+            self.assertEqual(bot.get_user_currency("legacy-eg"), "EGP")
+        migrate.assert_called_once_with("legacy-eg")
+        self.assertEqual((after["topup"], after["earnings"], after["held"]), (125.5, 30, 10))
+
+    def test_legacy_wallet_migration_is_atomic_and_only_labels_egp(self):
+        class FakeRedis:
+            keys = None
+            script = None
+            def eval(self, script, numkeys, key):
+                self.script, self.keys = script, (numkeys, key)
+                return 1
+        fake = FakeRedis()
+        with patch.object(bot, "redis", fake), patch.object(bot, "REDIS_DOWN", False):
+            self.assertTrue(bot.migrate_legacy_egyptian_wallet_currency("legacy-eg"))
+        self.assertEqual(fake.keys, (1, "hootpay:user:legacy-eg"))
+        self.assertIn("user.country_code", fake.script)
+        self.assertIn("user.wallet_currency = 'EGP'", fake.script)
+        self.assertIn("user.wallet_currency_migration_required = nil", fake.script)
+        self.assertNotIn("user.topup =", fake.script)
+        self.assertNotIn("user.earnings =", fake.script)
+        self.assertNotIn("user.held =", fake.script)
+
     def test_nonzero_legacy_balance_is_not_silently_reinterpreted(self):
         class FakeRedis:
             value = None
@@ -237,7 +271,7 @@ class MarketplaceCurrencyTests(unittest.TestCase):
             })
 
     def test_my_orders_never_delivers_account_credentials_in_group_chats(self):
-        user = {"orders": [{"account_sale": True}]}
+        user = {"orders": [{"account_sale": True}], "telegram_language_code": "ar"}
         pending = [{"oid": "account-order", "uid": "buyer", "account_sale": True}]
         with patch.object(bot, "is_country_confirmed", return_value=True), \
              patch.object(bot, "get_user", return_value=user), \
@@ -415,7 +449,7 @@ class MarketplaceCurrencyTests(unittest.TestCase):
             "escrow_until": 9999999999,
         }
         user = {"id": "buyer-1", "topup": 0, "earnings": 0, "held": 100,
-                "orders": [], "wallet_currency": "EGP"}
+                "orders": [], "wallet_currency": "EGP", "telegram_language_code": "ar"}
         with patch.object(bot, "is_country_confirmed", return_value=True), \
              patch.object(bot, "get_user", return_value=user), \
              patch.object(bot, "get_list", side_effect=lambda key: [order] if key == "hootpay:pending_orders" else []), \
@@ -438,7 +472,8 @@ class MarketplaceCurrencyTests(unittest.TestCase):
             "password": "super-secret-password",
             "recovery": "private-recovery@example.com",
         }
-        with patch.object(bot, "product_price_label", return_value="100 ج.م"):
+        with patch.object(bot, "get_user", return_value={"telegram_language_code": "ar"}), \
+             patch.object(bot, "product_price_label", return_value="100 ج.م"):
             card = bot.account_product_card(product, "buyer")
         self.assertIn("حساب Facebook", card)
         self.assertIn("كود الحساب", card)
@@ -521,6 +556,7 @@ class MarketplaceCurrencyTests(unittest.TestCase):
                  patch.object(bot, "is_country_confirmed", return_value=True), \
                  patch.object(bot, "can_user_sell", return_value=True), \
                  patch.object(bot, "get_state", return_value={"step": step}), \
+                 patch.object(bot, "get_user", return_value={"telegram_language_code": "ar"}), \
                  patch.object(bot, "save_state") as save_state, \
                  patch.object(bot, "send") as send_message, \
                  patch.object(bot, "telegram_delete_message"):
@@ -679,10 +715,12 @@ class UserNotificationTests(unittest.TestCase):
             self.assertEqual(bot.localized_product_action_labels("123456", product), (None, None))
 
     def test_notification_controls_are_visible_in_user_and_admin_menus(self):
-        keyboard = bot.bottom_keyboard("123456")
+        with patch.object(bot, "get_user", return_value={"telegram_language_code": "ar"}):
+            keyboard = bot.bottom_keyboard("123456")
         labels = [button["text"] for row in keyboard["keyboard"] for button in row]
         self.assertIn("🔔 إشعاراتي", labels)
         with patch.object(bot, "get_list", return_value=[]), \
+             patch.object(bot, "get_user", return_value={"telegram_language_code": "ar"}), \
              patch.object(bot, "get_boompay_pending", return_value=[]), \
              patch.object(bot, "get_products", return_value=[]), \
              patch.object(bot, "get_marketplace_commission_rate", return_value=10), \
@@ -709,6 +747,7 @@ class UserNotificationTests(unittest.TestCase):
              patch.object(bot, "is_admin", return_value=True), \
              patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), \
              patch.object(bot, "db_get", return_value={"id": "123456"}), \
+             patch.object(bot, "get_user", return_value={"telegram_language_code": "ar"}), \
              patch.object(bot, "add_user_notification", return_value=True) as save_notification, \
              patch.object(bot, "send", side_effect=fake_send), \
              patch.object(bot, "clear_state") as clear_state:

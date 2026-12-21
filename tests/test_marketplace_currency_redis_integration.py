@@ -59,7 +59,8 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
         pending_key = self.prefix + ":topup-pending"
         egp_min_key = self.prefix + ":minimum:EGP"
         usd_min_key = self.prefix + ":minimum:USD"
-        self.addCleanup(self.client.delete, pending_key, egp_min_key, usd_min_key)
+        history_key = "hootpay:financial:history:customer"
+        self.addCleanup(self.client.delete, pending_key, egp_min_key, usd_min_key, history_key)
         self.client.set(egp_min_key, "75")
         def submit(amount, currency, proof):
             item = {"uid": "customer", "amount": amount, "currency": currency,
@@ -75,6 +76,10 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
         self.assertEqual(submit(1, "USD", "usd-valid"), 1)
         self.assertEqual(submit("nan", "EGP", "egp-nan"), -3)
         self.assertEqual(submit("inf", "EGP", "egp-infinite"), -3)
+        history = json.loads(self.client.get(history_key))
+        self.assertEqual(len(history), 2)
+        self.assertTrue(all(item["status"] == "pending" for item in history))
+        self.assertTrue(all("proof" not in item for item in history))
 
     def test_regular_platform_product_sales_are_tracked_only_after_successful_settlement(self):
         user_key = self.prefix + ":regular-buyer"
@@ -349,7 +354,8 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
         user_key = self.prefix + ":withdraw-user"
         pending_key = self.prefix + ":withdraw-pending"
         scope_key = self.prefix + ":withdraw-scope"
-        self.addCleanup(self.client.delete, user_key, pending_key, scope_key)
+        history_key = "hootpay:financial:history:withdraw-user"
+        self.addCleanup(self.client.delete, user_key, pending_key, scope_key, history_key)
 
         def submit(country, wallet_currency, scope, amount=100, earnings=150):
             self.client.set(user_key, json.dumps({
@@ -386,6 +392,10 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
             self.assertEqual(submit("EG", "EGP", "all", valid, earnings=500), 1)
             saved = json.loads(self.client.get(pending_key))
             self.assertEqual(saved[0]["amount"], valid)
+        history = json.loads(self.client.get(history_key))
+        self.assertEqual(len(history), 5)
+        self.assertTrue(all(item["status"] == "pending" for item in history))
+        self.assertTrue(all("number" not in item for item in history))
 
         self.client.set(user_key, json.dumps({
             "id": "withdraw-user", "country_confirmed": True,
@@ -428,6 +438,35 @@ class MarketplaceCurrencyRedisIntegrationTests(unittest.TestCase):
             self.assertEqual(result, -2)
             self.assertEqual(json.loads(self.client.get(user_key))["topup"], 0)
             self.assertEqual(len(json.loads(self.client.get(pending_key))), 1)
+
+
+    def test_financial_review_updates_private_history_after_approval(self):
+        user_key = self.prefix + ":history-review-user"
+        pending_key = self.prefix + ":history-review-pending"
+        marker_key = self.prefix + ":history-review-marker"
+        history_key = "hootpay:financial:history:history-review-user"
+        self.addCleanup(self.client.delete, user_key, pending_key, marker_key, history_key)
+        self.client.set(user_key, json.dumps({
+            "id": "history-review-user", "country_confirmed": True,
+            "country_code": "EG", "wallet_currency": "EGP",
+            "topup": 0, "earnings": 0, "held": 0, "orders": []
+        }))
+        self.client.set(pending_key, json.dumps([{
+            "oid": "topup-approved-1", "uid": "history-review-user",
+            "amount": 125, "currency": "EGP", "method": "vodafone",
+            "proof": "PRIVATE_PROOF"
+        }]))
+        result = self.client.eval(
+            bot.FINANCIAL_REVIEW_LUA, 3,
+            marker_key, pending_key, user_key,
+            "topup-approved-1", "approve", "topup"
+        )
+        self.assertEqual(result, 1)
+        self.assertEqual(json.loads(self.client.get(user_key))["topup"], 125)
+        history = json.loads(self.client.get(history_key))
+        self.assertEqual(history[0]["status"], "approved")
+        self.assertEqual(history[0]["oid"], "topup-approved-1")
+        self.assertNotIn("proof", history[0])
 
     def test_usd_listing_is_reserved_in_egp_for_egyptian_buyer(self):
         buyer = json.loads(self.client.get(self.buyer_key))

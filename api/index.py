@@ -1,4 +1,4 @@
-import os, json, requests, re, html, time, hmac, uuid, hashlib, base64, unicodedata
+import os, sys, json, requests, re, html, time, hmac, uuid, hashlib, base64, unicodedata
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from urllib.parse import urlsplit, quote, parse_qsl
 import ipaddress
@@ -6,6 +6,7 @@ import math
 from flask import Flask, request, jsonify, make_response
 from cryptography.fernet import Fernet, InvalidToken
 from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured, BoomPayUncertainResult, BoomPayConflict, extract_product_list, normalize_product, extract_balance_usd, provider_idempotency_key, customer_input_fields, extract_order, classify_order_status, build_order_payload, fetch_usd_egp_rate
+import ai_support
 app = Flask(__name__)
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMIN_ID = os.environ.get("ADMIN_ID", "")
@@ -67,15 +68,18 @@ def decrypt_account_credentials(encrypted):
         return value if isinstance(value,dict) else None
     except Exception: return None
 
-def account_delivery_text(order):
+def account_delivery_text(order, viewer_uid=None):
     credentials=decrypt_account_credentials(order.get("account_delivery_enc"))
-    if not credentials: return "\n⚠️ تعذر فك تشفير بيانات الحساب بأمان. تواصل مع الدعم."
-    return (f"\n🖥 المنصة: {esc(order.get('account_platform',''))}"
-            f"\n📝 الوصف: {esc(order.get('account_desc',''))}"
-            f"\n🔐 <b>بيانات الحساب:</b>\n👤 اسم المستخدم: <code>{esc(credentials.get('username',''))}</code>"
-            f"\n🔑 كلمة المرور: <code>{esc(credentials.get('password',''))}</code>"
-            f"\n📧 الاسترداد: <code>{esc(credentials.get('recovery','') or 'غير مسجل')}</code>"
-            f"\n\n⚠️ غيّر كلمة المرور وبيانات الاسترداد فور استلام الحساب.")
+    tr = (lambda phrase: localize_telegram_payload(viewer_uid, phrase)) if viewer_uid is not None else (lambda phrase: phrase)
+    if not credentials:
+        return "\\n⚠️ " + tr("تعذر فك تشفير بيانات الحساب بأمان.") + " " + tr("تواصل مع الدعم.")
+    return ("\\n🖥 " + tr("المنصة: ") + esc(order.get("account_platform", ""))
+            + "\\n📝 " + tr("الوصف: ") + esc(order.get("account_desc", ""))
+            + "\\n🔐 <b>" + tr("بيانات الحساب:") + "</b>\\n👤 " + tr("اسم المستخدم: ") + f"<code>{esc(credentials.get('username',''))}</code>"
+            + "\\n🔑 " + tr("كلمة المرور: ") + f"<code>{esc(credentials.get('password',''))}</code>"
+            + "\\n📧 " + tr("الاسترداد: ") + f"<code>{esc(credentials.get('recovery','') or tr('غير مسجل'))}</code>"
+            + "\\n\\n⚠️ " + tr("غيّر كلمة المرور وبيانات الاسترداد فور استلام الحساب."))
+
 
 def save_boompay_api_key(api_key):
     if not redis or REDIS_DOWN:
@@ -547,12 +551,48 @@ def account_currency_for_country(country_code):
     return 'EGP' if str(country_code or '').upper() == 'EG' else 'USD'
 
 
+LEGACY_EGYPTIAN_WALLET_MIGRATION_LUA = """
+local raw = redis.call('GET', KEYS[1])
+if not raw then return 0 end
+local ok, user = pcall(cjson.decode, raw)
+if not ok or type(user) ~= 'table' then return 0 end
+if user.country_confirmed ~= true or string.upper(tostring(user.country_code or '')) ~= 'EG' then return 0 end
+if user.wallet_currency and user.wallet_currency ~= cjson.null and user.wallet_currency ~= '' then return 0 end
+if user.wallet_currency_migration_required ~= true then return 0 end
+local fields = {'topup', 'earnings', 'held'}
+for _, field in ipairs(fields) do
+    local value = tonumber(user[field] or 0)
+    if not value or value ~= value or value == math.huge or value == -math.huge or value < 0 then return 0 end
+end
+user.wallet_currency = 'EGP'
+user.wallet_currency_migration_required = nil
+redis.call('SET', KEYS[1], cjson.encode(user))
+return 1
+"""
+
+def migrate_legacy_egyptian_wallet_currency(uid):
+    """Atomically label confirmed Egyptian legacy balances as EGP without changing amounts."""
+    if not redis or REDIS_DOWN:
+        return False
+    try:
+        return int(redis.eval(
+            LEGACY_EGYPTIAN_WALLET_MIGRATION_LUA,
+            1,
+            f'hootpay:user:{uid}'
+        ) or 0) == 1
+    except Exception:
+        return False
+
+
 def get_user_currency(uid):
-    """Return the confirmed wallet currency; legacy mismatches fail closed."""
+    """Return the confirmed wallet currency; safely migrate confirmed Egyptian legacy balances."""
     try:
         user = get_user(uid)
         if user.get('country_confirmed') is not True:
             return None
+        if user.get('wallet_currency_migration_required') is True:
+            migrate_legacy_egyptian_wallet_currency(uid)
+            user = get_user(uid)
         expected = account_currency_for_country(user.get('country_code'))
         if user.get('wallet_currency') != expected or user.get('wallet_currency_migration_required'):
             return None
@@ -618,11 +658,11 @@ def format_currency_amount(amount, currency):
     return f"{value:,.2f} {symbol}"
 
 
-def localized_boompay_action_labels(uid, item):
-    """Return translated BoomPay action labels and the viewer's confirmed wallet price."""
+def localized_boompay_action_labels(uid, item, display_price=None):
+    """Build the buy button from the exact price already shown in product details."""
     try:
         user = get_user(str(uid))
-        language = str(user.get("telegram_language_code") or "en").lower().split("-", 1)[0]
+        language = telegram_language(uid)
     except Exception:
         language = "en"
     labels = {
@@ -635,10 +675,9 @@ def localized_boompay_action_labels(uid, item):
         "pt": ("🛒 Comprar agora", "⬅️ Voltar à categoria"),
         "ru": ("🛒 Купить", "⬅️ Назад к категории"),
     }
-    currency = get_user_currency(uid)
-    if currency not in ("EGP", "USD"):
-        return None, None
-    price = boompay_display_price(item, uid)
+    # Reuse the already-rendered price; do not independently recalculate or
+    # hide the button merely because a second wallet-currency lookup differs.
+    price = display_price if display_price is not None else boompay_display_price(item, uid)
     if not price or "غير متاح" in price or "not available" in price.lower():
         return None, None
     buy, back = labels.get(language, labels["en"])
@@ -738,14 +777,17 @@ def send_country_prompt(chat_id):
     url = os.getenv('COUNTRY_WEBAPP_URL', '').strip() or ((request.host_url or '').rstrip('/') + '/country-confirmation')
     parsed = urlsplit(url)
     if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
-        send(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>\n\nرابط صفحة التأكيد غير مضبوط. يرجى التواصل مع الدعم.')
+        send(chat_id, localize_telegram_payload(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>') + "\\n\\n" + localize_telegram_payload(chat_id, 'رابط صفحة التأكيد غير مضبوط. يرجى التواصل مع الدعم.'))
         return
-    send(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>\n\nتأكيد الدولة مطلوب مرة واحدة فقط. اضغط الزر لفتح صفحة التأكيد، وبعد نجاح الحفظ ستتمكن من استخدام البوت بشكل طبيعي.', [[{'text':'🌍 تأكيد الدولة والمتابعة','web_app':{'url':url}}]])
+    prompt = (localize_telegram_payload(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>') + "\\n\\n"
+              + localize_telegram_payload(chat_id, 'تأكيد الدولة مطلوب مرة واحدة فقط. اضغط الزر لفتح صفحة التأكيد، وبعد نجاح الحفظ ستتمكن من استخدام البوت بشكل طبيعي.'))
+    button = localize_telegram_payload(chat_id, '🌍 تأكيد الدولة والمتابعة')
+    send(chat_id, prompt, [[{'text':button,'web_app':{'url':url}}]])
 
 def process_country_webapp_message(uid, chat_id, message):
     # Legacy Telegram WebAppData does not carry a trustworthy end-user IP country.
     # Never accept a country code supplied by the client through this webhook path.
-    send(chat_id, '🔒 تأكيد الدولة متاح فقط من صفحة التأكيد الآمنة داخل البوت. افتح زر تأكيد الدولة وحاول مرة أخرى.')
+    send(chat_id, localize_telegram_payload(chat_id, '🔒 تأكيد الدولة متاح فقط من صفحة التأكيد الآمنة داخل البوت. افتح زر تأكيد الدولة وحاول مرة أخرى.'))
 
 
 def get_user(uid):
@@ -762,6 +804,437 @@ def get_user(uid):
     return u
 def save_user(u): db_set(f"hootpay:user:{u['id']}", u)
 
+
+
+SUPPORTED_TELEGRAM_LANGUAGES = {"ar", "en", "fr", "de", "es", "tr", "pt", "ru"}
+UI_TRANSLATIONS = {
+"🏠 القائمة":{"en":"🏠 Home","fr":"🏠 Accueil","de":"🏠 Startseite","es":"🏠 Inicio","tr":"🏠 Ana sayfa","pt":"🏠 Início","ru":"🏠 Главная"},
+"💰 الرصيد":{"en":"💰 Balance","fr":"💰 Solde","de":"💰 Guthaben","es":"💰 Saldo","tr":"💰 Bakiye","pt":"💰 Saldo","ru":"💰 Баланс"},
+"🔔 إشعاراتي":{"en":"🔔 Notifications","fr":"🔔 Notifications","de":"🔔 Benachrichtigungen","es":"🔔 Notificaciones","tr":"🔔 Bildirimler","pt":"🔔 Notificações","ru":"🔔 Уведомления"},
+"👤 الحسابات":{"en":"👤 Accounts","fr":"👤 Comptes","de":"👤 Konten","es":"👤 Cuentas","tr":"👤 Hesaplar","pt":"👤 Contas","ru":"👤 Аккаунты"},
+"📦 منتجاتي":{"en":"📦 My listings","fr":"📦 Mes annonces","de":"📦 Meine Angebote","es":"📦 Mis anuncios","tr":"📦 İlanlarım","pt":"📦 Meus anúncios","ru":"📦 Мои объявления"},
+"📋 طلباتي":{"en":"📋 My orders","fr":"📋 Mes commandes","de":"📋 Meine Bestellungen","es":"📋 Mis pedidos","tr":"📋 Siparişlerim","pt":"📋 Meus pedidos","ru":"📋 Мои заказы"},
+"👤 حسابي":{"en":"👤 My account","fr":"👤 Mon compte","de":"👤 Mein Konto","es":"👤 Mi cuenta","tr":"👤 Hesabım","pt":"👤 Minha conta","ru":"👤 Мой аккаунт"},
+"💸 بيع":{"en":"💸 Sell","fr":"💸 Vendre","de":"💸 Verkaufen","es":"💸 Vender","tr":"💸 Satış yap","pt":"💸 Vender","ru":"💸 Продать"},
+"➕ شحن":{"en":"➕ Top up","fr":"➕ Recharger","de":"➕ Aufladen","es":"➕ Recargar","tr":"➕ Bakiye yükle","pt":"➕ Adicionar saldo","ru":"➕ Пополнить"},
+"🏧 سحب":{"en":"🏧 Withdraw","fr":"🏧 Retirer","de":"🏧 Auszahlen","es":"🏧 Retirar","tr":"🏧 Para çek","pt":"🏧 Sacar","ru":"🏧 Вывести"},
+"🆘 الدعم":{"en":"🆘 Support","fr":"🆘 Assistance","de":"🆘 Support","es":"🆘 Soporte","tr":"🆘 Destek","pt":"🆘 Suporte","ru":"🆘 Поддержка"},
+"⬅ لوحة الأدمن":{"en":"⬅ Admin panel","fr":"⬅ Panneau admin","de":"⬅ Adminbereich","es":"⬅ Panel de administración","tr":"⬅ Yönetici paneli","pt":"⬅ Painel admin","ru":"⬅ Панель администратора"},
+"⬅ القائمة الرئيسية":{"en":"⬅ Main menu","fr":"⬅ Menu principal","de":"⬅ Hauptmenü","es":"⬅ Menú principal","tr":"⬅ Ana menü","pt":"⬅ Menu principal","ru":"⬅ Главное меню"},
+"⬅️ رجوع للقسم":{"en":"⬅️ Back to category","fr":"⬅️ Retour à la catégorie","de":"⬅️ Zurück zur Kategorie","es":"⬅️ Volver a la categoría","tr":"⬅️ Kategoriye dön","pt":"⬅️ Voltar à categoria","ru":"⬅️ Назад к категории"},
+"📂 الأقسام":{"en":"📂 Categories","fr":"📂 Catégories","de":"📂 Kategorien","es":"📂 Categorías","tr":"📂 Kategoriler","pt":"📂 Categorias","ru":"📂 Категории"},
+"🛒 شراء الآن":{"en":"🛒 Buy now","fr":"🛒 Acheter","de":"🛒 Jetzt kaufen","es":"🛒 Comprar ahora","tr":"🛒 Şimdi satın al","pt":"🛒 Comprar agora","ru":"🛒 Купить"},
+"افتح 🏠 القائمة لاختيار القسم والمنتج.":{"en":"Open 🏠 Home to choose a category and product.","fr":"Ouvrez 🏠 Accueil pour choisir une catégorie et un produit.","de":"Öffne 🏠 Startseite, um eine Kategorie und ein Produkt auszuwählen.","es":"Abre 🏠 Inicio para elegir una categoría y un producto.","tr":"Kategori ve ürün seçmek için 🏠 Ana sayfayı açın.","pt":"Abra 🏠 Início para escolher uma categoria e um produto.","ru":"Откройте 🏠 Главную, чтобы выбрать категорию и товар."},
+"لا توجد منتجات متاحة في هذا القسم.":{"en":"No products are currently available in this category.","fr":"Aucun produit n’est actuellement disponible dans cette catégorie.","de":"In dieser Kategorie sind derzeit keine Produkte verfügbar.","es":"No hay productos disponibles actualmente en esta categoría.","tr":"Bu kategoride şu anda ürün bulunmuyor.","pt":"Não há produtos disponíveis nesta categoria no momento.","ru":"В этой категории сейчас нет доступных товаров."},
+"لا توجد حسابات معروضة للبيع حاليًا.":{"en":"There are no accounts listed for sale right now.","fr":"Aucun compte n’est actuellement proposé à la vente.","de":"Derzeit werden keine Konten zum Verkauf angeboten.","es":"No hay cuentas anunciadas para la venta en este momento.","tr":"Şu anda satışta hesap bulunmuyor.","pt":"Não há contas à venda no momento.","ru":"Сейчас нет аккаунтов в продаже."},
+"لم تعرض أي حساب للبيع حتى الآن.":{"en":"You have not listed any accounts for sale yet.","fr":"Vous n’avez encore mis aucun compte en vente.","de":"Du hast noch keine Konten zum Verkauf angeboten.","es":"Todavía no has puesto ninguna cuenta a la venta.","tr":"Henüz satış için hesap listelemediniz.","pt":"Você ainda não anunciou nenhuma conta para venda.","ru":"Вы ещё не выставляли аккаунты на продажу."},
+"اختر المنصة التي تريد تصفح حساباتها:":{"en":"Choose the platform whose accounts you want to browse:","fr":"Choisissez la plateforme dont vous souhaitez parcourir les comptes :","de":"Wähle die Plattform, deren Konten du ansehen möchtest:","es":"Elige la plataforma para explorar sus cuentas:","tr":"Hesaplarına göz atmak istediğiniz platformu seçin:","pt":"Escolha a plataforma cujas contas deseja ver:","ru":"Выберите платформу, аккаунты которой хотите просмотреть:"},
+"🛒 المتجر - اختر قسم:":{"en":"🛒 Store — choose a category:","fr":"🛒 Boutique — choisissez une catégorie :","de":"🛒 Shop — wähle eine Kategorie:","es":"🛒 Tienda — elige una categoría:","tr":"🛒 Mağaza — bir kategori seçin:","pt":"🛒 Loja — escolha uma categoria:","ru":"🛒 Магазин — выберите категорию:"},
+"🛒 المتجر فاضي - مفيش منتجات خالص":{"en":"🛒 The store is empty — no products are available.","fr":"🛒 La boutique est vide — aucun produit disponible.","de":"🛒 Der Shop ist leer — keine Produkte verfügbar.","es":"🛒 La tienda está vacía — no hay productos disponibles.","tr":"🛒 Mağaza boş — kullanılabilir ürün yok.","pt":"🛒 A loja está vazia — não há produtos disponíveis.","ru":"🛒 Магазин пуст — товаров пока нет."},
+"حصلت مشكلة، جرب تاني":{"en":"Something went wrong. Please try again.","fr":"Une erreur s’est produite. Veuillez réessayer.","de":"Ein Fehler ist aufgetreten. Bitte versuche es erneut.","es":"Se produjo un error. Inténtalo de nuevo.","tr":"Bir sorun oluştu. Lütfen tekrar deneyin.","pt":"Ocorreu um erro. Tente novamente.","ru":"Произошла ошибка. Попробуйте ещё раз."},
+"👋 أهلاً بيك في <b>Hoot Pay</b>":{"en":"👋 Welcome to <b>Hoot Pay</b>","fr":"👋 Bienvenue sur <b>Hoot Pay</b>","de":"👋 Willkommen bei <b>Hoot Pay</b>","es":"👋 Te damos la bienvenida a <b>Hoot Pay</b>","tr":"👋 <b>Hoot Pay</b>'e hoş geldiniz","pt":"👋 Boas-vindas ao <b>Hoot Pay</b>","ru":"👋 Добро пожаловать в <b>Hoot Pay</b>"},
+"❌ انت مش أدمن.":{"en":"❌ You are not an administrator.","fr":"❌ Vous n’êtes pas administrateur.","de":"❌ Du bist kein Administrator.","es":"❌ No eres administrador.","tr":"❌ Yönetici değilsiniz.","pt":"❌ Você não é administrador.","ru":"❌ У вас нет прав администратора."},
+"💰 أرباح المنصة":{"en":"💰 Platform earnings","fr":"💰 Revenus de la plateforme","de":"💰 Plattformeinnahmen","es":"💰 Ganancias de la plataforma","tr":"💰 Platform kazancı","pt":"💰 Ganhos da plataforma","ru":"💰 Доход платформы"},
+"📂 إدارة الأقسام":{"en":"📂 Manage categories","fr":"📂 Gérer les catégories","de":"📂 Kategorien verwalten","es":"📂 Gestionar categorías","tr":"📂 Kategorileri yönet","pt":"📂 Gerenciar categorias","ru":"📂 Управление категориями"},
+"🛠 إدارة المنتجات":{"en":"🛠 Manage products","fr":"🛠 Gérer les produits","de":"🛠 Produkte verwalten","es":"🛠 Gestionar productos","tr":"🛠 Ürünleri yönet","pt":"🛠 Gerenciar produtos","ru":"🛠 Управление товарами"},
+"➕ إضافة خدمة":{"en":"➕ Add service","fr":"➕ Ajouter un service","de":"➕ Dienst hinzufügen","es":"➕ Añadir servicio","tr":"➕ Hizmet ekle","pt":"➕ Adicionar serviço","ru":"➕ Добавить услугу"},
+"💳 الحد الأدنى للشحن":{"en":"💳 Minimum top-up","fr":"💳 Recharge minimale","de":"💳 Mindestaufladung","es":"💳 Recarga mínima","tr":"💳 Minimum yükleme","pt":"💳 Recarga mínima","ru":"💳 Минимальное пополнение"},
+"👤 إدارة حسابات المستخدمين":{"en":"👤 Manage user accounts","fr":"👤 Gérer les comptes utilisateurs","de":"👤 Benutzerkonten verwalten","es":"👤 Gestionar cuentas de usuario","tr":"👤 Kullanıcı hesaplarını yönet","pt":"👤 Gerenciar contas de usuários","ru":"👤 Управление аккаунтами пользователей"},
+"🗂 تصنيف منتجات المتجر":{"en":"🗂 Store product categories","fr":"🗂 Catégories de la boutique","de":"🗂 Shop-Produktkategorien","es":"🗂 Categorías de la tienda","tr":"🗂 Mağaza ürün kategorileri","pt":"🗂 Categorias da loja","ru":"🗂 Категории товаров магазина"},
+"🔐 إعدادات مزود BoomPay":{"en":"🔐 BoomPay provider settings","fr":"🔐 Paramètres du fournisseur BoomPay","de":"🔐 BoomPay-Anbietereinstellungen","es":"🔐 Configuración del proveedor BoomPay","tr":"🔐 BoomPay sağlayıcı ayarları","pt":"🔐 Configurações do provedor BoomPay","ru":"🔐 Настройки провайдера BoomPay"},
+"🔍 بحث ب ID مستخدم":{"en":"🔍 Search by user ID","fr":"🔍 Rechercher par ID utilisateur","de":"🔍 Nach Benutzer-ID suchen","es":"🔍 Buscar por ID de usuario","tr":"🔍 Kullanıcı ID'siyle ara","pt":"🔍 Buscar por ID de usuário","ru":"🔍 Поиск по ID пользователя"},
+"🔔 إرسال إشعار لمستخدم":{"en":"🔔 Send user notification","fr":"🔔 Envoyer une notification","de":"🔔 Benachrichtigung senden","es":"🔔 Enviar notificación","tr":"🔔 Kullanıcıya bildirim gönder","pt":"🔔 Enviar notificação","ru":"🔔 Отправить уведомление"},
+"🗑 مسح كل المنتجات":{"en":"🗑 Clear all products","fr":"🗑 Supprimer tous les produits","de":"🗑 Alle Produkte löschen","es":"🗑 Borrar todos los productos","tr":"🗑 Tüm ürünleri temizle","pt":"🗑 Limpar todos os produtos","ru":"🗑 Удалить все товары"},
+"🔄 تحديث الأرباح":{"en":"🔄 Refresh earnings","fr":"🔄 Actualiser les revenus","de":"🔄 Einnahmen aktualisieren","es":"🔄 Actualizar ganancias","tr":"🔄 Kazancı yenile","pt":"🔄 Atualizar ganhos","ru":"🔄 Обновить доходы"},
+"➕ إضافة / تغيير مفتاح API":{"en":"➕ Add / change API key","fr":"➕ Ajouter / modifier la clé API","de":"➕ API-Schlüssel hinzufügen / ändern","es":"➕ Añadir / cambiar clave API","tr":"➕ API anahtarı ekle / değiştir","pt":"➕ Adicionar / alterar chave API","ru":"➕ Добавить / изменить API-ключ"},
+"🔎 اختبار الاتصال":{"en":"🔎 Test connection","fr":"🔎 Tester la connexion","de":"🔎 Verbindung testen","es":"🔎 Probar conexión","tr":"🔎 Bağlantıyı test et","pt":"🔎 Testar conexão","ru":"🔎 Проверить подключение"},
+"📚 معاينة كتالوج BoomPay":{"en":"📚 Preview BoomPay catalog","fr":"📚 Aperçu du catalogue BoomPay","de":"📚 BoomPay-Katalog ansehen","es":"📚 Vista previa del catálogo BoomPay","tr":"📚 BoomPay kataloğunu önizle","pt":"📚 Pré-visualizar catálogo BoomPay","ru":"📚 Просмотр каталога BoomPay"},
+"🧪 فحص جاهزية التشغيل":{"en":"🧪 Check launch readiness","fr":"🧪 Vérifier l’état de préparation","de":"🧪 Betriebsbereitschaft prüfen","es":"🧪 Comprobar preparación","tr":"🧪 Çalışmaya hazır mı kontrol et","pt":"🧪 Verificar prontidão","ru":"🧪 Проверить готовность к запуску"},
+"🔄 مزامنة كتالوج المتجر":{"en":"🔄 Sync store catalog","fr":"🔄 Synchroniser le catalogue","de":"🔄 Shop-Katalog synchronisieren","es":"🔄 Sincronizar catálogo","tr":"🔄 Mağaza kataloğunu eşitle","pt":"🔄 Sincronizar catálogo","ru":"🔄 Синхронизировать каталог"},
+"📦 طلبات BoomPay اليدوية":{"en":"📦 Manual BoomPay orders","fr":"📦 Commandes BoomPay manuelles","de":"📦 Manuelle BoomPay-Bestellungen","es":"📦 Pedidos manuales de BoomPay","tr":"📦 Manuel BoomPay siparişleri","pt":"📦 Pedidos manuais BoomPay","ru":"📦 Ручные заказы BoomPay"},
+"🌐 تغيير رابط API":{"en":"🌐 Change API URL","fr":"🌐 Modifier l’URL de l’API","de":"🌐 API-URL ändern","es":"🌐 Cambiar URL de API","tr":"🌐 API URL'sini değiştir","pt":"🌐 Alterar URL da API","ru":"🌐 Изменить URL API"},
+"🗑 حذف المفتاح":{"en":"🗑 Delete key","fr":"🗑 Supprimer la clé","de":"🗑 Schlüssel löschen","es":"🗑 Eliminar clave","tr":"🗑 Anahtarı sil","pt":"🗑 Excluir chave","ru":"🗑 Удалить ключ"},
+"📂 عرض الأقسام":{"en":"📂 Browse categories","fr":"📂 Voir les catégories","de":"📂 Kategorien anzeigen","es":"📂 Ver categorías","tr":"📂 Kategorilere göz at","pt":"📂 Ver categorias","ru":"📂 Показать категории"},
+"⬅ قائمة المنتجات":{"en":"⬅ Product list","fr":"⬅ Liste des produits","de":"⬅ Produktliste","es":"⬅ Lista de productos","tr":"⬅ Ürün listesi","pt":"⬅ Lista de produtos","ru":"⬅ Список товаров"},
+"➕ إضافة قسم جديد":{"en":"➕ Add new category","fr":"➕ Ajouter une catégorie","de":"➕ Neue Kategorie hinzufügen","es":"➕ Añadir categoría","tr":"➕ Yeni kategori ekle","pt":"➕ Adicionar nova categoria","ru":"➕ Добавить категорию"},
+"✏ تعديل الاسم":{"en":"✏ Edit name","fr":"✏ Modifier le nom","de":"✏ Namen bearbeiten","es":"✏ Editar nombre","tr":"✏ Adı düzenle","pt":"✏ Editar nome","ru":"✏ Изменить название"},
+"🎨 تعديل الايموجي":{"en":"🎨 Edit emoji","fr":"🎨 Modifier l’emoji","de":"🎨 Emoji bearbeiten","es":"🎨 Editar emoji","tr":"🎨 Emojiyi düzenle","pt":"🎨 Editar emoji","ru":"🎨 Изменить эмодзи"},
+"🗑 حذف القسم":{"en":"🗑 Delete category","fr":"🗑 Supprimer la catégorie","de":"🗑 Kategorie löschen","es":"🗑 Eliminar categoría","tr":"🗑 Kategoriyi sil","pt":"🗑 Excluir categoria","ru":"🗑 Удалить категорию"},
+"✏️ تعديل الوصف":{"en":"✏️ Edit description","fr":"✏️ Modifier la description","de":"✏️ Beschreibung bearbeiten","es":"✏️ Editar descripción","tr":"✏️ Açıklamayı düzenle","pt":"✏️ Editar descrição","ru":"✏️ Изменить описание"},
+"🗑 حذف الحساب نهائيًا":{"en":"🗑 Delete account permanently","fr":"🗑 Supprimer définitivement le compte","de":"🗑 Konto endgültig löschen","es":"🗑 Eliminar cuenta permanentemente","tr":"🗑 Hesabı kalıcı olarak sil","pt":"🗑 Excluir conta permanentemente","ru":"🗑 Удалить аккаунт навсегда"},
+"🛒 شراء الحساب":{"en":"🛒 Buy account","fr":"🛒 Acheter le compte","de":"🛒 Konto kaufen","es":"🛒 Comprar cuenta","tr":"🛒 Hesabı satın al","pt":"🛒 Comprar conta","ru":"🛒 Купить аккаунт"},
+"🚨 الإبلاغ عن مشكلة في الحساب":{"en":"🚨 Report an account issue","fr":"🚨 Signaler un problème de compte","de":"🚨 Kontoproblem melden","es":"🚨 Informar de un problema con la cuenta","tr":"🚨 Hesap sorununu bildir","pt":"🚨 Relatar problema na conta","ru":"🚨 Сообщить о проблеме с аккаунтом"},
+"⬅ الإشعارات":{"en":"⬅ Notifications","fr":"⬅ Notifications","de":"⬅ Benachrichtigungen","es":"⬅ Notificaciones","tr":"⬅ Bildirimler","pt":"⬅ Notificações","ru":"⬅ Уведомления"},
+"⬅️ رجوع للإشعارات":{"en":"⬅️ Back to notifications","fr":"⬅️ Retour aux notifications","de":"⬅️ Zurück zu Benachrichtigungen","es":"⬅️ Volver a notificaciones","tr":"⬅️ Bildirimlere dön","pt":"⬅️ Voltar às notificações","ru":"⬅️ Назад к уведомлениям"},
+"📣 إعلان منتج متاح من جديد":{"en":"📣 Announce product back in stock","fr":"📣 Annoncer le retour du produit","de":"📣 Produkt wieder verfügbar melden","es":"📣 Anunciar producto disponible","tr":"📣 Ürün yeniden stokta duyurusu","pt":"📣 Anunciar produto disponível","ru":"📣 Объявить о наличии товара"},
+"📣 إعلان المنتج متاح من جديد":{"en":"📣 Announce product back in stock","fr":"📣 Annoncer le retour du produit","de":"📣 Produkt wieder verfügbar melden","es":"📣 Anunciar producto disponible","tr":"📣 Ürün yeniden stokta duyurusu","pt":"📣 Anunciar produto disponível","ru":"📣 Объявить о наличии товара"},
+"📊 متابعة الإعلان":{"en":"📊 Track announcement","fr":"📊 Suivre l’annonce","de":"📊 Ankündigung verfolgen","es":"📊 Seguir anuncio","tr":"📊 Duyuruyu takip et","pt":"📊 Acompanhar anúncio","ru":"📊 Отслеживать объявление"},
+"⬅ رجوع":{"en":"⬅ Back","fr":"⬅ Retour","de":"⬅ Zurück","es":"⬅ Volver","tr":"⬅ Geri","pt":"⬅ Voltar","ru":"⬅ Назад"},
+"إلغاء":{"en":"Cancel","fr":"Annuler","de":"Abbrechen","es":"Cancelar","tr":"İptal","pt":"Cancelar","ru":"Отмена"},
+"🌍 تأكيد الدولة والمتابعة":{"en":"🌍 Confirm country and continue","fr":"🌍 Confirmer le pays et continuer","de":"🌍 Land bestätigen und fortfahren","es":"🌍 Confirmar país y continuar","tr":"🌍 Ülkeyi onayla ve devam et","pt":"🌍 Confirmar país e continuar","ru":"🌍 Подтвердить страну и продолжить"},
+"🌍 <b>تأكيد الدولة مطلوب</b>":{"en":"🌍 <b>Country confirmation required</b>","fr":"🌍 <b>Confirmation du pays requise</b>","de":"🌍 <b>Länderbestätigung erforderlich</b>","es":"🌍 <b>Se requiere confirmar el país</b>","tr":"🌍 <b>Ülke onayı gerekiyor</b>","pt":"🌍 <b>É necessária a confirmação do país</b>","ru":"🌍 <b>Требуется подтверждение страны</b>"},
+"⚠️ لم يعد حسابك مؤهلًا للسحب أو أن وسيلة السحب بعملتك غير متاحة حاليًا.": {"en":"⚠️ Your account is no longer eligible for withdrawals, or withdrawals in your wallet currency are unavailable.","fr":"⚠️ Votre compte n’est plus autorisé à effectuer des retraits, ou les retraits dans la devise de votre portefeuille sont indisponibles.","de":"⚠️ Dein Konto ist nicht mehr für Auszahlungen berechtigt oder Auszahlungen in deiner Wallet-Währung sind nicht verfügbar.","es":"⚠️ Tu cuenta ya no puede retirar fondos o los retiros en la moneda de tu billetera no están disponibles.","tr":"⚠️ Hesabınız artık para çekmeye uygun değil veya cüzdan para biriminizde çekim yapılamıyor.","pt":"⚠️ Sua conta não está mais habilitada para saques ou saques na moeda da sua carteira não estão disponíveis.","ru":"⚠️ Ваш аккаунт больше не может выводить средства или вывод в валюте кошелька недоступен."},
+"🇪🇬 البيع متاح للمصريين فقط حاليًا، أو تأكد من دولة حسابك.": {"en":"🇪🇬 Selling is currently available to Egyptians only. Please check your account country.","fr":"🇪🇬 La vente est actuellement réservée aux Égyptiens. Vérifiez le pays de votre compte.","de":"🇪🇬 Verkäufe sind derzeit nur für Ägypter verfügbar. Bitte überprüfe das Land deines Kontos.","es":"🇪🇬 Actualmente, vender solo está disponible para usuarios egipcios. Comprueba el país de tu cuenta.","tr":"🇪🇬 Satış şu anda yalnızca Mısırlılara açıktır. Lütfen hesap ülkenizi kontrol edin.","pt":"🇪🇬 A venda está disponível apenas para egípcios no momento. Verifique o país da sua conta.","ru":"🇪🇬 Сейчас продавать могут только пользователи из Египта. Проверьте страну аккаунта."},
+"💸 <b>بيع حساب</b>": {"en":"💸 <b>Sell an account</b>","fr":"💸 <b>Vendre un compte</b>","de":"💸 <b>Konto verkaufen</b>","es":"💸 <b>Vender una cuenta</b>","tr":"💸 <b>Hesap sat</b>","pt":"💸 <b>Vender uma conta</b>","ru":"💸 <b>Продать аккаунт</b>"},
+"<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>": {"en":"<b>1/6 - Enter the platform name in English.</b>","fr":"<b>1/6 - Saisissez le nom de la plateforme en anglais.</b>","de":"<b>1/6 - Gib den Plattformnamen auf Englisch ein.</b>","es":"<b>1/6 - Escribe el nombre de la plataforma en inglés.</b>","tr":"<b>1/6 - Platform adını İngilizce yazın.</b>","pt":"<b>1/6 - Digite o nome da plataforma em inglês.</b>","ru":"<b>1/6 - Введите название платформы на английском.</b>"},
+"مثال: TikTok / Canva / Netflix": {"en":"Example: TikTok / Canva / Netflix","fr":"Exemple : TikTok / Canva / Netflix","de":"Beispiel: TikTok / Canva / Netflix","es":"Ejemplo: TikTok / Canva / Netflix","tr":"Örnek: TikTok / Canva / Netflix","pt":"Exemplo: TikTok / Canva / Netflix","ru":"Например: TikTok / Canva / Netflix"},
+"❌ مش لاقي قسم للمنصة دي.": {"en":"❌ This platform category was not found.","fr":"❌ Cette catégorie de plateforme est introuvable.","de":"❌ Diese Plattformkategorie wurde nicht gefunden.","es":"❌ No se encontró la categoría de esta plataforma.","tr":"❌ Bu platform kategorisi bulunamadı.","pt":"❌ Esta categoria de plataforma não foi encontrada.","ru":"❌ Категория этой платформы не найдена."},
+"اكتب اسم منصة موجودة من الأقسام المتاحة:": {"en":"Enter a platform name from the available categories:","fr":"Saisissez le nom d’une plateforme parmi les catégories disponibles :","de":"Gib einen Plattformnamen aus den verfügbaren Kategorien ein:","es":"Escribe el nombre de una plataforma de las categorías disponibles:","tr":"Mevcut kategorilerden bir platform adı yazın:","pt":"Digite o nome de uma plataforma entre as categorias disponíveis:","ru":"Введите название платформы из доступных категорий:"},
+"<b>1/6 - الحساب تابع لأي منصة؟</b>": {"en":"<b>1/6 - Which platform does the account belong to?</b>","fr":"<b>1/6 - À quelle plateforme le compte appartient-il ?</b>","de":"<b>1/6 - Zu welcher Plattform gehört das Konto?</b>","es":"<b>1/6 - ¿A qué plataforma pertenece la cuenta?</b>","tr":"<b>1/6 - Hesap hangi platforma ait?</b>","pt":"<b>1/6 - A qual plataforma a conta pertence?</b>","ru":"<b>1/6 - К какой платформе относится аккаунт?</b>"},
+"✅ تمام، الحساب هيتضاف لقسم المنصة دي.": {"en":"✅ Great, the account will be listed under this platform.","fr":"✅ Parfait, le compte sera ajouté à cette plateforme.","de":"✅ Gut, das Konto wird dieser Plattform zugeordnet.","es":"✅ Perfecto, la cuenta se publicará en esta plataforma.","tr":"✅ Hesap bu platform altında listelenecek.","pt":"✅ Ótimo, a conta será listada nesta plataforma.","ru":"✅ Отлично, аккаунт будет размещён в этой категории."},
+"<b>2/6 - اليوزر أو الإيميل؟</b>": {"en":"<b>2/6 - Username or email?</b>","fr":"<b>2/6 - Nom d’utilisateur ou e-mail ?</b>","de":"<b>2/6 - Benutzername oder E-Mail?</b>","es":"<b>2/6 - ¿Usuario o correo electrónico?</b>","tr":"<b>2/6 - Kullanıcı adı veya e-posta?</b>","pt":"<b>2/6 - Nome de usuário ou e-mail?</b>","ru":"<b>2/6 - Имя пользователя или электронная почта?</b>"},
+"❌ اسم المستخدم أو الإيميل مطلوب. ابعته مرة تانية.": {"en":"❌ A username or email is required. Please send it again.","fr":"❌ Un nom d’utilisateur ou un e-mail est requis. Veuillez le renvoyer.","de":"❌ Benutzername oder E-Mail erforderlich. Bitte erneut senden.","es":"❌ Se requiere un usuario o correo electrónico. Envíalo de nuevo.","tr":"❌ Kullanıcı adı veya e-posta gereklidir. Lütfen tekrar gönderin.","pt":"❌ É necessário um nome de usuário ou e-mail. Envie novamente.","ru":"❌ Требуется имя пользователя или электронная почта. Отправьте ещё раз."},
+"<b>3/6 - الباسورد؟</b>": {"en":"<b>3/6 - Password?</b>","fr":"<b>3/6 - Mot de passe ?</b>","de":"<b>3/6 - Passwort?</b>","es":"<b>3/6 - ¿Contraseña?</b>","tr":"<b>3/6 - Şifre?</b>","pt":"<b>3/6 - Senha?</b>","ru":"<b>3/6 - Пароль?</b>"},
+"❌ كلمة المرور مطلوبة. ابعتها مرة تانية.": {"en":"❌ A password is required. Please send it again.","fr":"❌ Un mot de passe est requis. Veuillez le renvoyer.","de":"❌ Ein Passwort ist erforderlich. Bitte erneut senden.","es":"❌ Se requiere una contraseña. Envíala de nuevo.","tr":"❌ Şifre gereklidir. Lütfen tekrar gönderin.","pt":"❌ É necessária uma senha. Envie novamente.","ru":"❌ Требуется пароль. Отправьте ещё раз."},
+"<b>4/6 - إيميل الريكفري أو 2FA؟</b>": {"en":"<b>4/6 - Recovery email or 2FA?</b>","fr":"<b>4/6 - E-mail de récupération ou 2FA ?</b>","de":"<b>4/6 - Wiederherstellungs-E-Mail oder 2FA?</b>","es":"<b>4/6 - ¿Correo de recuperación o 2FA?</b>","tr":"<b>4/6 - Kurtarma e-postası veya 2FA?</b>","pt":"<b>4/6 - E-mail de recuperação ou 2FA?</b>","ru":"<b>4/6 - Почта для восстановления или 2FA?</b>"},
+"لو مفيش اكتب: مفيش": {"en":"If none, type: None","fr":"S’il n’y en a pas, saisissez : Aucun","de":"Falls nicht vorhanden, gib ein: Keine","es":"Si no tienes, escribe: Ninguno","tr":"Yoksa şunu yazın: Yok","pt":"Se não houver, digite: Nenhum","ru":"Если нет, введите: Нет"},
+"اكتب سعرًا صحيحًا أكبر من صفر.": {"en":"Enter a valid price greater than zero.","fr":"Saisissez un prix valide supérieur à zéro.","de":"Gib einen gültigen Preis größer als null ein.","es":"Introduce un precio válido mayor que cero.","tr":"Sıfırdan büyük geçerli bir fiyat girin.","pt":"Digite um preço válido maior que zero.","ru":"Введите корректную цену больше нуля."},
+"<b>6/6 - وصف الحساب؟</b>": {"en":"<b>6/6 - Account description?</b>","fr":"<b>6/6 - Description du compte ?</b>","de":"<b>6/6 - Kontobeschreibung?</b>","es":"<b>6/6 - ¿Descripción de la cuenta?</b>","tr":"<b>6/6 - Hesap açıklaması?</b>","pt":"<b>6/6 - Descrição da conta?</b>","ru":"<b>6/6 - Описание аккаунта?</b>"},
+"⚠️ اكتب وصفًا عامًا فقط، ولا تضع أي بيانات دخول أو استرداد لأنها ستظهر للمشترين.": {"en":"⚠️ Enter a general description only. Do not include login or recovery details; buyers will be able to see this description.","fr":"⚠️ Saisissez uniquement une description générale. N’incluez aucune donnée de connexion ou de récupération : les acheteurs pourront voir cette description.","de":"⚠️ Gib nur eine allgemeine Beschreibung ein. Füge keine Anmelde- oder Wiederherstellungsdaten ein, da Käufer diese Beschreibung sehen können.","es":"⚠️ Escribe solo una descripción general. No incluyas datos de acceso ni recuperación, ya que los compradores podrán ver esta descripción.","tr":"⚠️ Yalnızca genel bir açıklama yazın. Alıcılar görebileceği için giriş veya kurtarma bilgilerini eklemeyin.","pt":"⚠️ Digite apenas uma descrição geral. Não inclua dados de acesso ou recuperação, pois os compradores poderão ver esta descrição.","ru":"⚠️ Укажите только общее описание. Не добавляйте данные для входа или восстановления — это описание увидят покупатели."},
+"⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>": {"en":"⏳ <b>Your account has been received and is now under review.</b>","fr":"⏳ <b>Votre compte a été reçu et est en cours de vérification.</b>","de":"⏳ <b>Dein Konto wurde empfangen und wird jetzt geprüft.</b>","es":"⏳ <b>Hemos recibido tu cuenta y está en revisión.</b>","tr":"⏳ <b>Hesabınız alındı ve şu anda inceleniyor.</b>","pt":"⏳ <b>Sua conta foi recebida e está em análise.</b>","ru":"⏳ <b>Ваш аккаунт получен и отправлен на проверку.</b>"},
+"⚠ غير الباسورد بعد البيع، ومتشاركش باسوردك الحقيقي في أي مكان تاني.": {"en":"⚠ Change the password after the sale, and never share your real password elsewhere.","fr":"⚠ Changez le mot de passe après la vente et ne partagez jamais votre vrai mot de passe ailleurs.","de":"⚠ Ändere das Passwort nach dem Verkauf und teile dein echtes Passwort niemals anderswo.","es":"⚠ Cambia la contraseña después de la venta y nunca compartas tu contraseña real en otro lugar.","tr":"⚠ Satıştan sonra şifreyi değiştirin ve gerçek şifrenizi başka yerde paylaşmayın.","pt":"⚠ Altere a senha após a venda e nunca compartilhe sua senha real em outro lugar.","ru":"⚠ После продажи смените пароль и больше нигде не сообщайте свой настоящий пароль."},
+"❌ اكتب مبلغًا صحيحًا بدون كسور، وبداية من 100 جنيه.": {"en":"❌ Enter a whole-number amount of at least 100 EGP.","fr":"❌ Saisissez un montant entier d’au moins 100 EGP.","de":"❌ Gib einen ganzzahligen Betrag von mindestens 100 EGP ein.","es":"❌ Introduce una cantidad entera de al menos 100 EGP.","tr":"❌ En az 100 EGP olan tam sayı bir tutar girin.","pt":"❌ Digite um valor inteiro de pelo menos 100 EGP.","ru":"❌ Введите целую сумму не менее 100 EGP."},
+"❌ الحد الأدنى للسحب 100 جنيه، ومبلغ السحب لازم يكون من مضاعفات 100 فقط: 100 أو 200 أو 300 وهكذا.": {"en":"❌ The minimum withdrawal is 100 EGP. Withdrawals must be multiples of 100: 100, 200, 300, and so on.","fr":"❌ Le retrait minimum est de 100 EGP. Les retraits doivent être des multiples de 100 : 100, 200, 300, etc.","de":"❌ Die Mindestauszahlung beträgt 100 EGP. Auszahlungen müssen Vielfache von 100 sein: 100, 200, 300 usw.","es":"❌ El retiro mínimo es de 100 EGP. Los retiros deben ser múltiplos de 100: 100, 200, 300, etc.","tr":"❌ Minimum çekim 100 EGP'dir. Çekim tutarı 100'ün katı olmalıdır: 100, 200, 300 vb.","pt":"❌ O saque mínimo é de 100 EGP. Os saques devem ser múltiplos de 100: 100, 200, 300 e assim por diante.","ru":"❌ Минимальная сумма вывода — 100 EGP. Сумма должна быть кратна 100: 100, 200, 300 и т. д."},
+"اكتب فودافون أو اتصالات:": {"en":"Enter Vodafone or Etisalat:","fr":"Saisissez Vodafone ou Etisalat :","de":"Gib Vodafone oder Etisalat ein:","es":"Escribe Vodafone o Etisalat:","tr":"Vodafone veya Etisalat yazın:","pt":"Digite Vodafone ou Etisalat:","ru":"Введите Vodafone или Etisalat:"},
+"اكتب فودافون أو اتصالات.": {"en":"Enter Vodafone or Etisalat.","fr":"Saisissez Vodafone ou Etisalat.","de":"Gib Vodafone oder Etisalat ein.","es":"Escribe Vodafone o Etisalat.","tr":"Vodafone veya Etisalat yazın.","pt":"Digite Vodafone ou Etisalat.","ru":"Введите Vodafone или Etisalat."},
+"ابعت رقم الكاش:": {"en":"Send the cash wallet number:","fr":"Envoyez le numéro du portefeuille mobile :","de":"Sende die Nummer der mobilen Geldbörse:","es":"Envía el número de la billetera móvil:","tr":"Mobil cüzdan numarasını gönderin:","pt":"Envie o número da carteira móvel:","ru":"Отправьте номер мобильного кошелька:"},
+"❌ رصيد الأرباح المتاح لم يعد كافيًا، أو تعذر الاتصال بقاعدة البيانات. لم يتم إرسال طلب السحب.": {"en":"❌ Your available earnings are no longer sufficient, or the database is unavailable. No withdrawal request was submitted.","fr":"❌ Vos gains disponibles sont insuffisants ou la base de données est inaccessible. Aucune demande de retrait n’a été envoyée.","de":"❌ Deine verfügbaren Einnahmen reichen nicht mehr aus oder die Datenbank ist nicht erreichbar. Es wurde keine Auszahlung beantragt.","es":"❌ Tus ganancias disponibles ya no son suficientes o no se puede acceder a la base de datos. No se envió ninguna solicitud de retiro.","tr":"❌ Kullanılabilir kazancınız artık yeterli değil veya veritabanına ulaşılamıyor. Para çekme talebi gönderilmedi.","pt":"❌ Seus ganhos disponíveis não são mais suficientes ou o banco de dados está indisponível. Nenhuma solicitação de saque foi enviada.","ru":"❌ Доступного дохода недостаточно или база данных недоступна. Запрос на вывод не отправлен."},
+"⏳ اتبعت للأدمن وتم حجز المبلغ من أرباحك.": {"en":"⏳ Your request was sent to the administrator, and the amount has been reserved from your earnings.","fr":"⏳ Votre demande a été envoyée à l’administrateur et le montant a été réservé sur vos gains.","de":"⏳ Deine Anfrage wurde an den Administrator gesendet und der Betrag wurde von deinen Einnahmen reserviert.","es":"⏳ Tu solicitud se envió al administrador y el importe se reservó de tus ganancias.","tr":"⏳ Talebiniz yöneticiye gönderildi ve tutar kazancınızdan ayrıldı.","pt":"⏳ Sua solicitação foi enviada ao administrador e o valor foi reservado dos seus ganhos.","ru":"⏳ Запрос отправлен администратору, сумма зарезервирована из вашего дохода."},
+"❌ مفيش قسم اسمه كدا. اعمل القسم الاول من إدارة الأقسام في لوحة الأدمن، بعدين ارجع ضيف المنتج.": {"en":"❌ No category with that name exists. Create it in Admin Panel → Manage Categories, then add the product.","fr":"❌ Aucune catégorie de ce nom n’existe. Créez-la dans Panneau admin → Gérer les catégories, puis ajoutez le produit.","de":"❌ Diese Kategorie existiert nicht. Erstelle sie unter Adminbereich → Kategorien verwalten und füge dann das Produkt hinzu.","es":"❌ No existe una categoría con ese nombre. Créala en Panel de administración → Gestionar categorías y luego añade el producto.","tr":"❌ Bu adda bir kategori yok. Önce Yönetici Paneli → Kategorileri Yönet bölümünden oluşturun, ardından ürünü ekleyin.","pt":"❌ Não existe uma categoria com esse nome. Crie-a em Painel admin → Gerenciar categorias e depois adicione o produto.","ru":"❌ Категории с таким названием нет. Создайте её в Панель администратора → Управление категориями, затем добавьте товар."},
+"ابعت السعر:": {"en":"Send the price:","fr":"Envoyez le prix :","de":"Sende den Preis:","es":"Envía el precio:","tr":"Fiyatı gönderin:","pt":"Envie o preço:","ru":"Отправьте цену:"},
+"ابعت المخزون:": {"en":"Send the stock quantity:","fr":"Envoyez la quantité en stock :","de":"Sende den Lagerbestand:","es":"Envía la cantidad disponible:","tr":"Stok miktarını gönderin:","pt":"Envie a quantidade em estoque:","ru":"Отправьте количество на складе:"},
+"ابعت الوصف:": {"en":"Send the description:","fr":"Envoyez la description :","de":"Sende die Beschreibung:","es":"Envía la descripción:","tr":"Açıklamayı gönderin:","pt":"Envie a descrição:","ru":"Отправьте описание:"},
+"⚠️ قاعدة البيانات غير متاحة. لم يتم حجز أي مبلغ.": {"en":"⚠️ The database is unavailable. No amount was reserved.","fr":"⚠️ La base de données est indisponible. Aucun montant n’a été réservé.","de":"⚠️ Die Datenbank ist nicht verfügbar. Es wurde kein Betrag reserviert.","es":"⚠️ La base de datos no está disponible. No se reservó ningún importe.","tr":"⚠️ Veritabanı kullanılamıyor. Hiçbir tutar rezerve edilmedi.","pt":"⚠️ O banco de dados está indisponível. Nenhum valor foi reservado.","ru":"⚠️ База данных недоступна. Средства не резервировались."},
+"⚠️ انتهت جلسة إدخال البيانات. ابدأ الطلب من جديد.": {"en":"⚠️ The data-entry session has expired. Please start the order again.","fr":"⚠️ La session de saisie a expiré. Veuillez recommencer la commande.","de":"⚠️ Die Dateneingabesitzung ist abgelaufen. Bitte starte die Bestellung erneut.","es":"⚠️ La sesión de introducción de datos ha caducado. Inicia el pedido de nuevo.","tr":"⚠️ Veri giriş oturumunun süresi doldu. Lütfen siparişi yeniden başlatın.","pt":"⚠️ A sessão de entrada de dados expirou. Inicie o pedido novamente.","ru":"⚠️ Сеанс ввода данных истёк. Начните заказ заново."},
+"⚠️ بيانات الطلب غير صالحة. ابدأ من جديد.": {"en":"⚠️ The order details are invalid. Please start again.","fr":"⚠️ Les informations de la commande sont invalides. Veuillez recommencer.","de":"⚠️ Die Bestelldaten sind ungültig. Bitte beginne erneut.","es":"⚠️ Los datos del pedido no son válidos. Empieza de nuevo.","tr":"⚠️ Sipariş bilgileri geçersiz. Lütfen yeniden başlayın.","pt":"⚠️ Os dados do pedido são inválidos. Comece novamente.","ru":"⚠️ Данные заказа недействительны. Начните заново."},
+"⚠️ تعذر تشفير البيانات بأمان. لم يتم حجز أي مبلغ.": {"en":"⚠️ The data could not be encrypted securely. No amount was reserved.","fr":"⚠️ Impossible de chiffrer les données en toute sécurité. Aucun montant n’a été réservé.","de":"⚠️ Die Daten konnten nicht sicher verschlüsselt werden. Es wurde kein Betrag reserviert.","es":"⚠️ No se pudieron cifrar los datos de forma segura. No se reservó ningún importe.","tr":"⚠️ Veriler güvenli şekilde şifrelenemedi. Hiçbir tutar rezerve edilmedi.","pt":"⚠️ Não foi possível criptografar os dados com segurança. Nenhum valor foi reservado.","ru":"⚠️ Не удалось безопасно зашифровать данные. Средства не резервировались."},
+"📝 اكتب قيمة: <b>": {"en":"📝 Enter a value: <b>","fr":"📝 Saisissez une valeur : <b>","de":"📝 Gib einen Wert ein: <b>","es":"📝 Introduce un valor: <b>","tr":"📝 Bir değer girin: <b>","pt":"📝 Digite um valor: <b>","ru":"📝 Введите значение: <b>"},
+"✅ <b>تم اكتمال طلبك!</b>": {"en":"✅ <b>Your order is complete!</b>","fr":"✅ <b>Votre commande est terminée !</b>","de":"✅ <b>Deine Bestellung ist abgeschlossen!</b>","es":"✅ <b>¡Tu pedido se ha completado!</b>","tr":"✅ <b>Siparişiniz tamamlandı!</b>","pt":"✅ <b>Seu pedido foi concluído!</b>","ru":"✅ <b>Ваш заказ выполнен!</b>"},
+"❌ <b>تم رفض طلبك</b>": {"en":"❌ <b>Your order was rejected</b>","fr":"❌ <b>Votre commande a été refusée</b>","de":"❌ <b>Deine Bestellung wurde abgelehnt</b>","es":"❌ <b>Tu pedido fue rechazado</b>","tr":"❌ <b>Siparişiniz reddedildi</b>","pt":"❌ <b>Seu pedido foi recusado</b>","ru":"❌ <b>Ваш заказ отклонён</b>"},
+"💰 تم بيع حسابك: ": {"en":"💰 Your account was sold: ","fr":"💰 Votre compte a été vendu : ","de":"💰 Dein Konto wurde verkauft: ","es":"💰 Tu cuenta se vendió: ","tr":"💰 Hesabınız satıldı: ","pt":"💰 Sua conta foi vendida: ","ru":"💰 Ваш аккаунт продан: "},
+"سعر البيع: ": {"en":"Sale price: ","fr":"Prix de vente : ","de":"Verkaufspreis: ","es":"Precio de venta: ","tr":"Satış fiyatı: ","pt":"Preço de venda: ","ru":"Цена продажи: "},
+"العمولة (": {"en":"Commission (","fr":"Commission (","de":"Provision (","es":"Comisión (","tr":"Komisyon (","pt":"Comissão (","ru":"Комиссия ("},
+"صافي أرباحك: ": {"en":"Your net earnings: ","fr":"Vos gains nets : ","de":"Dein Nettogewinn: ","es":"Tus ganancias netas: ","tr":"Net kazancınız: ","pt":"Seus ganhos líquidos: ","ru":"Ваш чистый доход: "},
+"صافي أرباحك المضافة: ": {"en":"Net earnings added to your balance: ","fr":"Gains nets ajoutés à votre solde : ","de":"Deinem Guthaben hinzugefügter Nettogewinn: ","es":"Ganancias netas añadidas a tu saldo: ","tr":"Bakiyenize eklenen net kazanç: ","pt":"Ganhos líquidos adicionados ao seu saldo: ","ru":"Чистый доход, добавленный к балансу: "},
+"للاستلام تواصل مع الدعم: ": {"en":"To receive your item, contact support: ","fr":"Pour recevoir votre article, contactez l’assistance : ","de":"Um deinen Artikel zu erhalten, wende dich an den Support: ","es":"Para recibir tu artículo, contacta con soporte: ","tr":"Ürünü teslim almak için destek ekibiyle iletişime geçin: ","pt":"Para receber seu item, entre em contato com o suporte: ","ru":"Чтобы получить товар, свяжитесь с поддержкой: "},
+"رجعت لرصيدك": {"en":"was returned to your balance","fr":"a été recrédité sur votre solde","de":"wurde deinem Guthaben gutgeschrieben","es":"se devolvió a tu saldo","tr":"bakiyenize iade edildi","pt":"foi devolvido ao seu saldo","ru":"возвращено на ваш баланс"},
+"تم قبول حسابك ونزوله في المتجر.": {"en":"Your account has been approved and listed in the store.","fr":"Votre compte a été approuvé et publié dans la boutique.","de":"Dein Konto wurde genehmigt und im Shop veröffentlicht.","es":"Tu cuenta ha sido aprobada y publicada en la tienda.","tr":"Hesabınız onaylandı ve mağazada listelendi.","pt":"Sua conta foi aprovada e anunciada na loja.","ru":"Ваш аккаунт одобрен и размещён в магазине."},
+"تم رفض حسابك.": {"en":"Your account was rejected.","fr":"Votre compte a été refusé.","de":"Dein Konto wurde abgelehnt.","es":"Tu cuenta fue rechazada.","tr":"Hesabınız reddedildi.","pt":"Sua conta foi recusada.","ru":"Ваш аккаунт отклонён."},
+"تم شحن ": {"en":"Top-up completed: ","fr":"Recharge effectuée : ","de":"Aufladung abgeschlossen: ","es":"Recarga completada: ","tr":"Bakiye yükleme tamamlandı: ","pt":"Recarga concluída: ","ru":"Пополнение выполнено: "},
+"تم قبول سحب ": {"en":"Your withdrawal was approved: ","fr":"Votre retrait a été approuvé : ","de":"Deine Auszahlung wurde genehmigt: ","es":"Tu retiro fue aprobado: ","tr":"Para çekme talebiniz onaylandı: ","pt":"Seu saque foi aprovado: ","ru":"Ваш вывод одобрен: "},
+"❌ تم رفض السحب وإرجاع المبلغ إلى أرباحك المتاحة.": {"en":"❌ Your withdrawal was rejected, and the amount was returned to your available earnings.","fr":"❌ Votre retrait a été refusé et le montant a été recrédité à vos gains disponibles.","de":"❌ Deine Auszahlung wurde abgelehnt und der Betrag deinen verfügbaren Einnahmen gutgeschrieben.","es":"❌ Tu retiro fue rechazado y el importe se devolvió a tus ganancias disponibles.","tr":"❌ Para çekme talebiniz reddedildi ve tutar kullanılabilir kazancınıza iade edildi.","pt":"❌ Seu saque foi recusado e o valor foi devolvido aos seus ganhos disponíveis.","ru":"❌ Ваш вывод отклонён, сумма возвращена в доступный доход."},
+"⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>": {"en":"⏳ <b>Your account has been received and is now under review.</b>","fr":"⏳ <b>Votre compte a été reçu et est en cours de vérification.</b>","de":"⏳ <b>Dein Konto wurde empfangen und wird jetzt geprüft.</b>","es":"⏳ <b>Hemos recibido tu cuenta y está en revisión.</b>","tr":"⏳ <b>Hesabınız alındı ve şu anda inceleniyor.</b>","pt":"⏳ <b>Sua conta foi recebida e está em análise.</b>","ru":"⏳ <b>Ваш аккаунт получен и отправлен на проверку.</b>"},
+"🔒 بيع الحسابات متاح في المحادثة الخاصة فقط.": {"en":"🔒 Account selling is available in private chat only.","fr":"🔒 La vente de comptes est disponible uniquement en conversation privée.","de":"🔒 Der Kontoverkauf ist nur im privaten Chat verfügbar.","es":"🔒 La venta de cuentas solo está disponible en el chat privado.","tr":"🔒 Hesap satışı yalnızca özel sohbet üzerinden yapılabilir.","pt":"🔒 A venda de contas está disponível apenas no chat privado.","ru":"🔒 Продажа аккаунтов доступна только в личном чате."},
+"🔒 بيانات الحسابات المشتراة لا تظهر إلا في المحادثة الخاصة مع البوت. افتح البوت بشكل خاص ثم اضغط «📋 طلباتي».": {"en":"🔒 Purchased account details are only shown in a private chat with the bot. Open the bot privately and tap “📋 My orders”.","fr":"🔒 Les détails des comptes achetés sont visibles uniquement dans une conversation privée avec le bot. Ouvrez le bot en privé puis appuyez sur « 📋 Mes commandes ».","de":"🔒 Daten gekaufter Konten werden nur im privaten Chat mit dem Bot angezeigt. Öffne den Bot privat und tippe auf „📋 Meine Bestellungen“.","es":"🔒 Los datos de las cuentas compradas solo aparecen en el chat privado con el bot. Abre el bot en privado y pulsa «📋 Mis pedidos».","tr":"🔒 Satın alınan hesap bilgileri yalnızca botla özel sohbette gösterilir. Botu özelden açıp «📋 Siparişlerim» seçeneğine dokunun.","pt":"🔒 Os dados das contas compradas aparecem apenas em uma conversa privada com o bot. Abra o bot no privado e toque em “📋 Meus pedidos”.","ru":"🔒 Данные купленных аккаунтов отображаются только в личном чате с ботом. Откройте бота в личном чате и нажмите «📋 Мои заказы»."},
+"⚠️ لم يعد حسابك مؤهلًا للبيع أو تعذر تحديد عملة محفظتك.": {"en":"⚠️ Your account is no longer eligible to sell, or your wallet currency could not be determined.","fr":"⚠️ Votre compte n’est plus autorisé à vendre ou la devise de votre portefeuille n’a pas pu être déterminée.","de":"⚠️ Dein Konto ist nicht mehr zum Verkaufen berechtigt oder die Wallet-Währung konnte nicht ermittelt werden.","es":"⚠️ Tu cuenta ya no puede vender o no se pudo determinar la moneda de tu billetera.","tr":"⚠️ Hesabınız artık satış için uygun değil veya cüzdan para biriminiz belirlenemedi.","pt":"⚠️ Sua conta não está mais habilitada para vender ou não foi possível determinar a moeda da carteira.","ru":"⚠️ Ваш аккаунт больше не может продавать товары или не удалось определить валюту кошелька."},
+"⏳ عندك بالفعل طلب سحب مطابق في انتظار المراجعة. لم يتم خصم أي مبلغ إضافي.": {"en":"⏳ You already have an identical withdrawal request awaiting review. No additional amount was deducted.","fr":"⏳ Vous avez déjà une demande de retrait identique en attente. Aucun montant supplémentaire n’a été déduit.","de":"⏳ Du hast bereits einen identischen Auszahlungsantrag zur Prüfung. Es wurde kein zusätzlicher Betrag abgezogen.","es":"⏳ Ya tienes una solicitud de retiro idéntica pendiente de revisión. No se descontó ningún importe adicional.","tr":"⏳ İncelenmeyi bekleyen aynı para çekme talebiniz zaten var. Ek tutar kesilmedi.","pt":"⏳ Você já tem uma solicitação de saque idêntica aguardando análise. Nenhum valor adicional foi descontado.","ru":"⏳ У вас уже есть такой же запрос на вывод, ожидающий проверки. Дополнительные средства не списаны."},
+"⚠️ نطاق السحب الحالي لا يسمح لحسابك بإرسال طلب سحب.": {"en":"⚠️ The current withdrawal policy does not allow your account to submit a withdrawal request.","fr":"⚠️ La politique de retrait actuelle ne permet pas à votre compte d’envoyer une demande de retrait.","de":"⚠️ Die aktuellen Auszahlungsregeln erlauben deinem Konto keine Auszahlungsanfrage.","es":"⚠️ La política de retiros actual no permite que tu cuenta envíe una solicitud de retiro.","tr":"⚠️ Mevcut para çekme politikası hesabınızın talep göndermesine izin vermiyor.","pt":"⚠️ A política de saque atual não permite que sua conta envie uma solicitação.","ru":"⚠️ Текущие правила вывода не позволяют вашему аккаунту отправить запрос."},
+"🌍 السحب بهذه العملة غير مدعوم حاليًا. لم يتم خصم أي مبلغ.": {"en":"🌍 Withdrawals in this currency are not currently supported. No amount was deducted.","fr":"🌍 Les retraits dans cette devise ne sont pas pris en charge actuellement. Aucun montant n’a été déduit.","de":"🌍 Auszahlungen in dieser Währung werden derzeit nicht unterstützt. Es wurde kein Betrag abgezogen.","es":"🌍 Actualmente no se admiten retiros en esta moneda. No se descontó ningún importe.","tr":"🌍 Bu para biriminde para çekme şu anda desteklenmiyor. Herhangi bir tutar kesilmedi.","pt":"🌍 Saques nesta moeda não são aceitos no momento. Nenhum valor foi descontado.","ru":"🌍 Вывод в этой валюте пока не поддерживается. Средства не списаны."},
+"⚠️ قاعدة البيانات غير متاحة. لم يتم تعديل الوصف.": {"en":"⚠️ The database is unavailable. The description was not changed.","fr":"⚠️ La base de données est indisponible. La description n’a pas été modifiée.","de":"⚠️ Die Datenbank ist nicht verfügbar. Die Beschreibung wurde nicht geändert.","es":"⚠️ La base de datos no está disponible. No se modificó la descripción.","tr":"⚠️ Veritabanı kullanılamıyor. Açıklama değiştirilmedi.","pt":"⚠️ O banco de dados está indisponível. A descrição não foi alterada.","ru":"⚠️ База данных недоступна. Описание не изменено."},
+"❌ الوصف لا يمكن أن يكون فارغًا. ابعت الوصف الجديد:": {"en":"❌ The description cannot be empty. Send the new description:","fr":"❌ La description ne peut pas être vide. Envoyez la nouvelle description :","de":"❌ Die Beschreibung darf nicht leer sein. Sende die neue Beschreibung:","es":"❌ La descripción no puede estar vacía. Envía la nueva descripción:","tr":"❌ Açıklama boş olamaz. Yeni açıklamayı gönderin:","pt":"❌ A descrição não pode ficar vazia. Envie a nova descrição:","ru":"❌ Описание не может быть пустым. Отправьте новое описание:"},
+"⚠️ صندوق الإشعارات غير متاح مؤقتًا. حاول مرة أخرى.": {"en":"⚠️ Notifications are temporarily unavailable. Please try again.","fr":"⚠️ Les notifications sont temporairement indisponibles. Veuillez réessayer.","de":"⚠️ Benachrichtigungen sind vorübergehend nicht verfügbar. Bitte versuche es erneut.","es":"⚠️ Las notificaciones no están disponibles temporalmente. Inténtalo de nuevo.","tr":"⚠️ Bildirimler geçici olarak kullanılamıyor. Lütfen tekrar deneyin.","pt":"⚠️ As notificações estão temporariamente indisponíveis. Tente novamente.","ru":"⚠️ Уведомления временно недоступны. Попробуйте ещё раз."},
+"🔔 <b>صندوق الإشعارات</b>": {"en":"🔔 <b>Notifications</b>","fr":"🔔 <b>Notifications</b>","de":"🔔 <b>Benachrichtigungen</b>","es":"🔔 <b>Notificaciones</b>","tr":"🔔 <b>Bildirimler</b>","pt":"🔔 <b>Notificações</b>","ru":"🔔 <b>Уведомления</b>"},
+"لا توجد إشعارات حتى الآن.": {"en":"There are no notifications yet.","fr":"Aucune notification pour le moment.","de":"Es gibt noch keine Benachrichtigungen.","es":"Todavía no hay notificaciones.","tr":"Henüz bildirim yok.","pt":"Ainda não há notificações.","ru":"Уведомлений пока нет."},
+"🔔 <b>إشعاراتك</b>": {"en":"🔔 <b>Your notifications</b>","fr":"🔔 <b>Vos notifications</b>","de":"🔔 <b>Deine Benachrichtigungen</b>","es":"🔔 <b>Tus notificaciones</b>","tr":"🔔 <b>Bildirimleriniz</b>","pt":"🔔 <b>Suas notificações</b>","ru":"🔔 <b>Ваши уведомления</b>"},
+"غير المقروء: ": {"en":"Unread: ","fr":"Non lues : ","de":"Ungelesen: ","es":"Sin leer: ","tr":"Okunmamış: ","pt":"Não lidas: ","ru":"Непрочитанные: "},
+"اختر إشعارًا لعرضه:": {"en":"Choose a notification to view:","fr":"Choisissez une notification à consulter :","de":"Wähle eine Benachrichtigung aus:","es":"Elige una notificación para verla:","tr":"Görüntülemek için bir bildirim seçin:","pt":"Escolha uma notificação para visualizar:","ru":"Выберите уведомление для просмотра:"},
+"رسالة من الإدارة": {"en":"Message from the admin","fr":"Message de l’administration","de":"Nachricht vom Administrator","es":"Mensaje de la administración","tr":"Yönetimden mesaj","pt":"Mensagem da administração","ru":"Сообщение от администрации"},
+"⬅️ الأحدث": {"en":"⬅️ Newer","fr":"⬅️ Plus récentes","de":"⬅️ Neuere","es":"⬅️ Más recientes","tr":"⬅️ Daha yeni","pt":"⬅️ Mais recentes","ru":"⬅️ Новее"},
+"الأقدم ➡️": {"en":"Older ➡️","fr":"Plus anciennes ➡️","de":"Ältere ➡️","es":"Más antiguas ➡️","tr":"Daha eski ➡️","pt":"Mais antigas ➡️","ru":"Старее ➡️"},
+"⚠️ الإشعار غير موجود أو تم حذفه.": {"en":"⚠️ This notification was not found or has been deleted.","fr":"⚠️ Cette notification est introuvable ou a été supprimée.","de":"⚠️ Diese Benachrichtigung wurde nicht gefunden oder gelöscht.","es":"⚠️ No se encontró esta notificación o ha sido eliminada.","tr":"⚠️ Bu bildirim bulunamadı veya silindi.","pt":"⚠️ Esta notificação não foi encontrada ou foi excluída.","ru":"⚠️ Уведомление не найдено или удалено."},
+"وقت غير محدد": {"en":"Time not specified","fr":"Heure non précisée","de":"Zeit nicht angegeben","es":"Hora no especificada","tr":"Saat belirtilmedi","pt":"Horário não especificado","ru":"Время не указано"},
+"🔔 <b>رسالة من إدارة Hoot Pay</b>": {"en":"🔔 <b>Message from Hoot Pay administration</b>","fr":"🔔 <b>Message de l’administration Hoot Pay</b>","de":"🔔 <b>Nachricht von der Hoot Pay-Administration</b>","es":"🔔 <b>Mensaje de la administración de Hoot Pay</b>","tr":"🔔 <b>Hoot Pay yönetiminden mesaj</b>","pt":"🔔 <b>Mensagem da administração Hoot Pay</b>","ru":"🔔 <b>Сообщение от администрации Hoot Pay</b>"},
+"✅ تم تحديث حالة الإشعار.": {"en":"✅ Notification status updated.","fr":"✅ Statut de la notification mis à jour.","de":"✅ Benachrichtigungsstatus aktualisiert.","es":"✅ Estado de la notificación actualizado.","tr":"✅ Bildirim durumu güncellendi.","pt":"✅ Status da notificação atualizado.","ru":"✅ Статус уведомления обновлён."},
+"👑 أدمن": {"en":"👑 Admin","fr":"👑 Admin","de":"👑 Admin","es":"👑 Admin","tr":"👑 Yönetici","pt":"👑 Admin","ru":"👑 Админ"},
+"👤 حساب": {"en":"👤 Account","fr":"👤 Compte","de":"👤 Konto","es":"👤 Cuenta","tr":"👤 Hesap","pt":"👤 Conta","ru":"👤 Аккаунт"},
+"🆔 <b>كود الحساب:</b>": {"en":"🆔 <b>Account code:</b>","fr":"🆔 <b>Code du compte :</b>","de":"🆔 <b>Kontocode:</b>","es":"🆔 <b>Código de cuenta:</b>","tr":"🆔 <b>Hesap kodu:</b>","pt":"🆔 <b>Código da conta:</b>","ru":"🆔 <b>Код аккаунта:</b>"},
+"💰 <b>السعر:</b>": {"en":"💰 <b>Price:</b>","fr":"💰 <b>Prix :</b>","de":"💰 <b>Preis:</b>","es":"💰 <b>Precio:</b>","tr":"💰 <b>Fiyat:</b>","pt":"💰 <b>Preço:</b>","ru":"💰 <b>Цена:</b>"},
+"📝 <b>وصف الحساب:</b>": {"en":"📝 <b>Account description:</b>","fr":"📝 <b>Description du compte :</b>","de":"📝 <b>Kontobeschreibung:</b>","es":"📝 <b>Descripción de la cuenta:</b>","tr":"📝 <b>Hesap açıklaması:</b>","pt":"📝 <b>Descrição da conta:</b>","ru":"📝 <b>Описание аккаунта:</b>"},
+"🔒 بيانات الدخول وكلمات المرور وبيانات الاسترداد غير معروضة للمشترين.": {"en":"🔒 Login, password, and recovery details are not shown to buyers.","fr":"🔒 Les identifiants, mots de passe et données de récupération ne sont pas affichés aux acheteurs.","de":"🔒 Anmeldedaten, Passwörter und Wiederherstellungsdaten werden Käufern nicht angezeigt.","es":"🔒 Los datos de acceso, contraseñas y recuperación no se muestran a los compradores.","tr":"🔒 Giriş, şifre ve kurtarma bilgileri alıcılara gösterilmez.","pt":"🔒 Dados de acesso, senhas e recuperação não são exibidos aos compradores.","ru":"🔒 Данные для входа, пароли и данные восстановления не показываются покупателям."},
+"🟢 متوفر": {"en":"🟢 Available","fr":"🟢 Disponible","de":"🟢 Verfügbar","es":"🟢 Disponible","tr":"🟢 Mevcut","pt":"🟢 Disponível","ru":"🟢 В наличии"},
+"🔴 نفذ": {"en":"🔴 Out of stock","fr":"🔴 Épuisé","de":"🔴 Nicht verfügbar","es":"🔴 Agotado","tr":"🔴 Tükendi","pt":"🔴 Esgotado","ru":"🔴 Нет в наличии"},
+"📦 <b>المخزون:</b>": {"en":"📦 <b>Stock:</b>","fr":"📦 <b>Stock :</b>","de":"📦 <b>Lagerbestand:</b>","es":"📦 <b>Existencias:</b>","tr":"📦 <b>Stok:</b>","pt":"📦 <b>Estoque:</b>","ru":"📦 <b>Запас:</b>"},
+"📂 <b>القسم:</b>": {"en":"📂 <b>Category:</b>","fr":"📂 <b>Catégorie :</b>","de":"📂 <b>Kategorie:</b>","es":"📂 <b>Categoría:</b>","tr":"📂 <b>Kategori:</b>","pt":"📂 <b>Categoria:</b>","ru":"📂 <b>Категория:</b>"},
+"📝 <b>الوصف:</b>": {"en":"📝 <b>Description:</b>","fr":"📝 <b>Description :</b>","de":"📝 <b>Beschreibung:</b>","es":"📝 <b>Descripción:</b>","tr":"📝 <b>Açıklama:</b>","pt":"📝 <b>Descrição:</b>","ru":"📝 <b>Описание:</b>"},
+"⚠ <b>تنبيه:</b>": {"en":"⚠ <b>Notice:</b>","fr":"⚠ <b>Attention :</b>","de":"⚠ <b>Hinweis:</b>","es":"⚠ <b>Aviso:</b>","tr":"⚠ <b>Uyarı:</b>","pt":"⚠ <b>Aviso:</b>","ru":"⚠ <b>Внимание:</b>"},
+"تأكد قبل الشراء، والاستلام عن طريق الدعم ": {"en":"Please check before purchasing. Delivery is handled through support: ","fr":"Veuillez vérifier avant l’achat. La livraison est assurée par l’assistance : ","de":"Bitte prüfe alles vor dem Kauf. Die Lieferung erfolgt über den Support: ","es":"Comprueba todo antes de comprar. La entrega se realiza a través del soporte: ","tr":"Satın almadan önce kontrol edin. Teslimat destek üzerinden yapılır: ","pt":"Confira antes de comprar. A entrega é feita pelo suporte: ","ru":"Проверьте всё перед покупкой. Доставка осуществляется через поддержку: "},
+"📦 <b>منتجاتي</b>": {"en":"📦 <b>My listings</b>","fr":"📦 <b>Mes annonces</b>","de":"📦 <b>Meine Angebote</b>","es":"📦 <b>Mis anuncios</b>","tr":"📦 <b>İlanlarım</b>","pt":"📦 <b>Meus anúncios</b>","ru":"📦 <b>Мои объявления</b>"},
+"الحسابات التي عرضتها للبيع (": {"en":"Accounts you have listed for sale (","fr":"Comptes que vous avez mis en vente (","de":"Von dir zum Verkauf angebotene Konten (","es":"Cuentas que has puesto a la venta (","tr":"Satışa çıkardığınız hesaplar (","pt":"Contas que você anunciou para venda (","ru":"Аккаунты, выставленные вами на продажу ("},
+"👤 <b>قسم الحسابات</b>": {"en":"👤 <b>Account marketplace</b>","fr":"👤 <b>Marché des comptes</b>","de":"👤 <b>Kontomarktplatz</b>","es":"👤 <b>Mercado de cuentas</b>","tr":"👤 <b>Hesap pazarı</b>","pt":"👤 <b>Mercado de contas</b>","ru":"👤 <b>Маркет аккаунтов</b>"},
+"👤 <b>سوق الحسابات</b>": {"en":"👤 <b>Account marketplace</b>","fr":"👤 <b>Marché des comptes</b>","de":"👤 <b>Kontomarktplatz</b>","es":"👤 <b>Mercado de cuentas</b>","tr":"👤 <b>Hesap pazarı</b>","pt":"👤 <b>Mercado de contas</b>","ru":"👤 <b>Маркет аккаунтов</b>"},
+"🛒 <b>المتجر - اختر قسم:</b>": {"en":"🛒 <b>Store — choose a category:</b>","fr":"🛒 <b>Boutique — choisissez une catégorie :</b>","de":"🛒 <b>Shop — Kategorie auswählen:</b>","es":"🛒 <b>Tienda — elige una categoría:</b>","tr":"🛒 <b>Mağaza — kategori seçin:</b>","pt":"🛒 <b>Loja — escolha uma categoria:</b>","ru":"🛒 <b>Магазин — выберите категорию:</b>"},
+"⚠️ عملة محفظتك غير مؤكدة. تواصل مع الدعم قبل أي عملية مالية.": {"en":"⚠️ Your wallet currency is not confirmed. Contact support before making any financial transaction.","fr":"⚠️ La devise de votre portefeuille n’est pas confirmée. Contactez l’assistance avant toute opération financière.","de":"⚠️ Die Währung deiner Wallet ist nicht bestätigt. Kontaktiere den Support vor jeder Finanztransaktion.","es":"⚠️ La moneda de tu billetera no está confirmada. Contacta con soporte antes de realizar cualquier operación financiera.","tr":"⚠️ Cüzdan para biriminiz doğrulanmadı. Herhangi bir finansal işlem yapmadan önce destek ekibiyle iletişime geçin.","pt":"⚠️ A moeda da sua carteira não foi confirmada. Entre em contato com o suporte antes de qualquer transação financeira.","ru":"⚠️ Валюта вашего кошелька не подтверждена. Свяжитесь с поддержкой перед любой финансовой операцией."},
+"💰 <b>رصيدك</b>": {"en":"💰 <b>Your balance</b>","fr":"💰 <b>Votre solde</b>","de":"💰 <b>Dein Guthaben</b>","es":"💰 <b>Tu saldo</b>","tr":"💰 <b>Bakiyeniz</b>","pt":"💰 <b>Seu saldo</b>","ru":"💰 <b>Ваш баланс</b>"},
+"— العملة: ": {"en":"— Currency: ","fr":"— Devise : ","de":"— Währung: ","es":"— Moneda: ","tr":"— Para birimi: ","pt":"— Moeda: ","ru":"— Валюта: "},
+"🟣 شحن متاح: ": {"en":"🟣 Available top-up: ","fr":"🟣 Recharge disponible : ","de":"🟣 Verfügbares Guthaben: ","es":"🟣 Recarga disponible: ","tr":"🟣 Kullanılabilir yükleme: ","pt":"🟣 Recarga disponível: ","ru":"🟣 Доступно для пополнения: "},
+"🟢 أرباح متاحة: ": {"en":"🟢 Available earnings: ","fr":"🟢 Gains disponibles : ","de":"🟢 Verfügbare Einnahmen: ","es":"🟢 Ganancias disponibles: ","tr":"🟢 Kullanılabilir kazanç: ","pt":"🟢 Ganhos disponíveis: ","ru":"🟢 Доступный доход: "},
+"🔒 محجوز لطلبات معلقة: ": {"en":"🔒 Reserved for pending orders: ","fr":"🔒 Réservé aux commandes en attente : ","de":"🔒 Für ausstehende Bestellungen reserviert: ","es":"🔒 Reservado para pedidos pendientes: ","tr":"🔒 Bekleyen siparişler için ayrıldı: ","pt":"🔒 Reservado para pedidos pendentes: ","ru":"🔒 Зарезервировано для ожидающих заказов: "},
+"🛒 المتاح للشراء = شحن + أرباح": {"en":"🛒 Available to spend = top-up + earnings","fr":"🛒 Disponible à l’achat = recharge + gains","de":"🛒 Für Käufe verfügbar = Guthaben + Einnahmen","es":"🛒 Disponible para comprar = recarga + ganancias","tr":"🛒 Harcanabilir tutar = yükleme + kazanç","pt":"🛒 Disponível para compras = recarga + ganhos","ru":"🛒 Доступно для покупок = пополнение + доход"},
+"🏧 السحب: ": {"en":"🏧 Withdrawals: ","fr":"🏧 Retraits : ","de":"🏧 Auszahlungen: ","es":"🏧 Retiros: ","tr":"🏧 Para çekme: ","pt":"🏧 Saques: ","ru":"🏧 Вывод: "},
+"لجميع المستخدمين": {"en":"for all users","fr":"pour tous les utilisateurs","de":"für alle Nutzer","es":"para todos los usuarios","tr":"tüm kullanıcılar için","pt":"para todos os usuários","ru":"для всех пользователей"},
+"للمصريين فقط": {"en":"Egyptians only","fr":"réservé aux Égyptiens","de":"nur für Ägypter","es":"solo para egipcios","tr":"yalnızca Mısırlılar","pt":"apenas para egípcios","ru":"только для пользователей из Египта"},
+"وسائل السحب الحالية بالجنيه المصري فقط.": {"en":"Current withdrawal methods support EGP only.","fr":"Les méthodes de retrait actuelles prennent uniquement en charge l’EGP.","de":"Die aktuellen Auszahlungsmethoden unterstützen nur EGP.","es":"Los métodos de retiro actuales solo admiten EGP.","tr":"Mevcut para çekme yöntemleri yalnızca EGP destekler.","pt":"Os métodos de saque atuais aceitam apenas EGP.","ru":"Текущие способы вывода поддерживают только EGP."},
+"📦 مفيش طلبات.": {"en":"📦 You have no orders.","fr":"📦 Vous n’avez aucune commande.","de":"📦 Du hast keine Bestellungen.","es":"📦 No tienes pedidos.","tr":"📦 Siparişiniz yok.","pt":"📦 Você não tem pedidos.","ru":"📦 Заказов пока нет."},
+"بلاغ قيد المراجعة": {"en":"Dispute under review","fr":"Litige en cours d’examen","de":"Meldung wird geprüft","es":"Disputa en revisión","tr":"İtiraz inceleniyor","pt":"Disputa em análise","ru":"Жалоба рассматривается"},
+"انتهت مدة الضمان - جارٍ اعتماد البيع": {"en":"Warranty period ended — sale settlement pending","fr":"La période de garantie est terminée — règlement en attente","de":"Garantiezeit abgelaufen — Verkaufsabrechnung ausstehend","es":"Periodo de garantía finalizado — liquidación pendiente","tr":"Garanti süresi sona erdi — satış ödemesi beklemede","pt":"Período de garantia encerrado — liquidação pendente","ru":"Гарантийный срок истёк — ожидается расчёт"},
+"ضمان 24 ساعة": {"en":"24-hour warranty","fr":"Garantie de 24 heures","de":"24-Stunden-Garantie","es":"Garantía de 24 horas","tr":"24 saat garanti","pt":"Garantia de 24 horas","ru":"Гарантия 24 часа"},
+"الحالة: ": {"en":"Status: ","fr":"Statut : ","de":"Status: ","es":"Estado: ","tr":"Durum: ","pt":"Status: ","ru":"Статус: "},
+"كود الحساب: ": {"en":"Account code: ","fr":"Code du compte : ","de":"Kontocode: ","es":"Código de cuenta: ","tr":"Hesap kodu: ","pt":"Código da conta: ","ru":"Код аккаунта: "},
+"⏳ متبقي تقريبًا: ": {"en":"⏳ Approx. time remaining: ","fr":"⏳ Temps restant estimé : ","de":"⏳ Ungefähre Restzeit: ","es":"⏳ Tiempo restante aprox.: ","tr":"⏳ Yaklaşık kalan süre: ","pt":"⏳ Tempo restante aprox.: ","ru":"⏳ Примерно осталось: "},
+" ساعة و": {"en":" hours and ","fr":" heures et ","de":" Stunden und ","es":" horas y ","tr":" saat ve ","pt":" horas e ","ru":" ч. и "},
+" دقيقة": {"en":" minutes","fr":" minutes","de":" Minuten","es":" minutos","tr":" dakika","pt":" minutos","ru":" мин."},
+"🛍 <b>طلباتك المعلقة:</b>": {"en":"🛍 <b>Your pending orders:</b>","fr":"🛍 <b>Vos commandes en attente :</b>","de":"🛍 <b>Deine ausstehenden Bestellungen:</b>","es":"🛍 <b>Tus pedidos pendientes:</b>","tr":"🛍 <b>Bekleyen siparişleriniz:</b>","pt":"🛍 <b>Seus pedidos pendentes:</b>","ru":"🛍 <b>Ваши ожидающие заказы:</b>"},
+"تنفيذ يدوي — ": {"en":"Manual fulfillment — ","fr":"Traitement manuel — ","de":"Manuelle Bearbeitung — ","es":"Procesamiento manual — ","tr":"Manuel işlem — ","pt":"Processamento manual — ","ru":"Ручное выполнение — "},
+" (معلق)": {"en":" (pending)","fr":" (en attente)","de":" (ausstehend)","es":" (pendiente)","tr":" (beklemede)","pt":" (pendente)","ru":" (ожидает)"},
+"✅ <b>طلبات مكتملة:</b>": {"en":"✅ <b>Completed orders:</b>","fr":"✅ <b>Commandes terminées :</b>","de":"✅ <b>Abgeschlossene Bestellungen:</b>","es":"✅ <b>Pedidos completados:</b>","tr":"✅ <b>Tamamlanan siparişler:</b>","pt":"✅ <b>Pedidos concluídos:</b>","ru":"✅ <b>Завершённые заказы:</b>"},
+"📚 <b>سجل BoomPay:</b>": {"en":"📚 <b>BoomPay history:</b>","fr":"📚 <b>Historique BoomPay :</b>","de":"📚 <b>BoomPay-Verlauf:</b>","es":"📚 <b>Historial de BoomPay:</b>","tr":"📚 <b>BoomPay geçmişi:</b>","pt":"📚 <b>Histórico do BoomPay:</b>","ru":"📚 <b>История BoomPay:</b>"},
+"مكتمل": {"en":"Completed","fr":"Terminé","de":"Abgeschlossen","es":"Completado","tr":"Tamamlandı","pt":"Concluído","ru":"Выполнено"},
+"مرفوض/مسترجع": {"en":"Rejected/refunded","fr":"Refusé/remboursé","de":"Abgelehnt/erstattet","es":"Rechazado/reembolsado","tr":"Reddedildi/iade edildi","pt":"Recusado/reembolsado","ru":"Отклонено/возвращено"},
+"⚠️ لا توجد بيانات تسليم محفوظة للطلب ": {"en":"⚠️ No delivery data is saved for order ","fr":"⚠️ Aucune donnée de livraison n’est enregistrée pour la commande ","de":"⚠️ Für Bestellung sind keine Lieferdaten gespeichert: ","es":"⚠️ No hay datos de entrega guardados para el pedido ","tr":"⚠️ Sipariş için kayıtlı teslimat bilgisi yok: ","pt":"⚠️ Não há dados de entrega salvos para o pedido ","ru":"⚠️ Для заказа не сохранены данные доставки: "},
+"تواصل مع الدعم.": {"en":"Contact support.","fr":"Contactez l’assistance.","de":"Wende dich an den Support.","es":"Contacta con soporte.","tr":"Destek ekibiyle iletişime geçin.","pt":"Entre em contato com o suporte.","ru":"Свяжитесь с поддержкой."},
+"👤 <b>حسابك</b>": {"en":"👤 <b>Your account</b>","fr":"👤 <b>Votre compte</b>","de":"👤 <b>Dein Konto</b>","es":"👤 <b>Tu cuenta</b>","tr":"👤 <b>Hesabınız</b>","pt":"👤 <b>Sua conta</b>","ru":"👤 <b>Ваш аккаунт</b>"},
+"💱 العملة: ": {"en":"💱 Currency: ","fr":"💱 Devise : ","de":"💱 Währung: ","es":"💱 Moneda: ","tr":"💱 Para birimi: ","pt":"💱 Moeda: ","ru":"💱 Валюта: "},
+"🟣 شحن: ": {"en":"🟣 Top-up: ","fr":"🟣 Recharge : ","de":"🟣 Aufladung: ","es":"🟣 Recarga: ","tr":"🟣 Yükleme: ","pt":"🟣 Recarga: ","ru":"🟣 Пополнение: "},
+"🟢 أرباح: ": {"en":"🟢 Earnings: ","fr":"🟢 Gains : ","de":"🟢 Einnahmen: ","es":"🟢 Ganancias: ","tr":"🟢 Kazanç: ","pt":"🟢 Ganhos: ","ru":"🟢 Доход: "},
+"🔒 محجوز: ": {"en":"🔒 Held: ","fr":"🔒 Réservé : ","de":"🔒 Einbehalten: ","es":"🔒 Retenido: ","tr":"🔒 Bloke: ","pt":"🔒 Retido: ","ru":"🔒 Удержано: "},
+"غير متاح": {"en":"Unavailable","fr":"Indisponible","de":"Nicht verfügbar","es":"No disponible","tr":"Kullanılamıyor","pt":"Indisponível","ru":"Недоступно"},
+"🔒 تم إلغاء إدخال الحساب لأن بيانات البيع لا تُرسل إلا في المحادثة الخاصة.": {"en":"🔒 Account entry was cancelled because account details can only be submitted in a private chat with the bot.","fr":"🔒 La saisie du compte a été annulée : les informations du compte doivent être envoyées en conversation privée avec le bot.","de":"🔒 Die Kontoeingabe wurde abgebrochen, da Kontodaten nur im privaten Chat mit dem Bot gesendet werden dürfen.","es":"🔒 Se canceló el ingreso de la cuenta porque los datos solo pueden enviarse en un chat privado con el bot.","tr":"🔒 Hesap bilgileri yalnızca botla özel sohbette gönderilebildiğinden hesap girişi iptal edildi.","pt":"🔒 A entrada da conta foi cancelada porque os dados só podem ser enviados em uma conversa privada com o bot.","ru":"🔒 Ввод данных аккаунта отменён: их можно отправлять только в личном чате с ботом."},
+"⚠️ تم إلغاء إدخال البيانات لأن البيانات الشخصية لا تُرسل إلا في المحادثة الخاصة مع البوت.": {"en":"⚠️ Data entry was cancelled because personal information can only be sent in a private chat with the bot.","fr":"⚠️ La saisie a été annulée : les informations personnelles doivent être envoyées en conversation privée avec le bot.","de":"⚠️ Die Eingabe wurde abgebrochen, da persönliche Daten nur im privaten Chat mit dem Bot gesendet werden dürfen.","es":"⚠️ Se canceló la introducción de datos porque la información personal solo puede enviarse en un chat privado con el bot.","tr":"⚠️ Veri girişi iptal edildi; kişisel bilgiler yalnızca botla özel sohbette gönderilebilir.","pt":"⚠️ A entrada de dados foi cancelada porque informações pessoais só podem ser enviadas em uma conversa privada com o bot.","ru":"⚠️ Ввод данных отменён: личную информацию можно отправлять только в личном чате с ботом."},
+"⚠️ تعذر استعادة بياناتك المشفرة بأمان. لم يتم حجز أي مبلغ؛ ابدأ الطلب من جديد.": {"en":"⚠️ Your encrypted data could not be safely recovered. No amount was reserved; please start the order again.","fr":"⚠️ Impossible de récupérer vos données chiffrées en toute sécurité. Aucun montant n’a été réservé ; recommencez la commande.","de":"⚠️ Deine verschlüsselten Daten konnten nicht sicher wiederhergestellt werden. Es wurde kein Betrag reserviert; starte die Bestellung erneut.","es":"⚠️ No se pudieron recuperar tus datos cifrados de forma segura. No se reservó ningún importe; inicia el pedido de nuevo.","tr":"⚠️ Şifrelenmiş verileriniz güvenli şekilde kurtarılamadı. Hiçbir tutar rezerve edilmedi; siparişi yeniden başlatın.","pt":"⚠️ Não foi possível recuperar seus dados criptografados com segurança. Nenhum valor foi reservado; inicie o pedido novamente.","ru":"⚠️ Не удалось безопасно восстановить зашифрованные данные. Средства не резервировались; начните заказ заново."},
+"❌ القيمة غير صالحة. ابعت قيمة من 1 إلى 1000 حرف.": {"en":"❌ Invalid value. Send between 1 and 1,000 characters.","fr":"❌ Valeur invalide. Envoyez entre 1 et 1 000 caractères.","de":"❌ Ungültiger Wert. Sende 1 bis 1.000 Zeichen.","es":"❌ Valor no válido. Envía entre 1 y 1.000 caracteres.","tr":"❌ Geçersiz değer. 1 ile 1.000 karakter arasında gönderin.","pt":"❌ Valor inválido. Envie entre 1 e 1.000 caracteres.","ru":"❌ Недопустимое значение. Отправьте от 1 до 1 000 символов."},
+"⚠️ تغير الكتالوج أو انتهت صلاحيته. لم يتم حجز أي مبلغ؛ ابدأ من جديد.": {"en":"⚠️ The catalog changed or expired. No amount was reserved; please start again.","fr":"⚠️ Le catalogue a changé ou a expiré. Aucun montant n’a été réservé ; recommencez.","de":"⚠️ Der Katalog wurde geändert oder ist abgelaufen. Es wurde kein Betrag reserviert; beginne erneut.","es":"⚠️ El catálogo cambió o caducó. No se reservó ningún importe; empieza de nuevo.","tr":"⚠️ Katalog değişti veya süresi doldu. Hiçbir tutar rezerve edilmedi; yeniden başlayın.","pt":"⚠️ O catálogo mudou ou expirou. Nenhum valor foi reservado; comece novamente.","ru":"⚠️ Каталог изменился или устарел. Средства не резервировались; начните заново."},
+"⚠️ بيانات المنتج غير متوافقة. لم يتم حجز أي مبلغ.": {"en":"⚠️ Product data is inconsistent. No amount was reserved.","fr":"⚠️ Les données du produit sont incohérentes. Aucun montant n’a été réservé.","de":"⚠️ Die Produktdaten sind inkonsistent. Es wurde kein Betrag reserviert.","es":"⚠️ Los datos del producto no coinciden. No se reservó ningún importe.","tr":"⚠️ Ürün verileri tutarsız. Hiçbir tutar rezerve edilmedi.","pt":"⚠️ Os dados do produto são inconsistentes. Nenhum valor foi reservado.","ru":"⚠️ Данные товара противоречивы. Средства не резервировались."},
+"⚠️ تغيرت بيانات المنتج المطلوبة. لم يتم حجز أي مبلغ؛ ابدأ من جديد.": {"en":"⚠️ The required product details changed. No amount was reserved; please start again.","fr":"⚠️ Les informations requises du produit ont changé. Aucun montant n’a été réservé ; recommencez.","de":"⚠️ Die erforderlichen Produktdaten haben sich geändert. Es wurde kein Betrag reserviert; beginne erneut.","es":"⚠️ Los datos necesarios del producto cambiaron. No se reservó ningún importe; empieza de nuevo.","tr":"⚠️ Gerekli ürün bilgileri değişti. Hiçbir tutar rezerve edilmedi; yeniden başlayın.","pt":"⚠️ Os dados necessários do produto mudaram. Nenhum valor foi reservado; comece novamente.","ru":"⚠️ Необходимые данные товара изменились. Средства не резервировались; начните заново."},
+"⚠️ تعذر تشفير بيانات الطلب بأمان. لم يتم حجز أي مبلغ.": {"en":"⚠️ The order data could not be encrypted securely. No amount was reserved.","fr":"⚠️ Impossible de chiffrer les données de la commande en toute sécurité. Aucun montant n’a été réservé.","de":"⚠️ Die Bestelldaten konnten nicht sicher verschlüsselt werden. Es wurde kein Betrag reserviert.","es":"⚠️ No se pudieron cifrar los datos del pedido de forma segura. No se reservó ningún importe.","tr":"⚠️ Sipariş verileri güvenli şekilde şifrelenemedi. Hiçbir tutar rezerve edilmedi.","pt":"⚠️ Não foi possível criptografar os dados do pedido com segurança. Nenhum valor foi reservado.","ru":"⚠️ Не удалось безопасно зашифровать данные заказа. Средства не резервировались."},
+"❌ رصيدك غير كافٍ.": {"en":"❌ Insufficient balance.","fr":"❌ Solde insuffisant.","de":"❌ Unzureichendes Guthaben.","es":"❌ Saldo insuficiente.","tr":"❌ Yetersiz bakiye.","pt":"❌ Saldo insuficiente.","ru":"❌ Недостаточно средств."},
+"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.": {"en":"⏳ You already have an identical order for this product in progress.","fr":"⏳ Vous avez déjà une commande identique pour ce produit en cours.","de":"⏳ Du hast bereits eine identische Bestellung für dieses Produkt laufen.","es":"⏳ Ya tienes un pedido idéntico de este producto en curso.","tr":"⏳ Bu ürün için aynı siparişiniz zaten işlemde.","pt":"⏳ Você já tem um pedido idêntico deste produto em andamento.","ru":"⏳ У вас уже есть аналогичный заказ на этот товар в обработке."},
+"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ.": {"en":"⚠️ The reservation could not be made safely. No amount was deducted.","fr":"⚠️ La réservation n’a pas pu être effectuée en toute sécurité. Aucun montant n’a été débité.","de":"⚠️ Die Reservierung war nicht sicher möglich. Es wurde kein Betrag abgebucht.","es":"⚠️ No se pudo reservar de forma segura. No se descontó ningún importe.","tr":"⚠️ Güvenli rezervasyon yapılamadı. Hiçbir tutar kesilmedi.","pt":"⚠️ Não foi possível reservar com segurança. Nenhum valor foi descontado.","ru":"⚠️ Не удалось безопасно зарезервировать средства. Списание не производилось."},
+"⚠️ تعذر تشغيل التنفيذ التلقائي، وتم إلغاء الحجز وإرجاع المبلغ.": {"en":"⚠️ Automatic fulfillment could not start. The reservation was cancelled and the amount was refunded.","fr":"⚠️ Le traitement automatique n’a pas pu démarrer. La réservation a été annulée et le montant remboursé.","de":"⚠️ Die automatische Ausführung konnte nicht starten. Die Reservierung wurde aufgehoben und der Betrag erstattet.","es":"⚠️ No se pudo iniciar la ejecución automática. Se canceló la reserva y se reembolsó el importe.","tr":"⚠️ Otomatik işlem başlatılamadı. Rezervasyon iptal edildi ve tutar iade edildi.","pt":"⚠️ A execução automática não pôde ser iniciada. A reserva foi cancelada e o valor reembolsado.","ru":"⚠️ Автоматическое выполнение не запустилось. Резерв отменён, средства возвращены."},
+"⚠️ تعذر تشغيل التنفيذ التلقائي أو تأكيد الاسترداد. طلبك يحتاج مراجعة الدعم؛ لا تعاود الشراء.": {"en":"⚠️ Automatic fulfillment or refund confirmation failed. Support must review your order; do not purchase again.","fr":"⚠️ Le traitement automatique ou la confirmation du remboursement a échoué. L’assistance doit examiner votre commande ; ne repassez pas commande.","de":"⚠️ Automatische Ausführung oder Rückerstattungsbestätigung fehlgeschlagen. Der Support muss deine Bestellung prüfen; kaufe nicht erneut.","es":"⚠️ Falló la ejecución automática o la confirmación del reembolso. Soporte debe revisar tu pedido; no vuelvas a comprar.","tr":"⚠️ Otomatik işlem veya iade onayı başarısız oldu. Destek ekibi siparişinizi incelemeli; tekrar satın almayın.","pt":"⚠️ A execução automática ou a confirmação do reembolso falhou. O suporte precisa analisar seu pedido; não compre novamente.","ru":"⚠️ Не удалось выполнить заказ автоматически или подтвердить возврат. Обратитесь в поддержку; не покупайте повторно."},
+"⏳ تعذر تأكيد استجابة نظام التنفيذ. تم الاحتفاظ بالحجز لحين التحقق؛ لا تعاود الشراء.": {"en":"⏳ Fulfillment status could not be confirmed. Your reservation is being held pending verification; do not purchase again.","fr":"⏳ Impossible de confirmer l’état du traitement. Votre réservation est conservée en attendant la vérification ; ne repassez pas commande.","de":"⏳ Der Ausführungsstatus konnte nicht bestätigt werden. Deine Reservierung bleibt bis zur Prüfung bestehen; kaufe nicht erneut.","es":"⏳ No se pudo confirmar el estado de ejecución. La reserva se mantiene hasta verificarlo; no vuelvas a comprar.","tr":"⏳ İşlem durumu doğrulanamadı. Kontrol edilene kadar rezervasyon korunuyor; tekrar satın almayın.","pt":"⏳ Não foi possível confirmar o status da execução. Sua reserva será mantida até a verificação; não compre novamente.","ru":"⏳ Не удалось подтвердить статус выполнения. Резерв сохранён до проверки; не оформляйте покупку повторно."},
+"⚠️ تعذر إنشاء الطلب.": {"en":"⚠️ Could not create the order.","fr":"⚠️ Impossible de créer la commande.","de":"⚠️ Bestellung konnte nicht erstellt werden.","es":"⚠️ No se pudo crear el pedido.","tr":"⚠️ Sipariş oluşturulamadı.","pt":"⚠️ Não foi possível criar o pedido.","ru":"⚠️ Не удалось создать заказ."},
+"➕ <b>شحن رصيد بالجنيه المصري</b>": {"en":"➕ <b>Top up in Egyptian pounds</b>","fr":"➕ <b>Recharger en livres égyptiennes</b>","de":"➕ <b>In ägyptischen Pfund aufladen</b>","es":"➕ <b>Recargar en libras egipcias</b>","tr":"➕ <b>Mısır poundu ile bakiye yükle</b>","pt":"➕ <b>Adicionar saldo em libras egípcias</b>","ru":"➕ <b>Пополнение в египетских фунтах</b>"},
+"🌍 وسائل الشحن بالدولار غير متاحة حاليًا. لن يتم عرض وسائل دفع مصرية لحسابك.": {"en":"🌍 USD top-up methods are currently unavailable. Egyptian payment methods will not be shown for your account.","fr":"🌍 Les moyens de recharge en USD sont indisponibles. Les moyens de paiement égyptiens ne seront pas affichés pour votre compte.","de":"🌍 Aufladungen in USD sind derzeit nicht verfügbar. Ägyptische Zahlungsmethoden werden deinem Konto nicht angezeigt.","es":"🌍 Los métodos de recarga en USD no están disponibles. No se mostrarán métodos de pago egipcios en tu cuenta.","tr":"🌍 USD yükleme yöntemleri şu anda kullanılamıyor. Hesabınızda Mısır ödeme yöntemleri gösterilmeyecek.","pt":"🌍 Os métodos de recarga em USD estão indisponíveis. Métodos de pagamento egípcios não serão exibidos para sua conta.","ru":"🌍 Пополнение в USD сейчас недоступно. Египетские способы оплаты не будут показаны для вашего аккаунта."},
+"🇪🇬 السحب متاح للمصريين فقط حسب إعدادات الإدارة الحالية.": {"en":"🇪🇬 Withdrawals are currently limited to Egyptians under the administrator's settings.","fr":"🇪🇬 Les retraits sont actuellement réservés aux Égyptiens selon les paramètres de l’administration.","de":"🇪🇬 Auszahlungen sind gemäß den aktuellen Administratoreinstellungen nur für Ägypter verfügbar.","es":"🇪🇬 Según la configuración actual, los retiros solo están disponibles para egipcios.","tr":"🇪🇬 Yönetici ayarlarına göre para çekme şu anda yalnızca Mısırlılara açıktır.","pt":"🇪🇬 De acordo com as configurações atuais, os saques estão disponíveis apenas para egípcios.","ru":"🇪🇬 Согласно текущим настройкам, вывод средств доступен только пользователям из Египта."},
+"🏧 اكتب المبلغ:": {"en":"🏧 Enter the amount:","fr":"🏧 Saisissez le montant :","de":"🏧 Gib den Betrag ein:","es":"🏧 Introduce el importe:","tr":"🏧 Tutarı girin:","pt":"🏧 Digite o valor:","ru":"🏧 Введите сумму:"},
+"🆘 الدعم: ": {"en":"🆘 Support: ","fr":"🆘 Assistance : ","de":"🆘 Support: ","es":"🆘 Soporte: ","tr":"🆘 Destek: ","pt":"🆘 Suporte: ","ru":"🆘 Поддержка: "},
+"🟣 فودافون كاش": {"en":"🟣 Vodafone Cash","fr":"🟣 Vodafone Cash","de":"🟣 Vodafone Cash","es":"🟣 Vodafone Cash","tr":"🟣 Vodafone Cash","pt":"🟣 Vodafone Cash","ru":"🟣 Vodafone Cash"},
+"🟢 اتصالات كاش": {"en":"🟢 Etisalat Cash","fr":"🟢 Etisalat Cash","de":"🟢 Etisalat Cash","es":"🟢 Etisalat Cash","tr":"🟢 Etisalat Cash","pt":"🟢 Etisalat Cash","ru":"🟢 Etisalat Cash"},
+"💸 <b>طلب بيع حساب جديد في انتظار المراجعة</b>": {"en":"💸 <b>New account sale request awaiting review</b>","fr":"💸 <b>Nouvelle demande de vente de compte en attente de vérification</b>","de":"💸 <b>Neue Kontoverkaufsanfrage wartet auf Prüfung</b>","es":"💸 <b>Nueva solicitud de venta de cuenta pendiente de revisión</b>","tr":"💸 <b>Yeni hesap satış talebi incelenmeyi bekliyor</b>","pt":"💸 <b>Novo pedido de venda de conta aguardando análise</b>","ru":"💸 <b>Новая заявка на продажу аккаунта ожидает проверки</b>"},
+"🆔 <b>ID البائع:</b>": {"en":"🆔 <b>Seller ID:</b>","fr":"🆔 <b>ID du vendeur :</b>","de":"🆔 <b>Verkäufer-ID:</b>","es":"🆔 <b>ID del vendedor:</b>","tr":"🆔 <b>Satıcı ID:</b>","pt":"🆔 <b>ID do vendedor:</b>","ru":"🆔 <b>ID продавца:</b>"},
+"المنصة: ": {"en":"Platform: ","fr":"Plateforme : ","de":"Plattform: ","es":"Plataforma: ","tr":"Platform: ","pt":"Plataforma: ","ru":"Платформа: "},
+"السعر: ": {"en":"Price: ","fr":"Prix : ","de":"Preis: ","es":"Precio: ","tr":"Fiyat: ","pt":"Preço: ","ru":"Цена: "},
+"البائع: ": {"en":"Seller: ","fr":"Vendeur : ","de":"Verkäufer: ","es":"Vendedor: ","tr":"Satıcı: ","pt":"Vendedor: ","ru":"Продавец: "},
+"افتح قسم البيع المعلق من لوحة الأدمن لمراجعة البيانات المشفرة.": {"en":"Open Pending Sales in the admin panel to review the encrypted details.","fr":"Ouvrez Ventes en attente dans le panneau admin pour examiner les données chiffrées.","de":"Öffne Ausstehende Verkäufe im Adminbereich, um die verschlüsselten Daten zu prüfen.","es":"Abre Ventas pendientes en el panel de administración para revisar los datos cifrados.","tr":"Şifrelenmiş bilgileri incelemek için yönetici panelindeki Bekleyen Satışlar bölümünü açın.","pt":"Abra Vendas pendentes no painel admin para revisar os dados criptografados.","ru":"Откройте Ожидающие продажи в панели администратора, чтобы проверить зашифрованные данные."},
+"⏳ اتبعت للأدمن وفي انتظار التأكيد.": {"en":"⏳ Sent to the administrator and awaiting confirmation.","fr":"⏳ Envoyé à l’administrateur, en attente de confirmation.","de":"⏳ An den Administrator gesendet und wartet auf Bestätigung.","es":"⏳ Enviado al administrador y pendiente de confirmación.","tr":"⏳ Yöneticiye gönderildi, onay bekleniyor.","pt":"⏳ Enviado ao administrador e aguardando confirmação.","ru":"⏳ Отправлено администратору, ожидает подтверждения."},
+"لو مستعجل تواصل مع الدعم: ": {"en":"If this is urgent, contact support: ","fr":"En cas d’urgence, contactez l’assistance : ","de":"Wenn es dringend ist, wende dich an den Support: ","es":"Si es urgente, contacta con soporte: ","tr":"Acilse destek ekibiyle iletişime geçin: ","pt":"Se for urgente, entre em contato com o suporte: ","ru":"Если срочно, свяжитесь с поддержкой: "},
+"اكتب اسم القسم بالانجليزي؟ مثال: TikTok": {"en":"Enter the category name in English. Example: TikTok","fr":"Saisissez le nom de la catégorie en anglais. Exemple : TikTok","de":"Gib den Kategorienamen auf Englisch ein. Beispiel: TikTok","es":"Escribe el nombre de la categoría en inglés. Ejemplo: TikTok","tr":"Kategori adını İngilizce yazın. Örnek: TikTok","pt":"Digite o nome da categoria em inglês. Exemplo: TikTok","ru":"Введите название категории на английском. Например: TikTok"},
+"ابعت رقم أكبر من صفر": {"en":"Send a number greater than zero.","fr":"Envoyez un nombre supérieur à zéro.","de":"Sende eine Zahl größer als null.","es":"Envía un número mayor que cero.","tr":"Sıfırdan büyük bir sayı gönderin.","pt":"Envie um número maior que zero.","ru":"Отправьте число больше нуля."},
+"اسم المستخدم أو الإيميل مطلوب. ابعته مرة تانية.": {"en":"A username or email is required. Please send it again.","fr":"Un nom d’utilisateur ou un e-mail est requis. Veuillez le renvoyer.","de":"Benutzername oder E-Mail erforderlich. Bitte erneut senden.","es":"Se requiere un usuario o correo electrónico. Envíalo de nuevo.","tr":"Kullanıcı adı veya e-posta gereklidir. Lütfen tekrar gönderin.","pt":"É necessário um nome de usuário ou e-mail. Envie novamente.","ru":"Требуется имя пользователя или электронная почта. Отправьте ещё раз."},
+"الحساب ده موجود بالفعل في طلب بيع معلق أو في المتجر. مينفعش تعرض نفس الحساب للبيع مرتين.": {"en":"This account is already in a pending sale request or listed in the store. You cannot list the same account twice.","fr":"Ce compte fait déjà l’objet d’une demande de vente en attente ou est déjà dans la boutique. Vous ne pouvez pas le proposer deux fois.","de":"Dieses Konto ist bereits Gegenstand einer ausstehenden Verkaufsanfrage oder im Shop gelistet. Du kannst dasselbe Konto nicht zweimal anbieten.","es":"Esta cuenta ya tiene una solicitud de venta pendiente o está publicada en la tienda. No puedes anunciar la misma cuenta dos veces.","tr":"Bu hesap zaten bekleyen bir satış talebinde veya mağazada listeleniyor. Aynı hesabı iki kez satışa koyamazsınız.","pt":"Esta conta já está em uma solicitação de venda pendente ou anunciada na loja. Você não pode anunciar a mesma conta duas vezes.","ru":"Этот аккаунт уже участвует в ожидающей заявке на продажу или размещён в магазине. Нельзя выставлять один аккаунт дважды."},
+"⚠️ إعداد تشفير بيانات الحساب غير جاهز. لم يتم حفظ بياناتك؛ تواصل مع الدعم.": {"en":"⚠️ Account-data encryption is not configured. Your details were not saved; contact support.","fr":"⚠️ Le chiffrement des données du compte n’est pas configuré. Vos données n’ont pas été enregistrées ; contactez l’assistance.","de":"⚠️ Die Verschlüsselung der Kontodaten ist nicht eingerichtet. Deine Daten wurden nicht gespeichert; wende dich an den Support.","es":"⚠️ El cifrado de los datos de la cuenta no está configurado. Tus datos no se guardaron; contacta con soporte.","tr":"⚠️ Hesap verisi şifrelemesi yapılandırılmamış. Bilgileriniz kaydedilmedi; destek ekibiyle iletişime geçin.","pt":"⚠️ A criptografia dos dados da conta não está configurada. Seus dados não foram salvos; entre em contato com o suporte.","ru":"⚠️ Шифрование данных аккаунта не настроено. Данные не сохранены; обратитесь в поддержку."},
+"⚠️ تعذر حفظ طلب البيع بأمان بسبب مشكلة في قاعدة البيانات. لم يتم إرسال الطلب؛ حاول مرة أخرى لاحقًا.": {"en":"⚠️ The sale request could not be saved securely because of a database issue. It was not submitted; try again later.","fr":"⚠️ La demande de vente n’a pas pu être enregistrée en toute sécurité en raison d’un problème de base de données. Elle n’a pas été envoyée ; réessayez plus tard.","de":"⚠️ Die Verkaufsanfrage konnte wegen eines Datenbankproblems nicht sicher gespeichert werden. Sie wurde nicht übermittelt; versuche es später erneut.","es":"⚠️ No se pudo guardar la solicitud de venta de forma segura por un problema de base de datos. No se envió; inténtalo más tarde.","tr":"⚠️ Veritabanı sorunu nedeniyle satış talebi güvenli şekilde kaydedilemedi. Gönderilmedi; daha sonra tekrar deneyin.","pt":"⚠️ Não foi possível salvar a solicitação de venda com segurança devido a um problema no banco de dados. Ela não foi enviada; tente novamente mais tarde.","ru":"⚠️ Не удалось безопасно сохранить заявку на продажу из-за ошибки базы данных. Заявка не отправлена; попробуйте позже."},
+"⚠️ الحساب ده موجود بالفعل في طلب بيع معلق أو في المتجر. مينفعش تعرض نفس الحساب للبيع مرتين.": {"en":"⚠️ This account is already in a pending sale request or listed in the store. You cannot list the same account twice.","fr":"⚠️ Ce compte fait déjà l’objet d’une demande de vente en attente ou est déjà dans la boutique. Vous ne pouvez pas le proposer deux fois.","de":"⚠️ Dieses Konto ist bereits Gegenstand einer ausstehenden Verkaufsanfrage oder im Shop gelistet. Du kannst dasselbe Konto nicht zweimal anbieten.","es":"⚠️ Esta cuenta ya tiene una solicitud de venta pendiente o está publicada en la tienda. No puedes anunciar la misma cuenta dos veces.","tr":"⚠️ Bu hesap zaten bekleyen bir satış talebinde veya mağazada listeleniyor. Aynı hesabı iki kez satışa koyamazsınız.","pt":"⚠️ Esta conta já está em uma solicitação de venda pendente ou anunciada na loja. Você não pode anunciar a mesma conta duas vezes.","ru":"⚠️ Этот аккаунт уже участвует в ожидающей заявке на продажу или размещён в магазине. Нельзя выставлять один аккаунт дважды."},
+"❌ اكتب مبلغًا صحيحًا بدون كسور، وبداية من 100 جنيه.": {"en":"❌ Enter a whole-number amount of at least 100 EGP.","fr":"❌ Saisissez un montant entier d’au moins 100 EGP.","de":"❌ Gib einen ganzzahligen Betrag von mindestens 100 EGP ein.","es":"❌ Introduce una cantidad entera de al menos 100 EGP.","tr":"❌ En az 100 EGP olan tam sayı bir tutar girin.","pt":"❌ Digite um valor inteiro de pelo menos 100 EGP.","ru":"❌ Введите целую сумму не менее 100 EGP."},
+"⚠️ السحب متوقف مؤقتًا لحماية رصيدك بسبب عدم اتصال قاعدة البيانات.": {"en":"⚠️ Withdrawals are temporarily paused to protect your balance because the database is unavailable.","fr":"⚠️ Les retraits sont temporairement suspendus pour protéger votre solde, car la base de données est indisponible.","de":"⚠️ Auszahlungen sind zum Schutz deines Guthabens vorübergehend pausiert, da die Datenbank nicht erreichbar ist.","es":"⚠️ Los retiros están pausados temporalmente para proteger tu saldo porque la base de datos no está disponible.","tr":"⚠️ Veritabanı kullanılamadığı için bakiyenizi korumak amacıyla para çekme geçici olarak durduruldu.","pt":"⚠️ Os saques estão temporariamente suspensos para proteger seu saldo porque o banco de dados está indisponível.","ru":"⚠️ Вывод временно приостановлен для защиты баланса, так как база данных недоступна."},
+"أرباحك المتاحة ": {"en":"Your available earnings: ","fr":"Vos gains disponibles : ","de":"Deine verfügbaren Einnahmen: ","es":"Tus ganancias disponibles: ","tr":"Kullanılabilir kazancınız: ","pt":"Seus ganhos disponíveis: ","ru":"Ваш доступный доход: "},
+"بس.": {"en":" only.","fr":" seulement.","de":" nur.","es":" solamente.","tr":" yalnızca.","pt":" apenas.","ru":"."},
+"⚠️ طلب الشحن ده موجود بالفعل وفي انتظار المراجعة، أو تعذر الاتصال بقاعدة البيانات. راجع طلباتك قبل إعادة الإرسال.": {"en":"⚠️ This top-up request is already awaiting review, or the database could not be reached. Check your orders before submitting again.","fr":"⚠️ Cette demande de recharge est déjà en attente de vérification ou la base de données est inaccessible. Vérifiez vos commandes avant de renvoyer.","de":"⚠️ Diese Aufladeanfrage wartet bereits auf Prüfung oder die Datenbank ist nicht erreichbar. Prüfe deine Bestellungen, bevor du erneut sendest.","es":"⚠️ Esta solicitud de recarga ya está pendiente de revisión o no se pudo conectar con la base de datos. Revisa tus pedidos antes de enviarla de nuevo.","tr":"⚠️ Bu bakiye yükleme talebi zaten incelemede veya veritabanına bağlanılamadı. Yeniden göndermeden önce siparişlerinizi kontrol edin.","pt":"⚠️ Esta solicitação de recarga já está aguardando análise ou não foi possível acessar o banco de dados. Verifique seus pedidos antes de enviar novamente.","ru":"⚠️ Запрос на пополнение уже ожидает проверки или база данных недоступна. Проверьте заказы перед повторной отправкой."},
+"🟣 حول ": {"en":"🟣 Transfer ","fr":"🟣 Transférez ","de":"🟣 Überweise ","es":"🟣 Transfiere ","tr":"🟣 Transfer edin ","pt":"🟣 Transfira ","ru":"🟣 Переведите "},
+" ج على الرقم ده:": {"en":" EGP to this number:","fr":" EGP à ce numéro :","de":" EGP an diese Nummer:","es":" EGP a este número:","tr":" EGP bu numaraya:","pt":" EGP para este número:","ru":" EGP на этот номер:"},
+"بعد ما تحول، هتجيلك رسالة فيها رقم العملية، انسخه وابعته هنا:": {"en":"After transferring, you will receive a message with the transaction reference. Copy it and send it here:","fr":"Après le transfert, vous recevrez un message contenant la référence de transaction. Copiez-la et envoyez-la ici :","de":"Nach der Überweisung erhältst du eine Nachricht mit der Transaktionsnummer. Kopiere sie und sende sie hier:","es":"Después de transferir, recibirás un mensaje con el número de operación. Cópialo y envíalo aquí:","tr":"Transferden sonra işlem numarasını içeren bir mesaj alacaksınız. Kopyalayıp buraya gönderin:","pt":"Após a transferência, você receberá uma mensagem com o número da transação. Copie e envie aqui:","ru":"После перевода вы получите сообщение с номером операции. Скопируйте его и отправьте сюда:"},
+"❌ مش لاقي قسم للمنصة دي.": {"en":"❌ This platform category was not found.","fr":"❌ Cette catégorie de plateforme est introuvable.","de":"❌ Diese Plattformkategorie wurde nicht gefunden.","es":"❌ No se encontró la categoría de esta plataforma.","tr":"❌ Bu platform kategorisi bulunamadı.","pt":"❌ Esta categoria de plataforma não foi encontrada.","ru":"❌ Категория этой платформы не найдена."},
+"اكتب اسم منصة موجودة من الأقسام المتاحة:": {"en":"Enter a platform name from the available categories:","fr":"Saisissez le nom d’une plateforme parmi les catégories disponibles :","de":"Gib einen Plattformnamen aus den verfügbaren Kategorien ein:","es":"Escribe el nombre de una plataforma de las categorías disponibles:","tr":"Mevcut kategorilerden bir platform adı yazın:","pt":"Digite o nome de uma plataforma entre as categorias disponíveis:","ru":"Введите название платформы из доступных категорий:"},
+"❌ اسم المستخدم أو الإيميل مطلوب. ابعته مرة تانية.": {"en":"❌ A username or email is required. Please send it again.","fr":"❌ Un nom d’utilisateur ou un e-mail est requis. Veuillez le renvoyer.","de":"❌ Benutzername oder E-Mail erforderlich. Bitte erneut senden.","es":"❌ Se requiere un usuario o correo electrónico. Envíalo de nuevo.","tr":"❌ Kullanıcı adı veya e-posta gereklidir. Lütfen tekrar gönderin.","pt":"❌ É necessário um nome de usuário ou e-mail. Envie novamente.","ru":"❌ Требуется имя пользователя или электронная почта. Отправьте ещё раз."},
+"❌ كلمة المرور مطلوبة. ابعتها مرة تانية.": {"en":"❌ A password is required. Please send it again.","fr":"❌ Un mot de passe est requis. Veuillez le renvoyer.","de":"❌ Ein Passwort ist erforderlich. Bitte erneut senden.","es":"❌ Se requiere una contraseña. Envíala de nuevo.","tr":"❌ Şifre gereklidir. Lütfen tekrar gönderin.","pt":"❌ É necessária uma senha. Envie novamente.","ru":"❌ Требуется пароль. Отправьте ещё раз."},
+"اكتب سبب الرفض.": {"en":"Enter the reason for rejection.","fr":"Saisissez le motif du refus.","de":"Gib den Ablehnungsgrund ein.","es":"Introduce el motivo del rechazo.","tr":"Ret retme nedenini yazın.","pt":"Digite o motivo da recusa.","ru":"Укажите причину отказа."},
+"❌ النسبة غير صحيحة. ابعت رقم من 0 إلى 100، مثال 10 أو 7.5:": {"en":"❌ Invalid percentage. Send a number from 0 to 100, e.g. 10 or 7.5:","fr":"❌ Pourcentage invalide. Saisissez un nombre de 0 à 100, par exemple 10 ou 7,5 :","de":"❌ Ungültiger Prozentsatz. Gib eine Zahl zwischen 0 und 100 ein, z. B. 10 oder 7,5:","es":"❌ Porcentaje no válido. Envía un número de 0 a 100, por ejemplo 10 o 7,5:","tr":"❌ Geçersiz oran. 0 ile 100 arasında bir sayı gönderin; ör. 10 veya 7,5:","pt":"❌ Porcentagem inválida. Envie um número de 0 a 100, por exemplo 10 ou 7,5:","ru":"❌ Неверный процент. Введите число от 0 до 100, например 10 или 7,5:"},
+"التغيير هيطبق على الطلبات الجديدة فقط.": {"en":"The change will apply to new orders only.","fr":"La modification s’appliquera uniquement aux nouvelles commandes.","de":"Die Änderung gilt nur für neue Bestellungen.","es":"El cambio solo se aplicará a los nuevos pedidos.","tr":"Değişiklik yalnızca yeni siparişlere uygulanır.","pt":"A alteração será aplicada apenas aos novos pedidos.","ru":"Изменение применяется только к новым заказам."},
+"ابعت ايموجي القسم:": {"en":"Send the category emoji:","fr":"Envoyez l’emoji de la catégorie :","de":"Sende das Kategorie-Emoji:","es":"Envía el emoji de la categoría:","tr":"Kategori emojisini gönderin:","pt":"Envie o emoji da categoria:","ru":"Отправьте эмодзи категории:"},
+"اكتب رقم صحيح أكبر من أو يساوي صفر": {"en":"Enter a whole number greater than or equal to zero.","fr":"Saisissez un nombre entier supérieur ou égal à zéro.","de":"Gib eine ganze Zahl größer oder gleich null ein.","es":"Introduce un número entero mayor o igual que cero.","tr":"Sıfır veya daha büyük bir tam sayı girin.","pt":"Digite um número inteiro maior ou igual a zero.","ru":"Введите целое число больше или равное нулю."},
+"الاسم مينفعش يكون فاضي": {"en":"The name cannot be empty.","fr":"Le nom ne peut pas être vide.","de":"Der Name darf nicht leer sein.","es":"El nombre no puede estar vacío.","tr":"İsim boş olamaz.","pt":"O nome não pode ficar vazio.","ru":"Название не может быть пустым."},
+"⚠️ لا يمكن تعديل المخزون أثناء وجود طلب شراء معلق على المنتج. عالج الطلب أولاً.": {"en":"⚠️ Stock cannot be changed while a purchase for this product is pending. Resolve the order first.","fr":"⚠️ Le stock ne peut pas être modifié tant qu’une commande pour ce produit est en attente. Traitez d’abord la commande.","de":"⚠️ Der Lagerbestand kann nicht geändert werden, solange eine Bestellung für dieses Produkt aussteht. Bearbeite zuerst die Bestellung.","es":"⚠️ No se puede modificar el inventario mientras haya un pedido pendiente de este producto. Resuelve primero el pedido.","tr":"⚠️ Bu ürün için bekleyen sipariş varken stok değiştirilemez. Önce siparişi sonuçlandırın.","pt":"⚠️ O estoque não pode ser alterado enquanto houver um pedido pendente deste produto. Resolva o pedido primeiro.","ru":"⚠️ Нельзя менять остаток товара, пока по нему есть ожидающий заказ. Сначала обработайте заказ."},
+"المنتج مش موجود أو التعديل غير صالح.": {"en":"The product was not found or the change is invalid.","fr":"Le produit est introuvable ou la modification est invalide.","de":"Das Produkt wurde nicht gefunden oder die Änderung ist ungültig.","es":"No se encontró el producto o el cambio no es válido.","tr":"Ürün bulunamadı veya değişiklik geçersiz.","pt":"O produto não foi encontrado ou a alteração é inválida.","ru":"Товар не найден или изменение недопустимо."},
+"❌ الوصف لا يمكن أن يكون فارغًا. ابعت الوصف الجديد:": {"en":"❌ The description cannot be empty. Send the new description:","fr":"❌ La description ne peut pas être vide. Envoyez la nouvelle description :","de":"❌ Die Beschreibung darf nicht leer sein. Sende die neue Beschreibung:","es":"❌ La descripción no puede estar vacía. Envía la nueva descripción:","tr":"❌ Açıklama boş olamaz. Yeni açıklamayı gönderin:","pt":"❌ A descrição não pode ficar vazia. Envie a nova descrição:","ru":"❌ Описание не может быть пустым. Отправьте новое описание:"},
+"❌ لا تملك صلاحية تعديل هذا الحساب.": {"en":"❌ You are not authorized to edit this account.","fr":"❌ Vous n’êtes pas autorisé à modifier ce compte.","de":"❌ Du bist nicht berechtigt, dieses Konto zu bearbeiten.","es":"❌ No tienes permiso para editar esta cuenta.","tr":"❌ Bu hesabı düzenleme yetkiniz yok.","pt":"❌ Você não tem permissão para editar esta conta.","ru":"❌ У вас нет прав на изменение этого аккаунта."},
+"❌ تعذر تعديل الوصف. ربما تم حذف الحساب.": {"en":"❌ Could not update the description. The account may have been deleted.","fr":"❌ Impossible de modifier la description. Le compte a peut-être été supprimé.","de":"❌ Die Beschreibung konnte nicht geändert werden. Das Konto wurde möglicherweise gelöscht.","es":"❌ No se pudo modificar la descripción. Es posible que la cuenta se haya eliminado.","tr":"❌ Açıklama değiştirilemedi. Hesap silinmiş olabilir.","pt":"❌ Não foi possível alterar a descrição. A conta pode ter sido excluída.","ru":"❌ Не удалось изменить описание. Возможно, аккаунт удалён."},
+"تم تعديل وصف حسابك بنجاح. كود الحساب لم يتغير.": {"en":"Your account description was updated successfully. The account code has not changed.","fr":"La description de votre compte a été mise à jour. Le code du compte n’a pas changé.","de":"Deine Kontobeschreibung wurde erfolgreich aktualisiert. Der Kontocode bleibt unverändert.","es":"La descripción de tu cuenta se actualizó correctamente. El código de la cuenta no cambió.","tr":"Hesap açıklamanız başarıyla güncellendi. Hesap kodu değişmedi.","pt":"A descrição da sua conta foi atualizada. O código da conta não foi alterado.","ru":"Описание аккаунта успешно обновлено. Код аккаунта не изменился."},
+"❌ لم يتم العثور على حساب بهذا الكود.": {"en":"❌ No account was found with this code.","fr":"❌ Aucun compte ne correspond à ce code.","de":"❌ Es wurde kein Konto mit diesem Code gefunden.","es":"❌ No se encontró ninguna cuenta con este código.","tr":"❌ Bu kodla eşleşen hesap bulunamadı.","pt":"❌ Nenhuma conta foi encontrada com este código.","ru":"❌ Аккаунт с таким кодом не найден."},
+"⚠️ قاعدة البيانات غير متاحة. لم يتم تغيير الحد الأدنى.": {"en":"⚠️ The database is unavailable. The minimum was not changed.","fr":"⚠️ La base de données est indisponible. Le minimum n’a pas été modifié.","de":"⚠️ Die Datenbank ist nicht verfügbar. Der Mindestbetrag wurde nicht geändert.","es":"⚠️ La base de datos no está disponible. No se modificó el mínimo.","tr":"⚠️ Veritabanı kullanılamıyor. Minimum tutar değiştirilmedi.","pt":"⚠️ O banco de dados está indisponível. O mínimo não foi alterado.","ru":"⚠️ База данных недоступна. Минимум не изменён."},
+"⚠️ وسائل الشحن الحالية متاحة لمحافظ الجنيه المصري فقط.": {"en":"⚠️ Current top-up methods are available only for EGP wallets.","fr":"⚠️ Les moyens de recharge actuels sont réservés aux portefeuilles en EGP.","de":"⚠️ Die aktuellen Auflademethoden sind nur für EGP-Wallets verfügbar.","es":"⚠️ Los métodos de recarga actuales solo están disponibles para billeteras en EGP.","tr":"⚠️ Mevcut yükleme yöntemleri yalnızca EGP cüzdanları için kullanılabilir.","pt":"⚠️ Os métodos de recarga atuais estão disponíveis apenas para carteiras em EGP.","ru":"⚠️ Текущие способы пополнения доступны только для кошельков в EGP."},
+"اكتب مبلغًا صحيحًا أكبر من صفر.": {"en":"Enter a valid amount greater than zero.","fr":"Saisissez un montant valide supérieur à zéro.","de":"Gib einen gültigen Betrag größer als null ein.","es":"Introduce un importe válido mayor que cero.","tr":"Sıfırdan büyük geçerli bir tutar girin.","pt":"Digite um valor válido maior que zero.","ru":"Введите корректную сумму больше нуля."},
+"❌ الحد الأدنى للشحن حاليًا ": {"en":"❌ Current minimum top-up: ","fr":"❌ Recharge minimale actuelle : ","de":"❌ Aktueller Mindestbetrag: ","es":"❌ Recarga mínima actual: ","tr":"❌ Mevcut minimum yükleme: ","pt":"❌ Recarga mínima atual: ","ru":"❌ Текущий минимум пополнения: "},
+"اكتب مبلغًا مساويًا له أو أكبر.": {"en":"Enter that amount or more.","fr":"Saisissez ce montant ou davantage.","de":"Gib diesen Betrag oder mehr ein.","es":"Introduce ese importe o uno mayor.","tr":"Bu tutarı veya daha fazlasını girin.","pt":"Digite esse valor ou mais.","ru":"Введите эту сумму или больше."},
+"❌ المبلغ غير صالح أو تعذر حفظه. ابعت رقمًا أكبر من صفر، بحد أقصى 1,000,000,000.": {"en":"❌ Invalid amount or it could not be saved. Enter a number greater than zero, up to 1,000,000,000.","fr":"❌ Montant invalide ou impossible à enregistrer. Saisissez un nombre supérieur à zéro, jusqu’à 1 000 000 000.","de":"❌ Ungültiger Betrag oder Speichern fehlgeschlagen. Gib eine Zahl größer als null bis maximal 1.000.000.000 ein.","es":"❌ Importe no válido o no se pudo guardar. Introduce un número mayor que cero, hasta 1.000.000.000.","tr":"❌ Geçersiz tutar veya kaydedilemedi. Sıfırdan büyük, en fazla 1.000.000.000 olan bir sayı girin.","pt":"❌ Valor inválido ou não foi possível salvar. Digite um número maior que zero, até 1.000.000.000.","ru":"❌ Неверная сумма или не удалось сохранить. Введите число больше нуля, не более 1 000 000 000."},
+"⚠️ قاعدة البيانات غير متاحة. لم يتم تعديل المنتج.": {"en":"⚠️ The database is unavailable. The product was not changed.","fr":"⚠️ La base de données est indisponible. Le produit n’a pas été modifié.","de":"⚠️ Die Datenbank ist nicht verfügbar. Das Produkt wurde nicht geändert.","es":"⚠️ La base de datos no está disponible. El producto no se modificó.","tr":"⚠️ Veritabanı kullanılamıyor. Ürün değiştirilmedi.","pt":"⚠️ O banco de dados está indisponível. O produto não foi alterado.","ru":"⚠️ База данных недоступна. Товар не изменён."},
+"تم تعديل المنتج وحفظ التغيير بأمان.": {"en":"The product was updated and the change was saved securely.","fr":"Le produit a été modifié et le changement a été enregistré en toute sécurité.","de":"Das Produkt wurde aktualisiert und die Änderung sicher gespeichert.","es":"El producto se actualizó y el cambio se guardó de forma segura.","tr":"Ürün güncellendi ve değişiklik güvenli şekilde kaydedildi.","pt":"O produto foi atualizado e a alteração foi salva com segurança.","ru":"Товар обновлён, изменения безопасно сохранены."},
+"⚠️ قاعدة البيانات غير متاحة. لم يتم تعديل الوصف.": {"en":"⚠️ The database is unavailable. The description was not changed.","fr":"⚠️ La base de données est indisponible. La description n’a pas été modifiée.","de":"⚠️ Die Datenbank ist nicht verfügbar. Die Beschreibung wurde nicht geändert.","es":"⚠️ La base de datos no está disponible. No se modificó la descripción.","tr":"⚠️ Veritabanı kullanılamıyor. Açıklama değiştirilmedi.","pt":"⚠️ O banco de dados está indisponível. A descrição não foi alterada.","ru":"⚠️ База данных недоступна. Описание не изменено."},
+"⚠️ لا يمكن مسح المتجر الآن: قاعدة البيانات غير متاحة أو توجد طلبات شراء معلقة. عالج الطلبات أولاً.": {"en":"⚠️ The store cannot be cleared now: the database is unavailable or purchase orders are pending. Resolve the orders first.","fr":"⚠️ Impossible de vider la boutique : la base de données est indisponible ou des commandes sont en attente. Traitez d’abord les commandes.","de":"⚠️ Der Shop kann derzeit nicht geleert werden: Die Datenbank ist nicht verfügbar oder es gibt ausstehende Bestellungen. Bearbeite diese zuerst.","es":"⚠️ No se puede vaciar la tienda: la base de datos no está disponible o hay pedidos pendientes. Resuélvelos primero.","tr":"⚠️ Mağaza şu anda temizlenemiyor: veritabanı kullanılamıyor veya bekleyen siparişler var. Önce siparişleri sonuçlandırın.","pt":"⚠️ Não é possível limpar a loja agora: o banco de dados está indisponível ou há pedidos pendentes. Resolva-os primeiro.","ru":"⚠️ Сейчас нельзя очистить магазин: база данных недоступна или есть ожидающие заказы. Сначала обработайте их."},
+"تم استلام طلبك وحجز ": {"en":"Your order was received and ","fr":"Votre commande a été reçue et ","de":"Deine Bestellung wurde angenommen und ","es":"Recibimos tu pedido y ","tr":"Siparişiniz alındı ve ","pt":"Seu pedido foi recebido e ","ru":"Ваш заказ принят, зарезервировано "},
+"المنتج: ": {"en":"Product: ","fr":"Produit : ","de":"Produkt: ","es":"Producto: ","tr":"Ürün: ","pt":"Produto: ","ru":"Товар: "},
+"رقم الطلب: ": {"en":"Order ID: ","fr":"Numéro de commande : ","de":"Bestellnummer: ","es":"Número de pedido: ","tr":"Sipariş numarası: ","pt":"Número do pedido: ","ru":"Номер заказа: "},
+"الحالة: في انتظار التنفيذ اليدوي من الإدارة.": {"en":"Status: Awaiting manual fulfillment by the administrator.","fr":"Statut : en attente de traitement manuel par l’administrateur.","de":"Status: Wartet auf manuelle Ausführung durch den Administrator.","es":"Estado: pendiente de ejecución manual por parte del administrador.","tr":"Durum: yönetici tarafından manuel işlem bekleniyor.","pt":"Status: aguardando execução manual pelo administrador.","ru":"Статус: ожидает ручного выполнения администратором."},
+"⚠️ لا ترسل مفتاح API في مجموعة. أعد العملية من المحادثة الخاصة مع البوت.": {"en":"⚠️ Do not send the API key in a group. Repeat this action in a private chat with the bot.","fr":"⚠️ N’envoyez pas la clé API dans un groupe. Recommencez en conversation privée avec le bot.","de":"⚠️ Sende den API-Schlüssel nicht in einer Gruppe. Wiederhole den Vorgang im privaten Chat mit dem Bot.","es":"⚠️ No envíes la clave API en un grupo. Repite la operación en un chat privado con el bot.","tr":"⚠️ API anahtarını grupta göndermeyin. İşlemi botla özel sohbette tekrarlayın.","pt":"⚠️ Não envie a chave API em um grupo. Repita a operação em uma conversa privada com o bot.","ru":"⚠️ Не отправляйте API-ключ в группу. Повторите действие в личном чате с ботом."},
+"⚠️ لم يتم حفظ المفتاح. تأكد من اتصال Redis وإعداد BOOMPAY_ENCRYPTION_SECRET. لم يتم تخزينه في الذاكرة المؤقتة.": {"en":"⚠️ The key was not saved. Check the Redis connection and BOOMPAY_ENCRYPTION_SECRET configuration. It was not stored in memory.","fr":"⚠️ La clé n’a pas été enregistrée. Vérifiez la connexion Redis et la configuration de BOOMPAY_ENCRYPTION_SECRET. Elle n’a pas été conservée en mémoire.","de":"⚠️ Der Schlüssel wurde nicht gespeichert. Prüfe die Redis-Verbindung und BOOMPAY_ENCRYPTION_SECRET. Er wurde nicht im Speicher abgelegt.","es":"⚠️ No se guardó la clave. Comprueba la conexión Redis y la configuración de BOOMPAY_ENCRYPTION_SECRET. No se almacenó en memoria.","tr":"⚠️ Anahtar kaydedilmedi. Redis bağlantısını ve BOOMPAY_ENCRYPTION_SECRET ayarını kontrol edin. Bellekte saklanmadı.","pt":"⚠️ A chave não foi salva. Verifique a conexão Redis e a configuração de BOOMPAY_ENCRYPTION_SECRET. Ela não foi armazenada em memória.","ru":"⚠️ Ключ не сохранён. Проверьте подключение Redis и настройку BOOMPAY_ENCRYPTION_SECRET. В памяти он не сохранялся."},
+"الطلب غير موجود أو اتعالج بالفعل.": {"en":"The order was not found or has already been processed.","fr":"Commande introuvable ou déjà traitée.","de":"Bestellung nicht gefunden oder bereits bearbeitet.","es":"El pedido no existe o ya fue procesado.","tr":"Sipariş bulunamadı veya zaten işlendi.","pt":"Pedido não encontrado ou já processado.","ru":"Заказ не найден или уже обработан."},
+"الصيغة غير صحيحة. ابعت: مرجع المزود | بيانات التسليم": {"en":"Invalid format. Send: provider reference | delivery details","fr":"Format invalide. Envoyez : référence fournisseur | données de livraison","de":"Ungültiges Format. Sende: Anbieterreferenz | Lieferdaten","es":"Formato no válido. Envía: referencia del proveedor | datos de entrega","tr":"Geçersiz biçim. Şunu gönderin: sağlayıcı referansı | teslimat bilgileri","pt":"Formato inválido. Envie: referência do provedor | dados de entrega","ru":"Неверный формат. Отправьте: ссылка поставщика | данные доставки"},
+"لازم تدخل مرجع المزود وبيانات التسليم معًا.": {"en":"You must enter both the provider reference and delivery details.","fr":"Vous devez saisir à la fois la référence du fournisseur et les données de livraison.","de":"Du musst sowohl die Anbieterreferenz als auch die Lieferdaten eingeben.","es":"Debes introducir tanto la referencia del proveedor como los datos de entrega.","tr":"Sağlayıcı referansını ve teslimat bilgilerini birlikte girmelisiniz.","pt":"Você deve informar a referência do provedor e os dados de entrega.","ru":"Необходимо указать и ссылку поставщика, и данные доставки."},
+"الطلب اتعالج بالفعل.": {"en":"The order has already been processed.","fr":"La commande a déjà été traitée.","de":"Die Bestellung wurde bereits bearbeitet.","es":"El pedido ya fue procesado.","tr":"Sipariş zaten işlendi.","pt":"O pedido já foi processado.","ru":"Заказ уже обработан."},
+"⚠️ تم إيقاف الإجراء اليدوي لأن حالة المزود لا تسمح بالتسوية المطلوبة. راجع حالة الطلب لدى BoomPay أولًا.": {"en":"⚠️ Manual processing was stopped because the provider status does not allow this settlement. Check the order status with BoomPay first.","fr":"⚠️ Le traitement manuel a été arrêté, car le statut du fournisseur ne permet pas ce règlement. Vérifiez d’abord la commande auprès de BoomPay.","de":"⚠️ Die manuelle Verarbeitung wurde gestoppt, da der Anbieterstatus diese Abrechnung nicht zulässt. Prüfe zuerst den Bestellstatus bei BoomPay.","es":"⚠️ Se detuvo el procesamiento manual porque el estado del proveedor no permite esta liquidación. Comprueba primero el pedido en BoomPay.","tr":"⚠️ Sağlayıcı durumu bu ödemeye izin vermediği için manuel işlem durduruldu. Önce BoomPay sipariş durumunu kontrol edin.","pt":"⚠️ O processamento manual foi interrompido porque o status do provedor não permite essa liquidação. Verifique primeiro o pedido no BoomPay.","ru":"⚠️ Ручная обработка остановлена: статус поставщика не позволяет выполнить расчёт. Сначала проверьте заказ в BoomPay."},
+"⚠️ مرجع المزود لا يطابق المرجع المؤكد في الطلب. استخدم مرجع BoomPay المعروض حرفيًا ثم أعد إرسال بيانات التسليم.": {"en":"⚠️ The provider reference does not match the confirmed reference on the order. Use the exact BoomPay reference shown and resend the delivery details.","fr":"⚠️ La référence du fournisseur ne correspond pas à celle confirmée dans la commande. Utilisez exactement la référence BoomPay affichée et renvoyez les données de livraison.","de":"⚠️ Die Anbieterreferenz stimmt nicht mit der bestätigten Bestellreferenz überein. Verwende exakt die angezeigte BoomPay-Referenz und sende die Lieferdaten erneut.","es":"⚠️ La referencia del proveedor no coincide con la confirmada en el pedido. Usa exactamente la referencia de BoomPay mostrada y vuelve a enviar los datos de entrega.","tr":"⚠️ Sağlayıcı referansı siparişte onaylanan referansla eşleşmiyor. Gösterilen BoomPay referansını aynen kullanıp teslimat bilgilerini tekrar gönderin.","pt":"⚠️ A referência do provedor não corresponde à referência confirmada no pedido. Use exatamente a referência BoomPay exibida e reenvie os dados de entrega.","ru":"⚠️ Ссылка поставщика не совпадает с подтверждённой ссылкой в заказе. Используйте точную ссылку BoomPay и повторно отправьте данные доставки."},
+"⚠️ لم تتم التسوية. لم يتم اعتماد التسليم أو تحرير المبلغ؛ راجع اتصال Redis وحالة الطلب.": {"en":"⚠️ Settlement was not completed. Delivery was not approved and funds were not released; check Redis connectivity and the order status.","fr":"⚠️ Le règlement n’a pas été effectué. La livraison n’a pas été validée et les fonds n’ont pas été libérés ; vérifiez Redis et le statut de la commande.","de":"⚠️ Die Abrechnung wurde nicht abgeschlossen. Die Lieferung wurde nicht bestätigt und das Geld nicht freigegeben; prüfe Redis-Verbindung und Bestellstatus.","es":"⚠️ No se completó la liquidación. La entrega no se aprobó ni se liberaron los fondos; revisa Redis y el estado del pedido.","tr":"⚠️ Ödeme tamamlanmadı. Teslimat onaylanmadı ve para serbest bırakılmadı; Redis bağlantısını ve sipariş durumunu kontrol edin.","pt":"⚠️ A liquidação não foi concluída. A entrega não foi aprovada nem os fundos liberados; verifique a conexão Redis e o status do pedido.","ru":"⚠️ Расчёт не завершён. Доставка не подтверждена, средства не разблокированы; проверьте Redis и статус заказа."},
+"⚠️ تعذر الرفض والاسترجاع بأمان. لم يتم اعتماد أي تغيير.": {"en":"⚠️ Rejection and refund could not be completed safely. No changes were applied.","fr":"⚠️ Le refus et le remboursement n’ont pas pu être effectués en toute sécurité. Aucun changement n’a été appliqué.","de":"⚠️ Ablehnung und Rückerstattung konnten nicht sicher durchgeführt werden. Es wurden keine Änderungen vorgenommen.","es":"⚠️ No se pudo rechazar ni reembolsar de forma segura. No se aplicaron cambios.","tr":"⚠️ Ret ve iade güvenli şekilde tamamlanamadı. Hiçbir değişiklik yapılmadı.","pt":"⚠️ Não foi possível recusar e reembolsar com segurança. Nenhuma alteração foi aplicada.","ru":"⚠️ Не удалось безопасно отклонить заказ и вернуть средства. Изменения не внесены."},
+"تم تحديث عمولة سوق المستخدمين إلى ": {"en":"Marketplace commission updated to ","fr":"Commission du marché mise à jour à ","de":"Marktplatzprovision aktualisiert auf ","es":"Comisión del mercado actualizada al ","tr":"Pazar komisyonu şu değere güncellendi: ","pt":"Comissão do marketplace atualizada para ","ru":"Комиссия маркетплейса обновлена до "},
+"❌ القسم ده موجود اصلا. اكتب اسم تاني:": {"en":"❌ This category already exists. Enter another name:","fr":"❌ Cette catégorie existe déjà. Saisissez un autre nom :","de":"❌ Diese Kategorie existiert bereits. Gib einen anderen Namen ein:","es":"❌ Esta categoría ya existe. Escribe otro nombre:","tr":"❌ Bu kategori zaten var. Başka bir ad girin:","pt":"❌ Esta categoria já existe. Digite outro nome:","ru":"❌ Такая категория уже существует. Введите другое название:"},
+"اكتب اسمًا صحيحًا أكبر من صفر.": {"en":"Enter a valid name greater than zero.","fr":"Saisissez un nom valide supérieur à zéro.","de":"Gib einen gültigen Namen ein.","es":"Introduce un nombre válido.","tr":"Geçerli bir ad girin.","pt":"Digite um nome válido.","ru":"Введите корректное название."},
+"اكتب سعرًا صحيحًا أكبر من صفر.": {"en":"Enter a valid price greater than zero.","fr":"Saisissez un prix valide supérieur à zéro.","de":"Gib einen gültigen Preis größer als null ein.","es":"Introduce un precio válido mayor que cero.","tr":"Sıfırdan büyük geçerli bir fiyat girin.","pt":"Digite um preço válido maior que zero.","ru":"Введите корректную цену больше нуля."},
+"⚠️ إعداد العملة غير صالح.": {"en":"⚠️ Currency configuration is invalid.","fr":"⚠️ La configuration de la devise est invalide.","de":"⚠️ Die Währungseinstellung ist ungültig.","es":"⚠️ La configuración de moneda no es válida.","tr":"⚠️ Para birimi ayarı geçersiz.","pt":"⚠️ A configuração da moeda é inválida.","ru":"⚠️ Настройка валюты недействительна."},
+"💳 إعدادات الحد الأدنى": {"en":"💳 Minimum settings","fr":"💳 Paramètres du minimum","de":"Mindesteinstellungen","es":"💳 Configuración mínima","tr":"💳 Minimum ayarları","pt":"💳 Configurações mínimas","ru":"💳 Настройки минимума"},
+"❌ المبلغ غير صالح أو تعذر حفظه.": {"en":"❌ The amount is invalid or could not be saved.","fr":"❌ Le montant est invalide ou n’a pas pu être enregistré.","de":"❌ Der Betrag ist ungültig oder konnte nicht gespeichert werden.","es":"❌ El importe no es válido o no se pudo guardar.","tr":"❌ Tutar geçersiz veya kaydedilemedi.","pt":"❌ O valor é inválido ou não pôde ser salvo.","ru":"❌ Сумма недействительна или не удалось сохранить."},
+"❌ المفتاح غير صالح. ابعت قيمة API Key فقط بدون مسافات أو أسطر.": {"en":"❌ Invalid key. Send only the API key value, without spaces or line breaks.","fr":"❌ Clé invalide. Envoyez uniquement la clé API, sans espaces ni retours à la ligne.","de":"❌ Ungültiger Schlüssel. Sende nur den API-Key ohne Leerzeichen oder Zeilenumbrüche.","es":"❌ Clave no válida. Envía solo el valor de la clave API, sin espacios ni saltos de línea.","tr":"❌ Geçersiz anahtar. Boşluk veya satır sonu olmadan yalnızca API anahtarını gönderin.","pt":"❌ Chave inválida. Envie apenas o valor da chave API, sem espaços ou quebras de linha.","ru":"❌ Неверный ключ. Отправьте только значение API-ключа без пробелов и переносов строк."},
+"رابط صفحة التأكيد غير مضبوط. يرجى التواصل مع الدعم.": {"en":"The country confirmation page URL is not configured. Please contact support.","fr":"L’URL de la page de confirmation du pays n’est pas configurée. Contactez l’assistance.","de":"Die URL zur Länderbestätigung ist nicht konfiguriert. Bitte wende dich an den Support.","es":"La URL de confirmación del país no está configurada. Contacta con soporte.","tr":"Ülke onay sayfası URL'si yapılandırılmamış. Destek ekibiyle iletişime geçin.","pt":"A URL da página de confirmação do país não está configurada. Entre em contato com o suporte.","ru":"URL страницы подтверждения страны не настроен. Обратитесь в поддержку."},
+"تأكيد الدولة مطلوب مرة واحدة فقط. اضغط الزر لفتح صفحة التأكيد، وبعد نجاح الحفظ ستتمكن من استخدام البوت بشكل طبيعي.": {"en":"Country confirmation is required only once. Tap the button to open the confirmation page. After it is saved, you can use the bot normally.","fr":"La confirmation du pays n’est requise qu’une seule fois. Appuyez sur le bouton pour ouvrir la page de confirmation. Une fois enregistrée, vous pourrez utiliser le bot normalement.","de":"Die Länderbestätigung ist nur einmal erforderlich. Tippe auf die Schaltfläche, um die Bestätigungsseite zu öffnen. Nach dem Speichern kannst du den Bot normal nutzen.","es":"La confirmación del país solo se requiere una vez. Pulsa el botón para abrir la página de confirmación. Una vez guardada, podrás usar el bot con normalidad.","tr":"Ülke onayı yalnızca bir kez gerekir. Onay sayfasını açmak için düğmeye dokunun. Kaydedildikten sonra botu normal şekilde kullanabilirsiniz.","pt":"A confirmação do país é necessária apenas uma vez. Toque no botão para abrir a página de confirmação. Depois de salva, você poderá usar o bot normalmente.","ru":"Подтвердить страну нужно только один раз. Нажмите кнопку, чтобы открыть страницу подтверждения. После сохранения вы сможете пользоваться ботом."},
+"🔒 تأكيد الدولة متاح فقط من صفحة التأكيد الآمنة داخل البوت. افتح زر تأكيد الدولة وحاول مرة أخرى.": {"en":"🔒 Country confirmation is only available through the secure confirmation page inside the bot. Open the confirmation button and try again.","fr":"🔒 La confirmation du pays est uniquement disponible via la page sécurisée du bot. Ouvrez le bouton de confirmation et réessayez.","de":"🔒 Die Länderbestätigung ist nur über die sichere Bestätigungsseite im Bot möglich. Öffne die Bestätigungsschaltfläche und versuche es erneut.","es":"🔒 La confirmación del país solo está disponible en la página segura del bot. Abre el botón de confirmación e inténtalo de nuevo.","tr":"🔒 Ülke onayı yalnızca bot içindeki güvenli onay sayfasından yapılabilir. Onay düğmesini açıp tekrar deneyin.","pt":"🔒 A confirmação do país só está disponível pela página segura dentro do bot. Abra o botão de confirmação e tente novamente.","ru":"🔒 Подтвердить страну можно только на защищённой странице внутри бота. Откройте кнопку подтверждения и попробуйте снова."},
+"❌ ID غير صالح. ابعت رقم Telegram ID صحيحًا.": {"en":"❌ Invalid ID. Send a valid Telegram ID.","fr":"❌ ID invalide. Envoyez un ID Telegram valide.","de":"❌ Ungültige ID. Sende eine gültige Telegram-ID.","es":"❌ ID no válido. Envía un ID de Telegram válido.","tr":"❌ Geçersiz ID. Geçerli bir Telegram ID gönderin.","pt":"❌ ID inválido. Envie um ID válido do Telegram.","ru":"❌ Неверный ID. Отправьте корректный Telegram ID."},
+"❌ المستخدم غير موجود في Hoot Pay أو لم يؤكد حسابه بعد. لم يتم إرسال أي شيء.": {"en":"❌ This user does not exist in Hoot Pay or has not confirmed their account yet. Nothing was sent.","fr":"❌ Cet utilisateur n’existe pas sur Hoot Pay ou n’a pas encore confirmé son compte. Rien n’a été envoyé.","de":"❌ Dieser Nutzer existiert nicht bei Hoot Pay oder hat sein Konto noch nicht bestätigt. Es wurde nichts gesendet.","es":"❌ Este usuario no existe en Hoot Pay o aún no ha confirmado su cuenta. No se envió nada.","tr":"❌ Bu kullanıcı Hoot Pay'de bulunmuyor veya hesabını henüz doğrulamadı. Hiçbir şey gönderilmedi.","pt":"❌ Este usuário não existe no Hoot Pay ou ainda não confirmou a conta. Nada foi enviado.","ru":"❌ Пользователь не найден в Hoot Pay или ещё не подтвердил аккаунт. Ничего не отправлено."},
+"اكتب نص الإشعار الذي تريد إرساله (حتى 700 حرف).": {"en":"Enter the notification text you want to send (up to 700 characters).","fr":"Saisissez le texte de la notification à envoyer (700 caractères maximum).","de":"Gib den Text der Benachrichtigung ein (maximal 700 Zeichen).","es":"Escribe el texto de la notificación que quieres enviar (hasta 700 caracteres).","tr":"Göndermek istediğiniz bildirim metnini yazın (en fazla 700 karakter).","pt":"Digite o texto da notificação que deseja enviar (até 700 caracteres).","ru":"Введите текст уведомления (до 700 символов)."},
+"❌ نص الإشعار مطلوب وبحد أقصى 700 حرف. ابعت الرسالة مرة أخرى.": {"en":"❌ Notification text is required and must be 700 characters or fewer. Send it again.","fr":"❌ Le texte de la notification est obligatoire et ne doit pas dépasser 700 caractères. Renvoyez-le.","de":"❌ Der Benachrichtigungstext ist erforderlich und darf höchstens 700 Zeichen umfassen. Sende ihn erneut.","es":"❌ El texto de la notificación es obligatorio y no puede superar los 700 caracteres. Envíalo de nuevo.","tr":"❌ Bildirim metni gereklidir ve en fazla 700 karakter olabilir. Tekrar gönderin.","pt":"❌ O texto da notificação é obrigatório e deve ter no máximo 700 caracteres. Envie novamente.","ru":"❌ Текст уведомления обязателен и не должен превышать 700 символов. Отправьте его ещё раз."},
+"❌ لم يعد حساب المستخدم موجودًا. لم يتم إرسال الإشعار.": {"en":"❌ The user account no longer exists. The notification was not sent.","fr":"❌ Le compte utilisateur n’existe plus. La notification n’a pas été envoyée.","de":"❌ Das Benutzerkonto existiert nicht mehr. Die Benachrichtigung wurde nicht gesendet.","es":"❌ La cuenta del usuario ya no existe. No se envió la notificación.","tr":"❌ Kullanıcı hesabı artık mevcut değil. Bildirim gönderilmedi.","pt":"❌ A conta do usuário não existe mais. A notificação não foi enviada.","ru":"❌ Аккаунт пользователя больше не существует. Уведомление не отправлено."},
+"⚠️ تعذر حفظ الإشعار في صندوق المستخدم. لم يتم الإرسال.": {"en":"⚠️ Could not save the notification to the user's inbox. It was not sent.","fr":"⚠️ Impossible d’enregistrer la notification dans la boîte de réception de l’utilisateur. Elle n’a pas été envoyée.","de":"⚠️ Die Benachrichtigung konnte nicht im Posteingang des Nutzers gespeichert werden. Sie wurde nicht gesendet.","es":"⚠️ No se pudo guardar la notificación en la bandeja del usuario. No se envió.","tr":"⚠️ Bildirim kullanıcının gelen kutusuna kaydedilemedi. Gönderilmedi.","pt":"⚠️ Não foi possível salvar a notificação na caixa de entrada do usuário. Ela não foi enviada.","ru":"⚠️ Не удалось сохранить уведомление во входящих пользователя. Оно не отправлено."},
+"تم إلغاء إرسال الإشعار.": {"en":"Notification sending was cancelled.","fr":"L’envoi de la notification a été annulé.","de":"Das Senden der Benachrichtigung wurde abgebrochen.","es":"Se canceló el envío de la notificación.","tr":"Bildirim gönderimi iptal edildi.","pt":"O envio da notificação foi cancelado.","ru":"Отправка уведомления отменена."},
+"🔒 إرسال الإشعارات متاح للأدمن في المحادثة الخاصة مع البوت فقط.": {"en":"🔒 Only administrators can send notifications in a private chat with the bot.","fr":"🔒 Seuls les administrateurs peuvent envoyer des notifications dans une conversation privée avec le bot.","de":"Nur Administratoren können Benachrichtigungen in einem privaten Chat mit dem Bot senden.","es":"Solo los administradores pueden enviar notificaciones en un chat privado con el bot.","tr":"Yalnızca yöneticiler botla özel sohbette bildirim gönderebilir.","pt":"Somente administradores podem enviar notificações em uma conversa privada com o bot.","ru":"Отправлять уведомления в личном чате с ботом могут только администраторы."},
+"🔒 صندوق الإشعارات متاح في المحادثة الخاصة فقط.": {"en":"🔒 The notification inbox is available in private chat only.","fr":"🔒 La boîte de réception des notifications est disponible uniquement en conversation privée.","de":"Der Benachrichtigungseingang ist nur im privaten Chat verfügbar.","es":"La bandeja de notificaciones solo está disponible en el chat privado.","tr":"Bildirim kutusu yalnızca özel sohbette kullanılabilir.","pt":"A caixa de notificações está disponível apenas no chat privado.","ru":"Центр уведомлений доступен только в личном чате."},
+"🔒 الإشعارات متاحة في المحادثة الخاصة فقط.": {"en":"🔒 Notifications are available in private chat only.","fr":"🔒 Les notifications sont disponibles uniquement en conversation privée.","de":"Benachrichtigungen sind nur im privaten Chat verfügbar.","es":"Las notificaciones solo están disponibles en el chat privado.","tr":"Bildirimler yalnızca özel sohbette kullanılabilir.","pt":"As notificações estão disponíveis apenas no chat privado.","ru":"Уведомления доступны только в личном чате."},
+"🏠 استخدم القائمة بالأسفل.": {"en":"🏠 Use the menu below.","fr":"🏠 Utilisez le menu ci-dessous.","de":"🏠 Verwende das Menü unten.","es":"🏠 Usa el menú de abajo.","tr":"🏠 Aşağıdaki menüyü kullanın.","pt":"🏠 Use o menu abaixo.","ru":"🏠 Используйте меню ниже."},
+"مفيش سحب معلق.": {"en":"There are no pending withdrawals.","fr":"Aucun retrait en attente.","de":"Es gibt keine ausstehenden Auszahlungen.","es":"No hay retiros pendientes.","tr":"Bekleyen para çekme talebi yok.","pt":"Não há saques pendentes.","ru":"Ожидающих выводов нет."},
+"⏳ <b>طلبات سحب معلقة:</b>": {"en":"⏳ <b>Pending withdrawals:</b>","fr":"⏳ <b>Retraits en attente :</b>","de":"⏳ <b>Ausstehende Auszahlungen:</b>","es":"⏳ <b>Retiros pendientes:</b>","tr":"⏳ <b>Bekleyen çekimler:</b>","pt":"⏳ <b>Saques pendentes:</b>","ru":"⏳ <b>Ожидающие выводы:</b>"},
+"⚠️ <b>مهم:</b> حوّل المبلغ يدويًا للمستخدم أولًا، وبعد نجاح التحويل فقط اضغط زر التأكيد. زر التأكيد يسجل إتمام السحب ولا ينفذ تحويلًا ماليًا تلقائيًا.": {"en":"⚠️ <b>Important:</b> Transfer the amount to the user manually first. Only after the transfer succeeds should you press Confirm. The button records completion; it does not make a money transfer.","fr":"⚠️ <b>Important :</b> Transférez d’abord le montant manuellement à l’utilisateur. Appuyez sur Confirmer uniquement après réussite du transfert. Le bouton enregistre la finalisation, il n’effectue aucun transfert.","de":"⚠️ <b>Wichtig:</b> Überweise den Betrag zuerst manuell an den Nutzer. Drücke erst nach erfolgreicher Überweisung auf Bestätigen. Die Schaltfläche protokolliert den Abschluss und führt keine Überweisung aus.","es":"⚠️ <b>Importante:</b> Transfiere primero el importe al usuario manualmente. Pulsa Confirmar solo cuando la transferencia se haya completado. El botón registra la finalización, no realiza transferencias.","tr":"⚠️ <b>Önemli:</b> Önce tutarı kullanıcıya manuel olarak gönderin. Yalnızca transfer başarılı olduktan sonra Onayla'ya basın. Düğme işlemi kaydeder; para transferi yapmaz.","pt":"⚠️ <b>Importante:</b> Transfira o valor manualmente ao usuário primeiro. Só pressione Confirmar após a transferência ser concluída. O botão registra a conclusão, mas não realiza a transferência.","ru":"⚠️ <b>Важно:</b> Сначала вручную переведите сумму пользователю. Нажимайте «Подтвердить» только после успешного перевода. Кнопка фиксирует завершение, но не переводит деньги."},
+"➕ ابعت اسم الخدمة:": {"en":"➕ Send the service name:","fr":"➕ Envoyez le nom du service :","de":"➕ Sende den Dienstnamen:","es":"➕ Envía el nombre del servicio:","tr":"➕ Hizmet adını gönderin:","pt":"➕ Envie o nome do serviço:","ru":"➕ Отправьте название услуги:"},
+"اختر خدمة للحذف:": {"en":"Choose a service to delete:","fr":"Choisissez un service à supprimer :","de":"Wähle einen Dienst zum Löschen:","es":"Elige un servicio para eliminar:","tr":"Silinecek hizmeti seçin:","pt":"Escolha um serviço para excluir:","ru":"Выберите услугу для удаления:"},
+"المنتج مش موجود أو اتحذف بالفعل.": {"en":"The product was not found or has already been deleted.","fr":"Le produit est introuvable ou a déjà été supprimé.","de":"Das Produkt wurde nicht gefunden oder bereits gelöscht.","es":"El producto no existe o ya se eliminó.","tr":"Ürün bulunamadı veya zaten silindi.","pt":"O produto não foi encontrado ou já foi excluído.","ru":"Товар не найден или уже удалён."},
+"❌ خطوة إرسال الإشعارات متاحة للأدمن في المحادثة الخاصة فقط.": {"en":"❌ Only administrators can send notifications in a private chat with the bot.","fr":"❌ Seuls les administrateurs peuvent envoyer des notifications dans une conversation privée avec le bot.","de":"❌ Nur Administratoren können Benachrichtigungen im privaten Chat mit dem Bot senden.","es":"❌ Solo los administradores pueden enviar notificaciones en un chat privado con el bot.","tr":"❌ Yalnızca yöneticiler botla özel sohbette bildirim gönderebilir.","pt":"❌ Somente administradores podem enviar notificações em uma conversa privada com o bot.","ru":"❌ Отправлять уведомления в личном чате с ботом могут только администраторы."},
+"⚠️ قاعدة البيانات غير متاحة. لم يتم حفظ الإشعار.": {"en":"⚠️ The database is unavailable. The notification was not saved.","fr":"⚠️ La base de données est indisponible. La notification n’a pas été enregistrée.","de":"⚠️ Die Datenbank ist nicht verfügbar. Die Benachrichtigung wurde nicht gespeichert.","es":"⚠️ La base de datos no está disponible. No se guardó la notificación.","tr":"⚠️ Veritabanı kullanılamıyor. Bildirim kaydedilmedi.","pt":"⚠️ O banco de dados está indisponível. A notificação não foi salva.","ru":"⚠️ База данных недоступна. Уведомление не сохранено."},
+"❌ انت مش أدمن.": {"en":"❌ You are not an administrator.","fr":"❌ Vous n’êtes pas administrateur.","de":"❌ Du bist kein Administrator.","es":"❌ No eres administrador.","tr":"❌ Yönetici değilsiniz.","pt":"❌ Você não é administrador.","ru":"❌ Вы не администратор."},
+"❌ تعذر معالجة طلب السحب. لم يتم اعتماد أي تغيير.": {"en":"❌ Could not process the withdrawal. No changes were applied.","fr":"❌ Impossible de traiter le retrait. Aucun changement n’a été appliqué.","de":"❌ Die Auszahlung konnte nicht verarbeitet werden. Es wurden keine Änderungen vorgenommen.","es":"❌ No se pudo procesar el retiro. No se aplicaron cambios.","tr":"❌ Para çekme işlemi yapılamadı. Hiçbir değişiklik uygulanmadı.","pt":"❌ Não foi possível processar o saque. Nenhuma alteração foi aplicada.","ru":"❌ Не удалось обработать вывод. Изменения не внесены."},
+"❌ تغيير إعدادات BoomPay متاح للأدمن في المحادثة الخاصة فقط.": {"en":"❌ Only administrators can change BoomPay settings in a private chat with the bot.","fr":"❌ Seuls les administrateurs peuvent modifier les paramètres BoomPay en conversation privée avec le bot.","de":"❌ Nur Administratoren können BoomPay-Einstellungen im privaten Chat mit dem Bot ändern.","es":"❌ Solo los administradores pueden cambiar la configuración de BoomPay en un chat privado con el bot.","tr":"❌ BoomPay ayarlarını yalnızca yöneticiler botla özel sohbette değiştirebilir.","pt":"❌ Somente administradores podem alterar as configurações do BoomPay em uma conversa privada com o bot.","ru":"❌ Настройки BoomPay могут менять только администраторы в личном чате с ботом."},
+"❌ الرابط غير صالح. استخدم رابط HTTPS لمضيف عام بدون بيانات دخول أو query أو fragment.": {"en":"❌ Invalid URL. Use an HTTPS URL on a public host without credentials, query parameters, or fragments.","fr":"❌ URL invalide. Utilisez une URL HTTPS sur un hôte public, sans identifiants, paramètres de requête ni fragment.","de":"❌ Ungültige URL. Verwende eine HTTPS-Adresse eines öffentlichen Hosts ohne Zugangsdaten, Query-Parameter oder Fragment.","es":"❌ URL no válida. Usa una URL HTTPS de un host público sin credenciales, parámetros de consulta ni fragmentos.","tr":"❌ Geçersiz URL. Kimlik bilgileri, sorgu parametreleri veya parça içermeyen herkese açık bir HTTPS adresi kullanın.","pt":"❌ URL inválida. Use uma URL HTTPS em um host público, sem credenciais, parâmetros de consulta ou fragmentos.","ru":"❌ Неверный URL. Используйте HTTPS-адрес общедоступного хоста без учётных данных, параметров запроса и фрагментов."},
+"✅ تم حفظ رابط BoomPay API. اختبر الاتصال من إعدادات BoomPay.": {"en":"✅ BoomPay API URL saved. Test the connection in BoomPay settings.","fr":"✅ URL de l’API BoomPay enregistrée. Testez la connexion dans les paramètres BoomPay.","de":"✅ BoomPay-API-URL gespeichert. Teste die Verbindung in den BoomPay-Einstellungen.","es":"✅ URL de la API de BoomPay guardada. Prueba la conexión en la configuración de BoomPay.","tr":"✅ BoomPay API URL'si kaydedildi. BoomPay ayarlarından bağlantıyı test edin.","pt":"✅ URL da API BoomPay salva. Teste a conexão nas configurações do BoomPay.","ru":"✅ URL API BoomPay сохранён. Проверьте подключение в настройках BoomPay."},
+"❌ معالجة طلبات BoomPay متاحة للأدمن في المحادثة الخاصة فقط.": {"en":"❌ Only administrators can process BoomPay orders in a private chat with the bot.","fr":"❌ Seuls les administrateurs peuvent traiter les commandes BoomPay en conversation privée avec le bot.","de":"❌ Nur Administratoren können BoomPay-Bestellungen im privaten Chat mit dem Bot bearbeiten.","es":"❌ Solo los administradores pueden procesar pedidos de BoomPay en un chat privado con el bot.","tr":"❌ BoomPay siparişlerini yalnızca yöneticiler botla özel sohbette işleyebilir.","pt":"❌ Somente administradores podem processar pedidos BoomPay em uma conversa privada com o bot.","ru":"❌ Обрабатывать заказы BoomPay могут только администраторы в личном чате с ботом."},
+"الحسابات التي عرضتها للبيع": {"en":"Accounts you have listed for sale","fr":"Comptes que vous avez mis en vente","de":"Von dir zum Verkauf angebotene Konten","es":"Cuentas que has puesto a la venta","tr":"Satışa çıkardığınız hesaplar","pt":"Contas que você anunciou para venda","ru":"Аккаунты, выставленные вами на продажу"},
+"العملة: ": {"en":"Currency: ","fr":"Devise : ","de":"Währung: ","es":"Moneda: ","tr":"Para birimi: ","pt":"Moeda: ","ru":"Валюта: "},
+"🔔 <b>رسالة جديدة من إدارة Hoot Pay</b>": {"en":"🔔 <b>New message from Hoot Pay administration</b>","fr":"🔔 <b>Nouveau message de l’administration Hoot Pay</b>","de":"🔔 <b>Neue Nachricht von der Hoot Pay-Administration</b>","es":"🔔 <b>Nuevo mensaje de la administración de Hoot Pay</b>","tr":"🔔 <b>Hoot Pay yönetiminden yeni mesaj</b>","pt":"🔔 <b>Nova mensagem da administração Hoot Pay</b>","ru":"🔔 <b>Новое сообщение от администрации Hoot Pay</b>"},
+"افتح «🔔 إشعاراتي» من الأزرار بالأسفل لمتابعة رسائلك.": {"en":"Open “🔔 Notifications” using the buttons below to view your messages.","fr":"Ouvrez « 🔔 Notifications » avec les boutons ci-dessous pour consulter vos messages.","de":"Öffne „🔔 Benachrichtigungen“ über die Schaltflächen unten, um deine Nachrichten zu sehen.","es":"Abre «🔔 Notificaciones» con los botones de abajo para consultar tus mensajes.","tr":"Mesajlarınızı görmek için aşağıdaki düğmelerden “🔔 Bildirimler” seçeneğini açın.","pt":"Abra “🔔 Notificações” pelos botões abaixo para ver suas mensagens.","ru":"Откройте «🔔 Уведомления» с помощью кнопок ниже, чтобы просмотреть сообщения."},
+"وتم إرسالها فورًا إلى تيليجرام.": {"en":"and it was sent to Telegram immediately.","fr":"et elle a été envoyée immédiatement sur Telegram.","de":"und sie wurde sofort über Telegram gesendet.","es":"y se envió inmediatamente a Telegram.","tr":"ve Telegram'a hemen gönderildi.","pt":"e ela foi enviada imediatamente pelo Telegram.","ru":"и оно сразу отправлено в Telegram."},
+"لكن تعذر إرسال تنبيه فوري إلى تيليجرام؛ ستظل محفوظة في صندوق الإشعارات.": {"en":"but an immediate Telegram alert could not be sent. It remains saved in the notification inbox.","fr":"mais l’alerte Telegram immédiate n’a pas pu être envoyée. Le message reste enregistré dans la boîte de réception.","de":"aber eine sofortige Telegram-Benachrichtigung konnte nicht gesendet werden. Die Nachricht bleibt im Benachrichtigungseingang gespeichert.","es":"pero no se pudo enviar una alerta inmediata a Telegram. Seguirá guardada en la bandeja de notificaciones.","tr":"ancak Telegram'a anında bildirim gönderilemedi. Mesaj bildirim kutusunda kayıtlı kalacak.","pt":"mas não foi possível enviar um alerta imediato pelo Telegram. A mensagem continuará salva na caixa de notificações.","ru":"но мгновенное уведомление Telegram отправить не удалось. Сообщение останется в папке уведомлений."},
+"تم حفظ الإشعار للمستخدم": {"en":"Notification saved for user","fr":"Notification enregistrée pour l’utilisateur","de":"Benachrichtigung für Nutzer gespeichert","es":"Notificación guardada para el usuario","tr":"Kullanıcı için bildirim kaydedildi","pt":"Notificação salva para o usuário","ru":"Уведомление сохранено для пользователя"},
+"تعذر فك تشفير بيانات الحساب بأمان.": {"en":"Could not decrypt the account details securely.","fr":"Impossible de déchiffrer les données du compte en toute sécurité.","de":"Die Kontodaten konnten nicht sicher entschlüsselt werden.","es":"No se pudieron descifrar los datos de la cuenta de forma segura.","tr":"Hesap bilgileri güvenli şekilde çözülemedi.","pt":"Não foi possível descriptografar os dados da conta com segurança.","ru":"Не удалось безопасно расшифровать данные аккаунта."},
+"المنصة: ": {"en":"Platform: ","fr":"Plateforme : ","de":"Plattform: ","es":"Plataforma: ","tr":"Platform: ","pt":"Plataforma: ","ru":"Платформа: "},
+"الوصف: ": {"en":"Description: ","fr":"Description : ","de":"Beschreibung: ","es":"Descripción: ","tr":"Açıklama: ","pt":"Descrição: ","ru":"Описание: "},
+"بيانات الحساب:": {"en":"Account details:","fr":"Données du compte :","de":"Kontodaten:","es":"Datos de la cuenta:","tr":"Hesap bilgileri:","pt":"Dados da conta:","ru":"Данные аккаунта:"},
+"اسم المستخدم: ": {"en":"Username: ","fr":"Nom d’utilisateur : ","de":"Benutzername: ","es":"Nombre de usuario: ","tr":"Kullanıcı adı: ","pt":"Nome de usuário: ","ru":"Имя пользователя: "},
+"كلمة المرور: ": {"en":"Password: ","fr":"Mot de passe : ","de":"Passwort: ","es":"Contraseña: ","tr":"Şifre: ","pt":"Senha: ","ru":"Пароль: "},
+"الاسترداد: ": {"en":"Recovery: ","fr":"Récupération : ","de":"Wiederherstellung: ","es":"Recuperación: ","tr":"Kurtarma: ","pt":"Recuperação: ","ru":"Восстановление: "},
+"غير مسجل": {"en":"Not set","fr":"Non renseigné","de":"Nicht festgelegt","es":"No configurado","tr":"Ayarlanmamış","pt":"Não definido","ru":"Не указано"},
+"غيّر كلمة المرور وبيانات الاسترداد فور استلام الحساب.": {"en":"Change the password and recovery details as soon as you receive the account.","fr":"Changez le mot de passe et les données de récupération dès réception du compte.","de":"Ändere das Passwort und die Wiederherstellungsdaten sofort nach Erhalt des Kontos.","es":"Cambia la contraseña y los datos de recuperación en cuanto recibas la cuenta.","tr":"Hesabı teslim alır almaz şifreyi ve kurtarma bilgilerini değiştirin.","pt":"Altere a senha e os dados de recuperação assim que receber a conta.","ru":"Сразу после получения аккаунта смените пароль и данные восстановления."},
+"تمام.": {"en":"Done.","fr":"Parfait.","de":"Alles klar.","es":"Perfecto.","tr":"Tamam.","pt":"Certo.","ru":"Хорошо."},
+"<b>2/6 - اليوزر أو الإيميل؟</b>": {"en":"<b>2/6 - Username or email?</b>","fr":"<b>2/6 - Nom d’utilisateur ou e-mail ?</b>","de":"<b>2/6 - Benutzername oder E-Mail?</b>","es":"<b>2/6 - ¿Usuario o correo electrónico?</b>","tr":"<b>2/6 - Kullanıcı adı veya e-posta?</b>","pt":"<b>2/6 - Nome de usuário ou e-mail?</b>","ru":"<b>2/6 - Имя пользователя или электронная почта?</b>"},
+"<b>5/6 - السعر بعملة محفظتك؟</b>": {"en":"<b>5/6 - Price in your wallet currency?</b>","fr":"<b>5/6 - Prix dans la devise de votre portefeuille ?</b>","de":"<b>5/6 - Preis in deiner Wallet-Währung?</b>","es":"<b>5/6 - ¿Precio en la moneda de tu billetera?</b>","tr":"<b>5/6 - Cüzdan para biriminizde fiyat?</b>","pt":"<b>5/6 - Preço na moeda da sua carteira?</b>","ru":"<b>5/6 - Цена в валюте вашего кошелька?</b>"},
+"السعر بعملة محفظتك: ": {"en":"Price in your wallet currency: ","fr":"Prix dans la devise de votre portefeuille : ","de":"Preis in deiner Wallet-Währung: ","es":"Precio en la moneda de tu billetera: ","tr":"Cüzdan para biriminizde fiyat: ","pt":"Preço na moeda da sua carteira: ","ru":"Цена в валюте вашего кошелька: "},
+"⚠️ اكتب وصفًا عامًا فقط، ولا تضع أي بيانات دخول أو استرداد لأنها ستظهر للمشترين.": {"en":"⚠️ Enter a general description only. Do not include login or recovery details, as buyers will see this description.","fr":"⚠️ Saisissez uniquement une description générale. N’incluez aucune donnée de connexion ou de récupération, car les acheteurs verront cette description.","de":"⚠️ Gib nur eine allgemeine Beschreibung ein. Füge keine Anmelde- oder Wiederherstellungsdaten ein, da Käufer diese Beschreibung sehen.","es":"⚠️ Escribe solo una descripción general. No incluyas datos de acceso ni recuperación, ya que los compradores verán esta descripción.","tr":"⚠️ Yalnızca genel bir açıklama yazın. Alıcılar göreceği için giriş veya kurtarma bilgilerini eklemeyin.","pt":"⚠️ Digite apenas uma descrição geral. Não inclua dados de acesso ou recuperação, pois os compradores verão esta descrição.","ru":"⚠️ Укажите только общее описание. Не добавляйте данные для входа или восстановления, так как описание увидят покупатели."},
+"⚠️ تشفير بيانات الحساب غير مضبوط. لم نبدأ جمع بياناتك؛ تواصل مع الدعم.": {"en":"⚠️ Account-data encryption is not configured. We have not started collecting your details; contact support.","fr":"⚠️ Le chiffrement des données du compte n’est pas configuré. Nous n’avons pas commencé à collecter vos données ; contactez l’assistance.","de":"⚠️ Die Verschlüsselung der Kontodaten ist nicht eingerichtet. Deine Daten wurden noch nicht erfasst; wende dich an den Support.","es":"⚠️ El cifrado de los datos de la cuenta no está configurado. No hemos empezado a recopilar tus datos; contacta con soporte.","tr":"⚠️ Hesap verisi şifrelemesi yapılandırılmamış. Bilgilerinizi toplamaya başlamadık; destek ekibiyle iletişime geçin.","pt":"⚠️ A criptografia dos dados da conta não está configurada. Ainda não começamos a coletar seus dados; entre em contato com o suporte.","ru":"⚠️ Шифрование данных аккаунта не настроено. Мы не начали сбор ваших данных; обратитесь в поддержку."},
+"⚠️ تعذر استعادة بيانات البيع المشفرة. ألغينا الخطوة لحماية بياناتك؛ ابدأ من جديد بعد التأكد من إعداد التشفير.": {"en":"⚠️ Encrypted sale details could not be recovered. This step was cancelled to protect your data; verify encryption settings and start again.","fr":"⚠️ Impossible de récupérer les données de vente chiffrées. Cette étape a été annulée pour protéger vos données ; vérifiez le chiffrement et recommencez.","de":"⚠️ Die verschlüsselten Verkaufsdaten konnten nicht wiederhergestellt werden. Dieser Schritt wurde zum Schutz deiner Daten abgebrochen; prüfe die Verschlüsselung und beginne erneut.","es":"⚠️ No se pudieron recuperar los datos cifrados de venta. Se canceló este paso para proteger tus datos; comprueba el cifrado y vuelve a empezar.","tr":"⚠️ Şifrelenmiş satış bilgileri kurtarılamadı. Verilerinizi korumak için bu adım iptal edildi; şifreleme ayarlarını kontrol edip yeniden başlayın.","pt":"⚠️ Não foi possível recuperar os dados criptografados da venda. Esta etapa foi cancelada para proteger seus dados; verifique a criptografia e comece novamente.","ru":"⚠️ Не удалось восстановить зашифрованные данные продажи. Шаг отменён для защиты данных; проверьте настройки шифрования и начните заново."},
+"⚠️ تم إلغاء إدخال البيانات لأن البيانات الشخصية لا تُرسل إلا في المحادثة الخاصة مع البوت.": {"en":"⚠️ Data entry was cancelled because personal information can only be sent in a private chat with the bot.","fr":"⚠️ La saisie a été annulée, car les informations personnelles doivent être envoyées en conversation privée avec le bot.","de":"⚠️ Die Eingabe wurde abgebrochen, da persönliche Daten nur im privaten Chat mit dem Bot gesendet werden dürfen.","es":"⚠️ Se canceló la introducción de datos porque la información personal solo puede enviarse en un chat privado con el bot.","tr":"⚠️ Kişisel bilgiler yalnızca botla özel sohbette gönderilebildiğinden veri girişi iptal edildi.","pt":"⚠️ A entrada de dados foi cancelada porque informações pessoais só podem ser enviadas em uma conversa privada com o bot.","ru":"⚠️ Ввод данных отменён: личную информацию можно отправлять только в личном чате с ботом."},
+"⚠️ تعذر استعادة بياناتك المشفرة بأمان. لم يتم حجز أي مبلغ؛ ابدأ الطلب من جديد.": {"en":"⚠️ Your encrypted data could not be recovered securely. No amount was reserved; start the order again.","fr":"⚠️ Vos données chiffrées n’ont pas pu être récupérées en toute sécurité. Aucun montant n’a été réservé ; recommencez la commande.","de":"⚠️ Deine verschlüsselten Daten konnten nicht sicher wiederhergestellt werden. Es wurde kein Betrag reserviert; starte die Bestellung erneut.","es":"⚠️ No se pudieron recuperar tus datos cifrados de forma segura. No se reservó ningún importe; inicia el pedido de nuevo.","tr":"⚠️ Şifrelenmiş verileriniz güvenli şekilde kurtarılamadı. Hiçbir tutar rezerve edilmedi; siparişi yeniden başlatın.","pt":"⚠️ Não foi possível recuperar seus dados criptografados com segurança. Nenhum valor foi reservado; inicie o pedido novamente.","ru":"⚠️ Не удалось безопасно восстановить зашифрованные данные. Средства не резервировались; начните заказ заново."},
+"⚠️ بيانات الطلب غير صالحة. ابدأ من جديد.": {"en":"⚠️ The order details are invalid. Please start again.","fr":"⚠️ Les informations de la commande sont invalides. Veuillez recommencer.","de":"⚠️ Die Bestelldaten sind ungültig. Bitte beginne erneut.","es":"⚠️ Los datos del pedido no son válidos. Empieza de nuevo.","tr":"⚠️ Sipariş bilgileri geçersiz. Lütfen yeniden başlayın.","pt":"⚠️ Os dados do pedido são inválidos. Comece novamente.","ru":"⚠️ Данные заказа недействительны. Начните заново."},
+"⚠️ تعذر تشفير بيانات الطلب بأمان. لم يتم حجز أي مبلغ.": {"en":"⚠️ The order data could not be encrypted securely. No amount was reserved.","fr":"⚠️ Impossible de chiffrer les données de la commande en toute sécurité. Aucun montant n’a été réservé.","de":"⚠️ Die Bestelldaten konnten nicht sicher verschlüsselt werden. Es wurde kein Betrag reserviert.","es":"⚠️ No se pudieron cifrar los datos del pedido de forma segura. No se reservó ningún importe.","tr":"⚠️ Sipariş verileri güvenli şekilde şifrelenemedi. Hiçbir tutar rezerve edilmedi.","pt":"⚠️ Não foi possível criptografar os dados do pedido com segurança. Nenhum valor foi reservado.","ru":"⚠️ Не удалось безопасно зашифровать данные заказа. Средства не резервировались."},
+"⚠️ تم تحديث الحد الأدنى للشحن إلى ": {"en":"⚠️ The minimum top-up has been updated to ","fr":"⚠️ Le minimum de recharge a été mis à jour à ","de":"⚠️ Der Mindestbetrag wurde aktualisiert auf ","es":"⚠️ El mínimo de recarga se actualizó a ","tr":"⚠️ Minimum yükleme tutarı şu değere güncellendi: ","pt":"⚠️ O valor mínimo de recarga foi atualizado para ","ru":"⚠️ Минимальная сумма пополнения обновлена до "},
+"اكتب مبلغًا جديدًا مساويًا للحد أو أكبر.": {"en":"Enter a new amount equal to or greater than the minimum.","fr":"Saisissez un nouveau montant égal ou supérieur au minimum.","de":"Gib einen neuen Betrag ein, der mindestens dem Mindestbetrag entspricht.","es":"Introduce un importe nuevo igual o superior al mínimo.","tr":"Minimum tutara eşit veya daha yüksek yeni bir tutar girin.","pt":"Digite um novo valor igual ou superior ao mínimo.","ru":"Введите новую сумму не меньше минимальной."},
+"اتخصمت من رصيدك": {"en":"was deducted from your balance","fr":"a été déduit de votre solde","de":"wurde von deinem Guthaben abgezogen","es":"se descontó de tu saldo","tr":"bakiyenizden düşüldü","pt":"foi descontado do seu saldo","ru":"списано с вашего баланса"},
+"في انتظار التنفيذ اليدوي من الإدارة.": {"en":"Awaiting manual fulfillment by the administrator.","fr":"En attente de traitement manuel par l’administrateur.","de":"Wartet auf manuelle Ausführung durch den Administrator.","es":"Pendiente de ejecución manual por parte del administrador.","tr":"Yönetici tarafından manuel işlem bekleniyor.","pt":"Aguardando execução manual pelo administrador.","ru":"Ожидает ручного выполнения администратором."},
+"🛒 <b>المنتج:</b>": {"en":"🛒 <b>Product:</b>","fr":"🛒 <b>Produit :</b>","de":"🛒 <b>Produkt:</b>","es":"🛒 <b>Producto:</b>","tr":"🛒 <b>Ürün:</b>","pt":"🛒 <b>Produto:</b>","ru":"🛒 <b>Товар:</b>"},
+"💰 <b>المبلغ على المشتري:</b>": {"en":"💰 <b>Buyer amount:</b>","fr":"💰 <b>Montant pour l’acheteur :</b>","de":"💰 <b>Betrag für Käufer:</b>","es":"💰 <b>Importe para el comprador:</b>","tr":"💰 <b>Alıcı tutarı:</b>","pt":"💰 <b>Valor para o comprador:</b>","ru":"💰 <b>Сумма для покупателя:</b>"},
+"الحالة: في انتظار التنفيذ اليدوي من الإدارة.": {"en":"Status: Awaiting manual fulfillment by the administrator.","fr":"Statut : en attente de traitement manuel par l’administrateur.","de":"Status: Wartet auf manuelle Ausführung durch den Administrator.","es":"Estado: pendiente de ejecución manual por parte del administrador.","tr":"Durum: yönetici tarafından manuel işlem bekleniyor.","pt":"Status: aguardando execução manual pelo administrador.","ru":"Статус: ожидает ручного выполнения администратором."},
+"📦 <b>طلب BoomPay يدوي جديد</b>": {"en":"📦 <b>New manual BoomPay order</b>","fr":"📦 <b>Nouvelle commande BoomPay manuelle</b>","de":"📦 <b>Neue manuelle BoomPay-Bestellung</b>","es":"📦 <b>Nuevo pedido manual de BoomPay</b>","tr":"📦 <b>Yeni manuel BoomPay siparişi</b>","pt":"📦 <b> novo pedido manual do BoomPay</b>","ru":"📦 <b>Новый заказ BoomPay для ручной обработки</b>"},
+"سعر العميل: ": {"en":"Customer price: ","fr":"Prix client : ","de":"Kundenpreis: ","es":"Precio del cliente: ","tr":"Müşteri fiyatı: ","pt":"Preço do cliente: ","ru":"Цена клиента: "},
+"العميل: ": {"en":"Customer: ","fr":"Client : ","de":"Kunde: ","es":"Cliente: ","tr":"Müşteri: ","pt":"Cliente: ","ru":"Клиент: "},
+"تكلفة المزود: ": {"en":"Provider cost: ","fr":"Coût fournisseur : ","de":"Anbieterkosten: ","es":"Coste del proveedor: ","tr":"Sağlayıcı maliyeti: ","pt":"Custo do provedor: ","ru":"Стоимость поставщика: "},
+"مرجع تحويل محفظة العميل: ": {"en":"Customer wallet conversion rate: ","fr":"Taux de conversion du portefeuille client : ","de":"Umrechnungskurs der Kunden-Wallet: ","es":"Tipo de cambio de la billetera del cliente: ","tr":"Müşteri cüzdanı dönüşüm kuru: ","pt":"Taxa de conversão da carteira do cliente: ","ru":"Курс конвертации кошелька клиента: "},
+"بيانات العميل محفوظة مشفرة.": {"en":"Customer data is stored encrypted.","fr":"Les données du client sont stockées sous forme chiffrée.","de":"Kundendaten werden verschlüsselt gespeichert.","es":"Los datos del cliente se almacenan cifrados.","tr":"Müşteri verileri şifrelenmiş olarak saklanır.","pt":"Os dados do cliente são armazenados criptografados.","ru":"Данные клиента хранятся в зашифрованном виде."},
+"👤 <b>حساب": {"en":"👤 <b>Account","fr":"👤 <b>Compte","de":"👤 <b>Konto","es":"👤 <b>Cuenta","tr":"👤 <b>Hesap","pt":"👤 <b>Conta","ru":"👤 <b>Аккаунт"},
+"<b>ID المنتج:</b>": {"en":"<b>Product ID:</b>","fr":"<b>ID du produit :</b>","de":"<b>Produkt-ID:</b>","es":"<b>ID del producto:</b>","tr":"<b>Ürün ID:</b>","pt":"<b>ID do produto:</b>","ru":"<b>ID товара:</b>"},
+"<b>صاحبه:</b>": {"en":"<b>Owner:</b>","fr":"<b>Propriétaire :</b>","de":"<b>Inhaber:</b>","es":"<b>Propietario:</b>","tr":"<b>Sahibi:</b>","pt":"<b>Proprietário:</b>","ru":"<b>Владелец:</b>"},
+"📝 <b>وصف الحساب:</b>": {"en":"📝 <b>Account description:</b>","fr":"📝 <b>Description du compte :</b>","de":"📝 <b>Kontobeschreibung:</b>","es":"📝 <b>Descripción de la cuenta:</b>","tr":"📝 <b>Hesap açıklaması:</b>","pt":"📝 <b>Descrição da conta:</b>","ru":"📝 <b>Описание аккаунта:</b>"},
+"تأكد قبل الشراء، والاستلام عن طريق الدعم ": {"en":"Please check before purchasing. Delivery is handled through support: ","fr":"Veuillez vérifier avant l’achat. La livraison est assurée par l’assistance : ","de":"Bitte prüfe alles vor dem Kauf. Die Lieferung erfolgt über den Support: ","es":"Comprueba todo antes de comprar. La entrega se realiza a través del soporte: ","tr":"Satın almadan önce kontrol edin. Teslimat destek üzerinden yapılır: ","pt":"Confira antes de comprar. A entrega é feita pelo suporte: ","ru":"Проверьте всё перед покупкой. Доставка осуществляется через поддержку: "},
+"معلق": {"en":"Pending","fr":"En attente","de":"Ausstehend","es":"Pendiente","tr":"Beklemede","pt":"Pendente","ru":"Ожидает"},
+"تنفيذ يدوي": {"en":"Manual fulfillment","fr":"Traitement manuel","de":"Manuelle Ausführung","es":"Ejecución manual","tr":"Manuel işlem","pt":"Execução manual","ru":"Ручное выполнение"},
+"🚨 الإبلاغ عن مشكلة في الحساب": {"en":"🚨 Report an account issue","fr":"🚨 Signaler un problème de compte","de":"🚨 Kontoproblem melden","es":"🚨 Informar de un problema con la cuenta","tr":"🚨 Hesap sorunu bildir","pt":"🚨 Relatar um problema na conta","ru":"🚨 Сообщить о проблеме с аккаунтом"},
+"تعذر فك تشفير بيانات تسليم": {"en":"Could not decrypt delivery details","fr":"Impossible de déchiffrer les données de livraison","de":"Lieferdaten konnten nicht entschlüsselt werden","es":"No se pudieron descifrar los datos de entrega","tr":"Teslimat bilgileri çözülemedi","pt":"Não foi possível descriptografar os dados de entrega","ru":"Не удалось расшифровать данные доставки"},
+"البيانات لم تُعرض لحماية حسابك.": {"en":"The data was not displayed to protect your account.","fr":"Les données n’ont pas été affichées afin de protéger votre compte.","de":"Die Daten wurden zum Schutz deines Kontos nicht angezeigt.","es":"Los datos no se mostraron para proteger tu cuenta.","tr":"Hesabınızı korumak için veriler gösterilmedi.","pt":"Os dados não foram exibidos para proteger sua conta.","ru":"Данные не показаны для защиты вашего аккаунта."},
+"بيانات تسليم": {"en":"Delivery details","fr":"Données de livraison","de":"Lieferdaten","es":"Datos de entrega","tr":"Teslimat bilgileri","pt":"Dados de entrega","ru":"Данные доставки"},
+"🛠 <b>لوحة الأدمن</b>": {"en":"🛠 <b>Admin panel</b>","fr":"🛠 <b>Panneau d’administration</b>","de":"🛠 <b>Adminbereich</b>","es":"🛠 <b>Panel de administración</b>","tr":"🛠 <b>Yönetici paneli</b>","pt":"🛠 <b>Painel administrativo</b>","ru":"🛠 <b>Панель администратора</b>"},
+"📦 طلبات شراء معلقة: ": {"en":"📦 Pending purchase orders: ","fr":"📦 Commandes d’achat en attente : ","de":"📦 Ausstehende Kaufbestellungen: ","es":"📦 Pedidos de compra pendientes: ","tr":"📦 Bekleyen satın alma siparişleri: ","pt":"📦 Pedidos de compra pendentes: ","ru":"📦 Ожидающие заказы на покупку: "},
+"🔐 حسابات تحت ضمان 24 ساعة: ": {"en":"🔐 Accounts under 24-hour warranty: ","fr":"🔐 Comptes sous garantie de 24 heures : ","de":"🔐 Konten mit 24-Stunden-Garantie: ","es":"🔐 Cuentas con garantía de 24 horas: ","tr":"🔐 24 saat garantili hesaplar: ","pt":"🔐 Contas com garantia de 24 horas: ","ru":"🔐 Аккаунты на гарантии 24 часа: "},
+"🚨 بلاغات الحسابات: ": {"en":"🚨 Account disputes: ","fr":"🚨 Litiges sur les comptes : ","de":"🚨 Kontobeschwerden: ","es":"🚨 Disputas de cuentas: ","tr":"🚨 Hesap itirazları: ","pt":"🚨 Disputas de contas: ","ru":"🚨 Жалобы на аккаунты: "},
+"🛍 طلبات BoomPay معلقة: ": {"en":"🛍 Pending BoomPay orders: ","fr":"🛍 Commandes BoomPay en attente : ","de":"🛍 Ausstehende BoomPay-Bestellungen: ","es":"🛍 Pedidos de BoomPay pendientes: ","tr":"🛍 Bekleyen BoomPay siparişleri: ","pt":"🛍 Pedidos BoomPay pendentes: ","ru":"🛍 Ожидающие заказы BoomPay: "},
+"⏳ بيع معلق: ": {"en":"⏳ Pending sales: ","fr":"⏳ Ventes en attente : ","de":"⏳ Ausstehende Verkäufe: ","es":"⏳ Ventas pendientes: ","tr":"⏳ Bekleyen satışlar: ","pt":"⏳ Vendas pendentes: ","ru":"⏳ Ожидающие продажи: "},
+"⏳ شحن معلق: ": {"en":"⏳ Pending top-ups: ","fr":"⏳ Recharges en attente : ","de":"⏳ Ausstehende Aufladungen: ","es":"⏳ Recargas pendientes: ","tr":"⏳ Bekleyen yüklemeler: ","pt":"⏳ Recargas pendentes: ","ru":"⏳ Ожидающие пополнения: "},
+"⏳ سحب معلق: ": {"en":"⏳ Pending withdrawals: ","fr":"⏳ Retraits en attente : ","de":"⏳ Ausstehende Auszahlungen: ","es":"⏳ Retiros pendientes: ","tr":"⏳ Bekleyen çekimler: ","pt":"⏳ Saques pendentes: ","ru":"⏳ Ожидающие выводы: "},
+"📦 إجمالي المنتجات: ": {"en":"📦 Total products: ","fr":"📦 Nombre total de produits : ","de":"📦 Produkte insgesamt: ","es":"📦 Productos en total: ","tr":"📦 Toplam ürün: ","pt":"📦 Total de produtos: ","ru":"📦 Всего товаров: "},
+"💰 أرباح المنصة": {"en":"💰 Platform earnings","fr":"💰 Revenus de la plateforme","de":"Plattformeinnahmen","es":"💰 Ganancias de la plataforma","tr":"💰 Platform kazancı","pt":"💰 Ganhos da plataforma","ru":"💰 Доход платформы"},
+"📦 طلبات الشراء": {"en":"📦 Purchase orders","fr":"📦 Commandes d’achat","de":"📦 Kaufbestellungen","es":"📦 Pedidos de compra","tr":"📦 Satın alma siparişleri","pt":"📦 Pedidos de compra","ru":"📦 Заказы на покупку"},
+"🚨 بلاغات الحسابات": {"en":"🚨 Account disputes","fr":"🚨 Litiges sur les comptes","de":"🚨 Kontobeschwerden","es":"🚨 Disputas de cuentas","tr":"🚨 Hesap itirazları","pt":"🚨 Disputas de contas","ru":"🚨 Жалобы на аккаунты"},
+"🔐 حسابات تحت الضمان": {"en":"🔐 Accounts under warranty","fr":"🔐 Comptes sous garantie","de":"Konten unter Garantie","es":"🔐 Cuentas en garantía","tr":"🔐 Garantili hesaplar","pt":"🔐 Contas sob garantia","ru":"🔐 Аккаунты на гарантии"},
+"📂 إدارة الأقسام": {"en":"📂 Manage categories","fr":"📂 Gérer les catégories","de":"📂 Kategorien verwalten","es":"📂 Gestionar categorías","tr":"📂 Kategorileri yönet","pt":"📂 Gerenciar categorias","ru":"📂 Управление категориями"},
+"🛠 إدارة المنتجات": {"en":"🛠 Manage products","fr":"🛠 Gérer les produits","de":"🛠 Produkte verwalten","es":"🛠 Gestionar productos","tr":"🛠 Ürünleri yönet","pt":"🛠 Gerenciar produtos","ru":"🛠 Управление товарами"},
+"بيع معلق": {"en":"Pending sales","fr":"Ventes en attente","de":"Ausstehende Verkäufe","es":"Ventas pendientes","tr":"Bekleyen satışlar","pt":"Vendas pendentes","ru":"Ожидающие продажи"},
+"شحن معلق": {"en":"Pending top-ups","fr":"Recharges en attente","de":"Ausstehende Aufladungen","es":"Recargas pendientes","tr":"Bekleyen yüklemeler","pt":"Recargas pendentes","ru":"Ожидающие пополнения"},
+"سحب معلق": {"en":"Pending withdrawals","fr":"Retraits en attente","de":"Ausstehende Auszahlungen","es":"Retiros pendientes","tr":"Bekleyen çekimler","pt":"Saques pendentes","ru":"Ожидающие выводы"},
+"➕ إضافة خدمة": {"en":"➕ Add a service","fr":"➕ Ajouter un service","de":"➕ Dienst hinzufügen","es":"➕ Añadir un servicio","tr":"➕ Hizmet ekle","pt":"➕ Adicionar serviço","ru":"➕ Добавить услугу"},
+"💸 عمولة السوق: ": {"en":"💸 Marketplace commission: ","fr":"💸 Commission du marché : ","de":"💸 Marktplatzprovision: ","es":"💸 Comisión del mercado: ","tr":"💸 Pazar komisyonu: ","pt":"💸 Comissão do marketplace: ","ru":"💸 Комиссия маркетплейса: "},
+"💳 الحد الأدنى للشحن": {"en":"💳 Minimum top-up","fr":"💳 Recharge minimale","de":"Mindestaufladung","es":"💳 Recarga mínima","tr":"💳 Minimum yükleme","pt":"💳 Recarga mínima","ru":"💳 Минимальное пополнение"},
+"🌍 البيع: ": {"en":"🌍 Selling: ","fr":"🌍 Vente : ","de":"🌍 Verkauf: ","es":"🌍 Venta: ","tr":"🌍 Satış: ","pt":"🌍 Venda: ","ru":"🌍 Продажа: "},
+"🏧 نطاق السحب: ": {"en":"🏧 Withdrawal scope: ","fr":"🏧 Portée des retraits : ","de":"🏧 Auszahlungsbereich: ","es":"🏧 Alcance de los retiros: ","tr":"🏧 Para çekme kapsamı: ","pt":"🏧 Escopo de saque: ","ru":"🏧 Область вывода: "},
+"لجميع الدول": {"en":"All countries","fr":"Tous les pays","de":"Alle Länder","es":"Todos los países","tr":"Tüm ülkeler","pt":"Todos os países","ru":"Все страны"},
+" — تغيير": {"en":" — Change","fr":" — Modifier","de":" — Ändern","es":" — Cambiar","tr":" — Değiştir","pt":" — Alterar","ru":" — Изменить"},
+"👤 إدارة حسابات المستخدمين": {"en":"👤 Manage user accounts","fr":"👤 Gérer les comptes utilisateurs","de":"👤 Benutzerkonten verwalten","es":"👤 Gestionar cuentas de usuario","tr":"👤 Kullanıcı hesaplarını yönet","pt":"👤 Gerenciar contas de usuários","ru":"👤 Управление аккаунтами пользователей"},
+"🗂 تصنيف منتجات المتجر": {"en":"🗂 Store product categories","fr":"🗂 Catégories de la boutique","de":"🗂 Shop-Produktkategorien","es":"🗂 Categorías de la tienda","tr":"🗂 Mağaza ürün kategorileri","pt":"🗂 Categorias de produtos da loja","ru":"🗂 Категории товаров магазина"},
+"🔐 إعدادات مزود BoomPay": {"en":"🔐 BoomPay provider settings","fr":"🔐 Paramètres du fournisseur BoomPay","de":"BoomPay-Anbietereinstellungen","es":"🔐 Configuración del proveedor BoomPay","tr":"🔐 BoomPay sağlayıcı ayarları","pt":"🔐 Configurações do provedor BoomPay","ru":"🔐 Настройки поставщика BoomPay"},
+"🔍 بحث ب ID مستخدم": {"en":"🔍 Search by user ID","fr":"🔍 Rechercher par ID utilisateur","de":"🔍 Nach Benutzer-ID suchen","es":"🔍 Buscar por ID de usuario","tr":"🔍 Kullanıcı ID'si ile ara","pt":"🔍 Buscar por ID de usuário","ru":"🔍 Поиск по ID пользователя"},
+"🔔 إرسال إشعار لمستخدم": {"en":"🔔 Send a user notification","fr":"🔔 Envoyer une notification à un utilisateur","de":"🔔 Benachrichtigung an Nutzer senden","es":"🔔 Enviar notificación a un usuario","tr":"🔔 Kullanıcıya bildirim gönder","pt":"🔔 Enviar notificação a um usuário","ru":"🔔 Отправить уведомление пользователю"},
+"📣 إعلان منتج متاح من جديد": {"en":"📣 Announce a restocked product","fr":"📣 Annoncer le réapprovisionnement d’un produit","de":"📣 Wieder verfügbares Produkt ankündigen","es":"📣 Anunciar producto disponible de nuevo","tr":"📣 Yeniden stoklanan ürünü duyur","pt":"📣 Anunciar produto novamente disponível","ru":"📣 Объявить о поступлении товара"},
+"🗑 مسح كل المنتجات": {"en":"🗑 Clear all products","fr":"🗑 Supprimer tous les produits","de":"🗑 Alle Produkte löschen","es":"🗑 Eliminar todos los productos","tr":"🗑 Tüm ürünleri temizle","pt":"🗑 Limpar todos os produtos","ru":"🗑 Очистить все товары"},
+"انتهت مدة ضمان حساب ": {"en":"The warranty period for account ","fr":"La période de garantie du compte ","de":"Die Garantiezeit für das Konto ","es":"El período de garantía de la cuenta ","tr":"Hesap garanti süresi ","pt":"O período de garantia da conta ","ru":"Гарантийный срок аккаунта "},
+" بنجاح، وتم اعتماد الطلب.": {"en":" has ended successfully, and the order has been settled.","fr":" est terminée avec succès et la commande a été réglée.","de":" ist erfolgreich abgelaufen und die Bestellung wurde abgerechnet.","es":" ha finalizado correctamente y el pedido se ha liquidado.","tr":" başarıyla sona erdi ve sipariş sonuçlandırıldı.","pt":" terminou com sucesso e o pedido foi liquidado.","ru":" завершился успешно, заказ рассчитан."},
+"💰 انتهى ضمان بيع ": {"en":"💰 The warranty for your sale of ","fr":"💰 La garantie de votre vente de ","de":"💰 Die Garantie für deinen Verkauf von ","es":"💰 La garantía de tu venta de ","tr":"💰 Satışını yaptığınız ürünün garantisi ","pt":"💰 A garantia da sua venda de ","ru":"💰 Гарантия на вашу продажу "},
+"العمولة (": {"en":"Commission (","fr":"Commission (","de":"Provision (","es":"Comisión (","tr":"Komisyon (","pt":"Comissão (","ru":"Комиссия ("},
+"صافي أرباحك: ": {"en":"Your net earnings: ","fr":"Vos gains nets : ","de":"Dein Nettogewinn: ","es":"Tus ganancias netas: ","tr":"Net kazancınız: ","pt":"Seus ganhos líquidos: ","ru":"Ваш чистый доход: "},
+"مستحقاتك محجوزة لمدة 24 ساعة حتى انتهاء الضمان، والعمولة 10%.": {"en":"Your proceeds are held for 24 hours until the warranty period ends. The commission is 10%.","fr":"Vos gains sont bloqués pendant 24 heures jusqu’à la fin de la garantie. La commission est de 10 %.","de":"Dein Erlös wird bis zum Ende der Garantiezeit 24 Stunden einbehalten. Die Provision beträgt 10 %.","es":"Tus ganancias se retienen durante 24 horas hasta que termine la garantía. La comisión es del 10 %.","tr":"Kazancınız garanti süresi bitene kadar 24 saat bekletilir. Komisyon %10'dur.","pt":"Seus ganhos ficam retidos por 24 horas até o fim da garantia. A comissão é de 10%.","ru":"Ваши средства удерживаются 24 часа до окончания гарантии. Комиссия — 10%."},
+"تواصل مع الدعم لمعرفة السبب: ": {"en":"Contact support to learn the reason: ","fr":"Contactez l’assistance pour connaître la raison : ","de":"Wende dich an den Support, um den Grund zu erfahren: ","es":"Contacta con soporte para conocer el motivo: ","tr":"Nedeni öğrenmek için destek ekibiyle iletişime geçin: ","pt":"Entre em contato com o suporte para saber o motivo: ","ru":"Свяжитесь с поддержкой, чтобы узнать причину: "},
+"على": {"en":"via","fr":"via","de":"über","es":"mediante","tr":"üzerinden","pt":"via","ru":"через"}
+}
+def telegram_language(uid):
+    if uid is None or str(uid).strip() == "":
+        return "en"
+    try:
+        code = str(get_user(str(uid)).get("telegram_language_code") or "en").lower().split("-", 1)[0]
+    except Exception:
+        code = "en"
+    return code if code in SUPPORTED_TELEGRAM_LANGUAGES else "en"
+
+def localize_telegram_payload(chat_id, value):
+    """Translate known bot UI phrases only; never call an external service."""
+    language = telegram_language(chat_id)
+    if language == "ar":
+        return value
+    if isinstance(value, dict):
+        return {key: localize_telegram_payload(chat_id, item) if key in {"text", "caption", "title", "description", "reply_markup", "inline_keyboard", "keyboard"} or isinstance(item, (dict, list)) else item for key, item in value.items()}
+    if isinstance(value, list):
+        return [localize_telegram_payload(chat_id, item) for item in value]
+    if isinstance(value, str):
+        # Translate only complete bot-owned UI strings. Substring replacement can
+        # corrupt customer descriptions, credentials, product data, or admin-authored notices.
+        return UI_TRANSLATIONS.get(value, {}).get(language, value)
+    return value
 
 def remember_telegram_language(uid, telegram_user):
     """Persist Telegram's current interface language for later localized broadcasts."""
@@ -1112,8 +1585,8 @@ def process_marketplace_account_escrow_order(order_id, now=None):
     gross=round(float(order.get("seller_gross",order.get("price",0))),2)
     currency=str(order.get("seller_currency") or "EGP")
     rate=float(order.get("commission_rate",10)); fee=round(gross*rate/100,2); net=round(gross-fee,2)
-    send(str(order["uid"]),f"✅ انتهت مدة ضمان حساب {esc(order.get('name'))} بنجاح، وتم اعتماد الطلب.")
-    send(str(order["seller"]),f"💰 انتهى ضمان بيع {esc(order.get('name'))}.\nالسعر: {esc(format_currency_amount(gross,currency))}\nالعمولة ({rate:g}%): {esc(format_currency_amount(fee,currency))}\nصافي أرباحك المضافة: {esc(format_currency_amount(net,currency))}")
+    send(str(order["uid"]), localize_telegram_payload(order["uid"], "انتهت مدة ضمان حساب ") + esc(order.get("name")) + localize_telegram_payload(order["uid"], " بنجاح، وتم اعتماد الطلب."))
+    send(str(order["seller"]), localize_telegram_payload(order["seller"], "💰 انتهى ضمان بيع ") + esc(order.get("name")) + "\\n" + localize_telegram_payload(order["seller"], "السعر: ") + esc(format_currency_amount(gross,currency)) + "\\n" + localize_telegram_payload(order["seller"], "العمولة (") + f"{rate:g}%): " + esc(format_currency_amount(fee,currency)) + "\\n" + localize_telegram_payload(order["seller"], "صافي أرباحك المضافة: ") + esc(format_currency_amount(net,currency)))
     return {"ok":True,"status":"released","seller_net":net}
 
 
@@ -2689,17 +3162,31 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None
                     "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}", "style":"primary"}])
     navigation = []
     if page > 0:
-        navigation.append({"text":"⬅️ السابقة","callback_data":f"bp_cat_page:{page - 1}:{version}:{category or 'all'}"})
+        navigation.append({"text":"⬅️ السابقة","callback_data":f"bp_cat_page:{page - 1}:{version}:{category or 'all'}","style":"primary"})
     if page + 1 < page_count:
         navigation.append({"text":"التالي ➡️","callback_data":f"bp_cat_page:{page + 1}:{version}:{category or 'all'}"})
     if category and category != "all":
-        navigation.append({"text":"📂 الأقسام","callback_data":"menu_shop"})
+        navigation.append({"text":"📂 الأقسام","callback_data":"menu_shop","style":"primary"})
     if navigation:
         kb.append(navigation)
     return kb
 
+def normalize_telegram_payload(value, key=None):
+    """Convert accidentally escaped newline sequences in every user-visible Telegram text field."""
+    if isinstance(value, dict):
+        return {k: normalize_telegram_payload(v, k) for k, v in value.items()}
+    if isinstance(value, list):
+        return [normalize_telegram_payload(item) for item in value]
+    if isinstance(value, str) and key in {"text", "caption", "title", "description"}:
+        return (value.replace("\\r\\n", "\n")
+                     .replace("\\n", "\n")
+                     .replace("\\r", "\n"))
+    return value
+
 def tg(m,d):
     try:
+        d = localize_telegram_payload(d.get('chat_id', d.get('user_id', '')), d)
+        d = normalize_telegram_payload(d)
         response = requests.post(f"{API}/{m}", json=d, timeout=10)
         if not response.ok:
             return False
@@ -2708,7 +3195,12 @@ def tg(m,d):
     except Exception:
         return False
 def bottom_keyboard(uid):
-    rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":"🔔 إشعاراتي"}],[{"text":"👤 الحسابات"},{"text":"📦 منتجاتي"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"}],[{"text":"💸 بيع"},{"text":"➕ شحن"}]]
+    unread = unread_user_notification_count(uid)
+    language = telegram_language(uid)
+    notification_base = "🔔 إشعاراتي" if language == "ar" else UI_TRANSLATIONS["🔔 إشعاراتي"].get(language, "🔔 Notifications")
+    notification_label = f"{notification_base} ({unread})" if unread > 0 else notification_base
+    rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":notification_label}],[{"text":"👤 الحسابات"},{"text":"📦 منتجاتي"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"}]]
+    rows.append([{"text":"💸 بيع"},{"text":"➕ شحن"}] if can_user_sell(uid) else [{"text":"➕ شحن"}])
     if can_access_withdrawal(uid):
         rows[-1].append({"text":"🏧 سحب"})
     rows[-1].append({"text":"🆘 الدعم"})
@@ -2764,7 +3256,7 @@ def accounts_categories_kb():
         if len(row) == 2:
             keyboard.append(row); row = []
     if row: keyboard.append(row)
-    keyboard.append([{"text": "⬅ القائمة الرئيسية", "callback_data": "menu_home"}])
+    keyboard.append([{"text": "⬅ القائمة الرئيسية", "callback_data": "menu_home","style":"primary"}])
     return keyboard
 
 
@@ -3225,7 +3717,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         return
     if data=="admin_profit":
         if not redis or REDIS_DOWN:
-            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة؛ لا يمكن حساب الأرباح بأمان.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة؛ لا يمكن حساب الأرباح بأمان.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
             return
         report = get_platform_profit_report()
         body = (
@@ -3244,7 +3736,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             "إيداعات العملاء وأرصدتهم المحجوزة والسحوبات ليست أرباحًا للمنصة.\\n"
             + (f"\\n⚠️ توجد {report['unclassified_boompay_orders']} طلبات BoomPay مكتملة قديمة تعذر حساب هامشها لغياب بيانات تكلفة أو سعر صرف كافٍ." if report['unclassified_boompay_orders'] else "")
         )
-        edit(chat_id, msg_id, body, [[{"text":"🔄 تحديث الأرباح","callback_data":"admin_profit"}],[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+        edit(chat_id, msg_id, body, [[{"text":"🔄 تحديث الأرباح","callback_data":"admin_profit"}],[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
     elif data=="admin_wipe":
         if wipe_all(): edit(chat_id, msg_id, "✅ اتمسحت منتجات المتجر وأقسامه.")
         else: edit(chat_id, msg_id, "⚠️ لا يمكن مسح المتجر الآن: قاعدة البيانات غير متاحة أو توجد طلبات شراء معلقة. عالج الطلبات أولاً.")
@@ -3264,12 +3756,12 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             [{"text":"🔑 طريقة المصادقة: " + get_boompay_auth_scheme(),"callback_data":"admin_boompay_auth"}],
             [{"text":"🌐 تغيير رابط API","callback_data":"admin_boompay_url"}],
             [{"text":"🗑 حذف المفتاح","callback_data":"admin_boompay_clear"}],
-            [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}],
+            [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}],
         ])
     elif data=="admin_boompay_readiness":
         edit(chat_id, msg_id, format_boompay_readiness(), [
             [{"text":"🔄 إعادة الفحص","callback_data":"admin_boompay_readiness"}],
-            [{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}],
+            [{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}],
         ])
     elif data=="admin_boompay_mode_auto":
         # Never allow a UI/configuration toggle to activate a partially
@@ -3288,7 +3780,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data=="admin_boompay_sync":
         try:
             snapshot=refresh_boompay_catalog()
-            edit(chat_id,msg_id,f"✅ تمت مزامنة كتالوج BoomPay.\n\nالمنتجات المتاحة: {len(snapshot['products'])}\nسعر الصرف المرجعي: {esc(snapshot['fx_rate'])} ج لكل دولار\nتاريخ السعر: {esc(snapshot['fx_date'])}\n\nتم استبعاد المنتجات غير المتاحة أو غير المؤكدة، ولم يتم إنشاء أي طلب لدى المزود.",[[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}]])
+            edit(chat_id,msg_id,f"✅ تمت مزامنة كتالوج BoomPay.\n\nالمنتجات المتاحة: {len(snapshot['products'])}\nسعر الصرف المرجعي: {esc(snapshot['fx_rate'])} ج لكل دولار\nتاريخ السعر: {esc(snapshot['fx_date'])}\n\nتم استبعاد المنتجات غير المتاحة أو غير المؤكدة، ولم يتم إنشاء أي طلب لدى المزود.",[[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}]])
         except BoomPayNotConfigured:
             edit(chat_id,msg_id,"⚠️ أضف مفتاح BoomPay أولاً.")
         except BoomPayError as exc:
@@ -3305,7 +3797,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id,msg_id,"⚠️ قاعدة البيانات غير متاحة."); return
         orders=get_boompay_pending()
         if not orders:
-            edit(chat_id,msg_id,"📦 لا توجد طلبات BoomPay معلقة.",[[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}]]); return
+            edit(chat_id,msg_id,"📦 لا توجد طلبات BoomPay معلقة.",[[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}]]); return
         kb=[]
         status_lines=[]
         for order in orders[:20]:
@@ -3321,7 +3813,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 kb.append([{"text":"✅ تسجيل التسليم: "+label[:35],"callback_data":"bp_admin_done:"+oid}])
             if can_reject:
                 kb.append([{"text":"❌ رفض واسترجاع: "+oid,"callback_data":"bp_admin_no:"+oid}])
-        kb.append([{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}])
+        kb.append([{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}])
         body = (
             "📦 <b>طلبات BoomPay المعلقة</b>\n\n"
             + "\n".join(status_lines)
@@ -3410,7 +3902,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         count = boompay_categories_for_snapshot(snapshot).get(category, 0)
         if not count:
-            edit(chat_id, msg_id, "لا توجد منتجات متاحة في هذا القسم.", [[{"text":"📂 الأقسام","callback_data":"menu_shop"}]])
+            edit(chat_id, msg_id, "لا توجد منتجات متاحة في هذا القسم.", [[{"text":"📂 الأقسام","callback_data":"menu_shop","style":"primary"}]])
             return
         page_count = max(1, (count + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
         edit(chat_id, msg_id,
@@ -3448,13 +3940,14 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if version!=str(snapshot.get("version","") if snapshot else "") or index<0 or index>=len(products) or time.time()-int(snapshot.get("updated_at",0))>21600:
             edit(chat_id,msg_id,"⚠️ الكتالوج غير متاح أو انتهت صلاحيته. اطلب من الأدمن تحديثه."); return
         item=products[index]
+        display_price = boompay_display_price(item, uid)
         stock = item.get("stock")
         stock_text = "غير محدد" if stock is None else str(stock)
         status_text = "متاح الآن" if item.get("available") is True else "غير متاح حاليًا"
         detail_lines = [
             f"💎 <b>{esc(item.get('name') or item.get('provider_id'))}</b>",
             "━━━━━━━━━━━━━━━━━━",
-            f"💵 السعر: <b>{esc(boompay_display_price(item, uid))}</b>",
+            f"💵 السعر: <b>{esc(display_price)}</b>",
         ]
         if item.get("duration") is not None:
             detail_lines.append(f"⏳ مدة الاشتراك: {esc(item.get('duration'))}")
@@ -3535,13 +4028,13 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id,msg_id,"المتجر غير متاح حاليًا. حاول مرة أخرى لاحقًا.")
             return
         page_count = max(1, (len(products) + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
-        edit(chat_id,msg_id,"افتح 🏠 القائمة لاختيار القسم والمنتج.", [[{"text":"📂 عرض الأقسام","callback_data":"menu_shop"}]])
+        edit(chat_id,msg_id,"افتح 🏠 القائمة لاختيار القسم والمنتج.", [[{"text":"📂 عرض الأقسام","callback_data":"menu_shop","style":"primary"}]])
 
     elif data=="admin_boompay_categories":
         snapshot = get_boompay_catalog()
         products = snapshot.get("products", []) if snapshot else []
         if not products:
-            edit(chat_id, msg_id, "لا يوجد كتالوج متاح. حدّث الكتالوج أولًا.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+            edit(chat_id, msg_id, "لا يوجد كتالوج متاح. حدّث الكتالوج أولًا.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
             return
         version = str(snapshot.get("version", ""))
         overrides = get_boompay_category_overrides()
@@ -3551,7 +4044,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             label = boompay_category_labels(snapshot).get(category, category)
             name = str(item.get("name") or item.get("provider_id") or "منتج")[:34]
             kb.append([{"text":f"{name} — {label}", "callback_data":f"bp_admin_product:{index}:{version}"}])
-        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
+        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}])
         edit(chat_id, msg_id, "🗂 <b>تصنيف منتجات المتجر</b>\\nالتصنيف تلقائي حسب اسم المنتج، ويمكنك تغييره يدويًا لكل منتج:", kb)
     elif data.startswith("bp_admin_product:"):
         snapshot = get_boompay_catalog()
@@ -3569,8 +4062,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         current = boompay_product_category(item)
         kb = [[{"text":label, "callback_data":f"bp_admin_set:{index}:{version}:{category}"}]
               for category, label in boompay_category_labels(snapshot).items()]
-        kb.append([{"text":"🔄 رجوع للتصنيف التلقائي","callback_data":f"bp_admin_set:{index}:{version}:auto"}])
-        kb.append([{"text":"⬅ قائمة المنتجات","callback_data":"admin_boompay_categories"}])
+        kb.append([{"text":"🔄 رجوع للتصنيف التلقائي","callback_data":f"bp_admin_set:{index}:{version}:auto","style":"primary"}])
+        kb.append([{"text":"⬅ قائمة المنتجات","callback_data":"admin_boompay_categories","style":"primary"}])
         current_label = boompay_category_labels(snapshot).get(current, current)
         edit(chat_id, msg_id, f"🛍 <b>{esc(item.get('name') or item.get('provider_id'))}</b>\\nالقسم الحالي: {esc(current_label)}\\nاختر القسم الجديد:", kb)
     elif data.startswith("bp_admin_set:"):
@@ -3596,12 +4089,12 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not save_boompay_category_overrides(overrides):
             edit(chat_id, msg_id, "تعذر حفظ التصنيف. لم يتم تغيير أي شيء.")
             return
-        edit(chat_id, msg_id, "✅ تم تحديث تصنيف المنتج.", [[{"text":"⬅ قائمة المنتجات","callback_data":"admin_boompay_categories"}]])
+        edit(chat_id, msg_id, "✅ تم تحديث تصنيف المنتج.", [[{"text":"⬅ قائمة المنتجات","callback_data":"admin_boompay_categories","style":"primary"}]])
     elif data=="admin_boompay_catalog":
         try:
             payload = build_boompay_client().get_products()
             report = boompay_catalog_metadata_diagnostic(payload)
-            edit(chat_id, msg_id, report, [[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}]])
+            edit(chat_id, msg_id, report, [[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}]])
         except BoomPayNotConfigured:
             edit(chat_id, msg_id, "⚠️ أضف مفتاح BoomPay أولاً.")
         except BoomPayError as exc:
@@ -3612,7 +4105,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         current = get_boompay_auth_scheme()
         updated = "X-API-Key" if current == "Bearer" else "Bearer"
         if save_boompay_auth_scheme(updated):
-            edit(chat_id, msg_id, f"✅ تم تغيير طريقة المصادقة إلى {updated}.", [[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}]])
+            edit(chat_id, msg_id, f"✅ تم تغيير طريقة المصادقة إلى {updated}.", [[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}]])
         else:
             edit(chat_id, msg_id, "⚠️ تعذر حفظ طريقة المصادقة. لم يتم تغيير الإعداد.")
     elif data=="admin_boompay_url":
@@ -3662,7 +4155,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
              "اختر العملة التي تريد تغيير حدها الأدنى:",
              [[{"text":"✏ تغيير حد المصريين (EGP)","callback_data":"admin_topup_min_egp"}],
               [{"text":"✏ تغيير حد غير المصريين (USD)","callback_data":"admin_topup_min_usd"}],
-              [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+              [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
     elif data in ("admin_topup_min_egp", "admin_topup_min_usd"):
         currency = "EGP" if data.endswith("_egp") else "USD"
         save_state(uid, {"step": "admin_min_topup", "currency": currency})
@@ -3670,13 +4163,13 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
              f"ابعت الحد الأدنى الجديد للشحن بعملة {currency}.\\n"
              f"الحد الحالي: {format_currency_amount(get_minimum_topup(currency), currency)}\\n"
              "لازم يكون رقم أكبر من صفر، ويمكنك استخدام الكسور.",
-             [[{"text":"⬅ إعدادات الحد الأدنى","callback_data":"admin_topup_limits"}]])
+             [[{"text":"⬅ إعدادات الحد الأدنى","callback_data":"admin_topup_limits","style":"primary"}]])
     elif data=="admin_commission":
         rate=get_marketplace_commission_rate()
         total_egp=get_marketplace_commission_total("EGP")
         total_usd=get_marketplace_commission_total("USD")
         save_state(uid, {"step":"market_commission"})
-        edit(chat_id, msg_id, f"💸 <b>إعداد عمولة سوق المستخدمين</b>\n\nالنسبة الحالية: <b>{rate:g}%</b>\nإجمالي العمولات المسجلة: <b>{format_currency_amount(total_egp,'EGP')} + {format_currency_amount(total_usd,'USD')}</b>\n\nابعت النسبة الجديدة من 0 إلى 100.\nمثال: 10 أو 7.5", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+        edit(chat_id, msg_id, f"💸 <b>إعداد عمولة سوق المستخدمين</b>\n\nالنسبة الحالية: <b>{rate:g}%</b>\nإجمالي العمولات المسجلة: <b>{format_currency_amount(total_egp,'EGP')} + {format_currency_amount(total_usd,'USD')}</b>\n\nابعت النسبة الجديدة من 0 إلى 100.\nمثال: 10 أو 7.5", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
     elif data=="admin_cats":
         cats=get_all_cats()
         hidden=get_hidden_cats()
@@ -3684,7 +4177,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         for c in cats:
             kb.append([{"text":f"{cat_emoji(c)} {c} {'🙈 مخفي' if c in hidden else '👁 ظاهر'}","callback_data":f"cat_view:{c}"}])
         kb.append([{"text":"➕ إضافة قسم جديد","callback_data":"cat_add_new"}])
-        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
+        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}])
         edit(chat_id, msg_id, "📂 <b>إدارة الأقسام</b>\n\nدوس على أي قسم عشان تعدله:", kb)
     elif data.startswith("cat_view:"):
         cname=data[9:]
@@ -3695,7 +4188,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             [{"text":"🎨 تعديل الايموجي","callback_data":f"cat_emoji:{cname}"}],
             [{"text":"🙈 إخفاء" if not is_hidden else "👁 إظهار","callback_data":f"cat_toggle:{cname}"}],
             [{"text":"🗑 حذف القسم","callback_data":f"cat_del:{cname}"}],
-            [{"text":"⬅ الأقسام","callback_data":"admin_cats"}],
+            [{"text":"⬅ الأقسام","callback_data":"admin_cats","style":"primary"}],
         ])
     elif data.startswith("cat_toggle:"):
         cname=data[11:]
@@ -3703,7 +4196,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if cname in hid: hid.remove(cname)
         else: hid.append(cname)
         save_hidden_cats(hid)
-        edit(chat_id, msg_id, f"✅ تم {'إخفاء' if cname in hid else 'إظهار'} القسم {esc(cname)}", [[{"text":"⬅ الأقسام","callback_data":"admin_cats"}]])
+        edit(chat_id, msg_id, f"✅ تم {'إخفاء' if cname in hid else 'إظهار'} القسم {esc(cname)}", [[{"text":"⬅ الأقسام","callback_data":"admin_cats","style":"primary"}]])
     elif data.startswith("cat_del:"):
         cname=data[8:]
         removed=delete_products_atomic("category", cname)
@@ -3717,7 +4210,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if cname in hid: hid.remove(cname); save_hidden_cats(hid)
         dele=get_deleted_cats()
         if cname not in dele: dele.append(cname); save_deleted_cats(dele)
-        edit(chat_id, msg_id, f"✅ اتحذف القسم {esc(cname)} و{removed} منتج.", [[{"text":"⬅ الأقسام","callback_data":"admin_cats"}]])
+        edit(chat_id, msg_id, f"✅ اتحذف القسم {esc(cname)} و{removed} منتج.", [[{"text":"⬅ الأقسام","callback_data":"admin_cats","style":"primary"}]])
     elif data.startswith("cat_rename:"):
         cname=data[11:]; save_state(uid, {"step":"cat_rename","old_cat":cname}); edit(chat_id, msg_id, "✏ ابعت الاسم الجديد للقسم:")
     elif data.startswith("cat_emoji:"):
@@ -3727,12 +4220,12 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data=="admin_account_escrows":
         held=[x for x in get_list("hootpay:pending_orders") if x.get("account_sale") and x.get("escrow_status")=="held"]
         if not held:
-            edit(chat_id,msg_id,"لا توجد حسابات تحت الضمان حاليًا.",[[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]]); return
+            edit(chat_id,msg_id,"لا توجد حسابات تحت الضمان حاليًا.",[[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]]); return
         kb=[]
         for order in held:
             oid=str(order.get("oid",""))
             kb.append([{"text":f"🔐 {esc(order.get('name','حساب'))} — {esc(order.get('uid'))}","callback_data":f"aescrow_view:{oid}"}])
-        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
+        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}])
         edit(chat_id,msg_id,f"🔐 <b>حسابات تحت ضمان 24 ساعة: {len(held)}</b>",kb)
     elif data.startswith("aescrow_view:"):
         order_id=data.split(":",1)[1]
@@ -3744,16 +4237,16 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                  f"\nالمشتري: {esc(order.get('uid'))}\nالبائع: {esc(order.get('seller'))}"
                  f"\nالمبلغ المحجوز: {esc(format_currency_amount(order.get('price',0),order.get('buyer_currency','EGP')))}"
                  f"\nالمتبقي: {remaining//3600} ساعة و{(remaining%3600)//60} دقيقة")
-        edit(chat_id,msg_id,details,[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order_id}"}],[{"text":"⬅ حسابات تحت الضمان","callback_data":"admin_account_escrows"}]])
+        edit(chat_id,msg_id,details,[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order_id}"}],[{"text":"⬅ حسابات تحت الضمان","callback_data":"admin_account_escrows","style":"primary"}]])
     elif data=="admin_account_disputes":
         disputes=[x for x in get_list("hootpay:pending_orders") if x.get("account_sale") and x.get("escrow_status")=="disputed"]
         if not disputes:
-            edit(chat_id,msg_id,"✅ لا توجد بلاغات حسابات معلقة.",[[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]]); return
+            edit(chat_id,msg_id,"✅ لا توجد بلاغات حسابات معلقة.",[[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]]); return
         kb=[]
         for order in disputes:
             oid=str(order.get("oid",""))
             kb.append([{"text":f"🚨 {esc(order.get('name','حساب'))} — {esc(order.get('uid'))}","callback_data":f"adisp_view:{oid}"}])
-        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
+        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}])
         edit(chat_id,msg_id,f"🚨 <b>بلاغات الحسابات المعلقة: {len(disputes)}</b>\nاختر بلاغًا لمراجعته:",kb)
     elif data.startswith("adisp_view:"):
         order_id=data.split(":",1)[1]
@@ -3764,18 +4257,18 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                  f"\nالمشتري: {esc(order.get('uid'))}\nالبائع: {esc(order.get('seller'))}"
                  f"\nالمبلغ: {esc(format_currency_amount(order.get('price',0),order.get('buyer_currency','EGP')))}"
                  f"\nوقت البلاغ: {esc(order.get('dispute_at','غير متاح'))}")
-        edit(chat_id,msg_id,details,[[{"text":"✅ إغلاق البلاغ واستكمال الضمان","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id}"}],[{"text":"⬅ البلاغات","callback_data":"admin_account_disputes"}]])
+        edit(chat_id,msg_id,details,[[{"text":"✅ إغلاق البلاغ واستكمال الضمان","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id}","style":"primary"}],[{"text":"⬅ البلاغات","callback_data":"admin_account_disputes","style":"primary"}]])
     elif data=="admin_orders":
         lst=get_list("hootpay:pending_orders")
         regular_orders=[x for x in lst if not x.get("account_sale")]
         held_accounts=[x for x in lst if x.get("account_sale") and x.get("escrow_status")=="held"]
         if not regular_orders:
-            edit(chat_id,msg_id,f"📦 لا توجد طلبات متجر عادية معلقة.\nحسابات تحت ضمان 24 ساعة: {len(held_accounts)}.\nالبلاغات تُراجع من زر بلاغات الحسابات.",[[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]]); return
+            edit(chat_id,msg_id,f"📦 لا توجد طلبات متجر عادية معلقة.\nحسابات تحت ضمان 24 ساعة: {len(held_accounts)}.\nالبلاغات تُراجع من زر بلاغات الحسابات.",[[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]]); return
         kb=[]
         for i,x in enumerate(regular_orders):
             kb.append([{"text":f"✅ تأكيد - {esc(x['name'])[:20]} - {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))} — 🆔 {esc(x.get('uid','غير متاح'))}","callback_data":f"ao_ok:{x.get('oid', i)}"}])
             kb.append([{"text":f"❌ رفض - ID: {esc(x['uid'])}","callback_data":f"ao_no:{x.get('oid', i)}"}])
-        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
+        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}])
         edit(chat_id,msg_id,f"📦 <b>طلبات المتجر العادية المعلقة: {len(regular_orders)}</b>\n🔐 حسابات تحت ضمان 24 ساعة: {len(held_accounts)}\nحسابات المستخدمين لا تُسوّى من هذه الشاشة.",kb)
         for i,x in enumerate(regular_orders):
             send(ADMIN_ID,f"📦 <b>طلب شراء #{i}</b>\n\n🛒 <b>المنتج:</b> {esc(x['name'])}\n💰 <b>المبلغ على المشتري:</b> {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}\n💵 <b>سعر البائع:</b> {esc(format_currency_amount(x.get('seller_gross',x['price']),x.get('seller_currency','EGP')))}\n🆔 <b>ID العميل:</b> {esc(x['uid'])}\n📦 <b>ID المنتج:</b> {esc(x['pid'])}")
@@ -3800,7 +4293,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             rate=float(x.get("commission_rate", 10))
             fee=round(gross*rate/100,2)
             seller_net=round(gross-fee,2)
-            send(str(x["seller"]), f"💰 تم بيع حسابك: {esc(x['name'])}\nسعر البيع: {esc(format_currency_amount(gross,currency))}\nالعمولة ({rate:g}%): {esc(format_currency_amount(fee,currency))}\nصافي أرباحك: {esc(format_currency_amount(seller_net,currency))}")
+            send(str(x["seller"]), localize_telegram_payload(x["seller"], "💰 تم بيع حسابك: ") + esc(x["name"]) + "\\n" + localize_telegram_payload(x["seller"], "سعر البيع: ") + esc(format_currency_amount(gross,currency)) + "\\n" + localize_telegram_payload(x["seller"], "العمولة (") + f"{rate:g}%): " + esc(format_currency_amount(fee,currency)) + "\\n" + localize_telegram_payload(x["seller"], "صافي أرباحك: ") + esc(format_currency_amount(seller_net,currency)))
         else:
             settled=settle_regular_order_atomic(x, "done")
             if settled == 2:
@@ -3808,7 +4301,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             if settled != 1:
                 edit(chat_id, msg_id, "⚠️ لم يتم تأكيد الطلب. تعذر تحديث الرصيد والطلب بأمان؛ لم يتم اعتماد أي تغيير."); return
         buyer_currency=str(x.get("buyer_currency") or "EGP")
-        send(str(x["uid"]), f"✅ <b>تم اكتمال طلبك!</b>\n\n🛒 {esc(x['name'])}\n💰 {esc(format_currency_amount(x['price'],buyer_currency))} اتخصمت من رصيدك\n\nللاستلام تواصل مع الدعم: {SUPPORT}")
+        send(str(x["uid"]), localize_telegram_payload(x["uid"], "✅ <b>تم اكتمال طلبك!</b>") + "\\n\\n🛒 " + esc(x["name"]) + "\\n💰 " + esc(format_currency_amount(x["price"],buyer_currency)) + " " + localize_telegram_payload(x["uid"], "اتخصمت من رصيدك") + "\\n\\n" + localize_telegram_payload(x["uid"], "للاستلام تواصل مع الدعم: ") + SUPPORT)
         edit(chat_id, msg_id, f"✅ تم تأكيد الطلب وخصم {esc(format_currency_amount(x['price'],buyer_currency))} من العميل {esc(x['uid'])}.")
     elif data.startswith("ao_no:"):
         order_ref=data[6:]; lst=get_list("hootpay:pending_orders")
@@ -3832,7 +4325,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 edit(chat_id, msg_id, "الطلب اتعالج بالفعل."); return
             if settled != 1:
                 edit(chat_id, msg_id, "⚠️ تعذر رفض الطلب واسترجاع المبلغ بأمان. لم يتم اعتماد أي تغيير؛ راجع اتصال Upstash وحالة الطلب."); return
-        send(str(x["uid"]), f"❌ <b>تم رفض طلبك</b>\n\n🛒 {esc(x['name'])}\n💰 {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))} رجعت لرصيدك\n\nتواصل مع الدعم لمعرفة السبب: {SUPPORT}")
+        send(str(x["uid"]), localize_telegram_payload(x["uid"], "❌ <b>تم رفض طلبك</b>") + "\\n\\n🛒 " + esc(x["name"]) + "\\n💰 " + esc(format_currency_amount(x["price"],x.get("buyer_currency","EGP"))) + " " + localize_telegram_payload(x["uid"], "رجعت لرصيدك") + "\\n\\n" + localize_telegram_payload(x["uid"], "تواصل مع الدعم لمعرفة السبب: ") + SUPPORT)
         edit(chat_id, msg_id, f"❌ تم رفض الطلب ورجعت الفلوس للعميل {esc(x['uid'])}.")
     elif data.startswith("acc_report:"):
         if chat_type!="private":
@@ -3841,7 +4334,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         result=report_marketplace_account_issue(uid,order_id)
         if result==1:
             order=next((x for x in get_list("hootpay:pending_orders") if str(x.get("oid"))==order_id),{})
-            send(ADMIN_ID,f"🚨 <b>بلاغ على حساب مباع</b>\nالحساب: {esc(order.get('name'))}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالطلب: <code>{esc(order_id)}</code>\nتم إيقاف التسوية التلقائية لحين مراجعة البلاغ.",[[{"text":"✅ إغلاق البلاغ واستكمال الضمان","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id}"}]])
+            send(ADMIN_ID,f"🚨 <b>بلاغ على حساب مباع</b>\nالحساب: {esc(order.get('name'))}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالطلب: <code>{esc(order_id)}</code>\nتم إيقاف التسوية التلقائية لحين مراجعة البلاغ.",[[{"text":"✅ إغلاق البلاغ واستكمال الضمان","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id}","style":"primary"}]])
             edit(chat_id,msg_id,"🚨 تم تسجيل بلاغك وإيقاف صرف مستحقات البائع. الإدارة ستراجع المشكلة وتتواصل معك.")
         elif result==2: edit(chat_id,msg_id,"تم تسجيل بلاغك بالفعل، ومستحقات البائع ما زالت موقوفة لحين المراجعة.")
         elif result==-5: edit(chat_id,msg_id,"انتهت مدة الضمان؛ تواصل مع الدعم إذا ظهرت مشكلة.")
@@ -3889,7 +4382,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             row.append({"text":f"{CAT_EMOJI.get(c,'📦')} {c} ({cnt})","callback_data":f"mcat:{c}"})
             if len(row)==2: kb.append(row); row=[]
         if row: kb.append(row)
-        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
+        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}])
         if not prods:
             edit(chat_id, msg_id, "🛠 <b>مفيش منتجات خالص - المتجر فاضي</b>", kb); return
         edit(chat_id, msg_id, "🛠 <b>إدارة المنتجات - اختر القسم:</b>\n\nهتشوف كل حساب لوحده ومين صاحبه.", kb)
@@ -3897,16 +4390,16 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         cat=data[5:]; prods=[x for x in get_products() if x["cat"]==cat]; kb=[]
         for p in prods:
             kb.append([{"text":f"{p['emoji']} {esc(p['name'])} - {esc(format_currency_amount(p['price'],p.get('price_currency','EGP')))} | {seller_label(p)}","callback_data":f"mprod:{p['id']}"}])
-        kb.append([{"text":"⬅ الأقسام","callback_data":"admin_manage"}])
+        kb.append([{"text":"⬅ الأقسام","callback_data":"admin_manage","style":"primary"}])
         edit(chat_id, msg_id, f"📂 <b>{esc(cat)}</b> - {len(prods)} منتج\n\nدوس على أي منتج عشان تحذفه أو تعدله:", kb)
     elif data.startswith("mprod:"):
         pid=data[6:]; p=next((x for x in get_products() if x["id"]==pid), None)
         if not p: edit(chat_id, msg_id, "المنتج مش موجود."); return
-        edit(chat_id, msg_id, product_card(p, show_admin=True), [
+        edit(chat_id, msg_id, product_card(p, show_admin=True, viewer_uid=uid), [
             [{"text":"🗑 حذف","callback_data":f"mdel:{pid}"}],
             [{"text":"💰 تعديل السعر","callback_data":f"medit_price:{pid}"},{"text":"📦 تعديل المخزون","callback_data":f"medit_stock:{pid}"}],
             [{"text":"✏ تعديل الاسم","callback_data":f"medit_name:{pid}"},{"text":"📝 تعديل الوصف","callback_data":f"medit_desc:{pid}"}],
-            [{"text":"⬅ رجوع","callback_data":f"mcat:{p['cat']}"}],
+            [{"text":"⬅ رجوع","callback_data":f"mcat:{p['cat']}","style":"primary"}],
         ])
     elif data.startswith("mdel:"):
         pid=data[5:]
@@ -3945,44 +4438,44 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if removed is None: edit(chat_id,msg_id,"⚠️ قاعدة البيانات غير متاحة. لم يتم حذف الحساب."); return
         if removed < 0: edit(chat_id,msg_id,"⚠️ لا يمكن حذف الحساب لوجود طلب شراء معلق عليه. عالج الطلب أولًا."); return
         if removed == 0: edit(chat_id,msg_id,"الحساب غير موجود أو تم حذفه بالفعل."); return
-        edit(chat_id,msg_id,"✅ تم حذف الحساب.",[[{"text":"إدارة حساب آخر","callback_data":"admin_account_manage"}],[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+        edit(chat_id,msg_id,"✅ تم حذف الحساب.",[[{"text":"إدارة حساب آخر","callback_data":"admin_account_manage"}],[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
     elif data=="admin_sell_scope_toggle":
         current = get_marketplace_selling_scope()
         target = 'egypt_only' if current == 'all' else 'all'
         if not save_marketplace_selling_scope(target):
-            edit(chat_id, msg_id, "⚠️ تعذر حفظ إعداد البيع في قاعدة البيانات. لم يتم تغيير الوضع.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+            edit(chat_id, msg_id, "⚠️ تعذر حفظ إعداد البيع في قاعدة البيانات. لم يتم تغيير الوضع.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
             return
         label = 'المصريون فقط' if target == 'egypt_only' else 'جميع الدول'
-        edit(chat_id, msg_id, f"✅ تم تغيير نطاق البيع إلى: <b>{label}</b>.\n\nنطاق السحب مستقل ويمكن تغييره من لوحة الأدمن. الشراء متاح للجميع.", [[{"text":"🔄 تغيير نطاق البيع مرة أخرى","callback_data":"admin_sell_scope_toggle"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+        edit(chat_id, msg_id, f"✅ تم تغيير نطاق البيع إلى: <b>{label}</b>.\n\nنطاق السحب مستقل ويمكن تغييره من لوحة الأدمن. الشراء متاح للجميع.", [[{"text":"🔄 تغيير نطاق البيع مرة أخرى","callback_data":"admin_sell_scope_toggle"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
     elif data=="admin_withdraw_scope_toggle":
         current = get_withdrawal_scope()
         target = 'egypt_only' if current == 'all' else 'all'
         if not save_withdrawal_scope(target):
-            edit(chat_id, msg_id, "⚠️ تعذر حفظ إعداد السحب في قاعدة البيانات. لم يتم تغيير الوضع.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+            edit(chat_id, msg_id, "⚠️ تعذر حفظ إعداد السحب في قاعدة البيانات. لم يتم تغيير الوضع.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
             return
         label = 'المصريون فقط' if target == 'egypt_only' else 'جميع المستخدمين'
         extra = "وسائل السحب الحالية (فودافون كاش واتصالات كاش) ما زالت بالجنيه المصري فقط؛ المحافظ الدولارية لن تتمكن من إرسال طلب سحب حتى إضافة وسيلة دولارية." if target == 'all' else "لن يظهر زر السحب إلا للمصريين أصحاب الدولة المؤكدة."
-        edit(chat_id, msg_id, f"✅ تم تغيير نطاق السحب إلى: <b>{label}</b>.\n\n{extra}\n\nسيتم تحديث قائمة المستخدم عند عرضها له من جديد.", [[{"text":"🔄 تغيير نطاق السحب مرة أخرى","callback_data":"admin_withdraw_scope_toggle"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+        edit(chat_id, msg_id, f"✅ تم تغيير نطاق السحب إلى: <b>{label}</b>.\n\n{extra}\n\nسيتم تحديث قائمة المستخدم عند عرضها له من جديد.", [[{"text":"🔄 تغيير نطاق السحب مرة أخرى","callback_data":"admin_withdraw_scope_toggle"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
     elif data=="admin_back": admin_panel(chat_id)
     elif data=="menu_my_products":
         products=get_seller_account_products(uid)
         if not products:
-            edit(chat_id,msg_id,"📦 <b>منتجاتي</b>\\nلم تعرض أي حساب للبيع حتى الآن.",[[{"text":"⬅ القائمة الرئيسية","callback_data":"menu_home"}]]); return
+            edit(chat_id,msg_id,"📦 <b>منتجاتي</b>\\nلم تعرض أي حساب للبيع حتى الآن.",[[{"text":"⬅ القائمة الرئيسية","callback_data":"menu_home","style":"primary"}]]); return
         keyboard=[]
         for product in products:
             code=str(product.get("account_code") or ("ACC-"+str(product.get("id",""))[-10:].upper()))
             keyboard.append([{"text":f"👤 {str(product.get('cat','حساب')).strip()} — {product_price_label(product,uid)} — {code}","callback_data":f"myacc_prod:{product['id']}"}])
-        keyboard.append([{"text":"⬅ القائمة الرئيسية","callback_data":"menu_home"}])
+        keyboard.append([{"text":"⬅ القائمة الرئيسية","callback_data":"menu_home","style":"primary"}])
         edit(chat_id,msg_id,f"📦 <b>منتجاتي</b>\\nالحسابات التي عرضتها للبيع ({len(products)}):",keyboard)
     elif data.startswith("myacc_prod:"):
         pid=data.split(":",1)[1]
         product=next((p for p in get_seller_account_products(uid) if str(p.get("id"))==pid),None)
         if not product:
-            edit(chat_id,msg_id,"الحساب غير موجود ضمن منتجاتك أو لم يعد متاحًا.",[[{"text":"⬅ منتجاتي","callback_data":"menu_my_products"}]]); return
+            edit(chat_id,msg_id,"الحساب غير موجود ضمن منتجاتك أو لم يعد متاحًا.",[[{"text":"⬅ منتجاتي","callback_data":"menu_my_products","style":"primary"}]]); return
         edit(chat_id,msg_id,account_product_card(product,uid),[
             [{"text":"✏️ تعديل الوصف","callback_data":f"myacc_edit:{pid}"}],
             [{"text":"🗑 حذف الحساب نهائيًا","callback_data":f"myacc_delete_confirm:{pid}"}],
-            [{"text":"⬅ منتجاتي","callback_data":"menu_my_products"}],
+            [{"text":"⬅ منتجاتي","callback_data":"menu_my_products","style":"primary"}],
         ])
     elif data.startswith("myacc_edit:"):
         pid=data.split(":",1)[1]
@@ -4027,13 +4520,13 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         keyboard = []
         for product in products:
             keyboard.append([{"text": f"👤 {category} — {product_price_label(product, uid)}", "callback_data": f"acc_prod:{product['id']}", "style":"primary"}])
-        keyboard.append([{"text":"⬅ أقسام الحسابات","callback_data":"menu_accounts"}])
+        keyboard.append([{"text":"⬅ أقسام الحسابات","callback_data":"menu_accounts","style":"primary"}])
         edit(chat_id, msg_id, f"👤 <b>حسابات {esc(category)}</b>\\nاختر حسابًا لعرض وصفه وسعره:", keyboard)
     elif data.startswith("acc_prod:"):
         pid = data.split(":", 1)[1]
         product = next((p for p in get_account_products() if str(p.get("id")) == pid), None)
         if not product:
-            edit(chat_id, msg_id, "الحساب غير متاح أو تم بيعه.", [[{"text":"⬅ أقسام الحسابات","callback_data":"menu_accounts"}]]); return
+            edit(chat_id, msg_id, "الحساب غير متاح أو تم بيعه.", [[{"text":"⬅ أقسام الحسابات","callback_data":"menu_accounts","style":"primary"}]]); return
         edit(chat_id, msg_id, account_product_card(product, uid), [
             [{"text":"🛒 شراء الحساب","callback_data":f"buy:{pid}","style":"success"}],
             [{"text":"⬅ رجوع للقسم","callback_data":f"acc_cat:{product['cat']}","style":"primary"}],
@@ -4094,7 +4587,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             elif scheduled=="uncertain":
                 send(ADMIN_ID,f"⚠️ نتيجة جدولة ضمان الحساب {esc(order.get('oid'))} غير مؤكدة.\\n🆔 <b>ID المشتري:</b> <code>{esc(order.get('uid','غير متاح'))}</code>\\n🆔 <b>ID البائع:</b> <code>{esc(order.get('seller','غير متاح'))}</code>\\nاضغط لإعادة الجدولة الآمنة أو تحقق من QStash.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
             edit(chat_id,msg_id,"✅ <b>تم شراء الحساب وحجز المبلغ في الضمان لمدة 24 ساعة.</b>\n\nبيانات الحساب أصبحت متاحة في «📋 طلباتي». يمكنك الإبلاغ عن مشكلة خلال مدة الضمان.")
-            send(str(order["seller"]),f"💰 تم بيع حسابك {esc(order['name'])}. مستحقاتك محجوزة لمدة 24 ساعة حتى انتهاء الضمان، والعمولة 10%.")
+            send(str(order["seller"]), localize_telegram_payload(order["seller"], "💰 تم بيع حسابك ") + esc(order["name"]) + ". " + localize_telegram_payload(order["seller"], "مستحقاتك محجوزة لمدة 24 ساعة حتى انتهاء الضمان، والعمولة 10%."))
             send(ADMIN_ID,f"🔐 <b>بيع حساب بضمان 24 ساعة</b>\nالحساب: {esc(order['name'])}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالمبلغ: {esc(format_currency_amount(order['price'],order.get('buyer_currency','EGP')))}\nينتهي الضمان: {esc(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime(order['escrow_until'])))}\nالطلب: <code>{esc(order['oid'])}</code>")
         else:
             edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\\n\\n🛒 {esc(order['name'])}\\n💰 {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
@@ -4191,7 +4684,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not item: edit(chat_id,msg_id,"الطلب اتعالج بالفعل أو لم يعد موجودًا."); return
         result=review_financial_atomic("topup",oid,action,str(item["uid"]))
         if result==1:
-            if action=="approve": send(str(item["uid"]),f"✅ تم شحن {esc(item['amount'])} ج")
+            if action=="approve": send(str(item["uid"]), localize_telegram_payload(item["uid"], "تم شحن ") + esc(item["amount"]) + ("ج" if telegram_language(item["uid"]) == "ar" else " EGP"))
             edit(chat_id,msg_id,"✅ تم اعتماد الشحن." if action=="approve" else "❌ تم رفض الشحن.")
         elif result==2: edit(chat_id,msg_id,"الطلب اتعالج بالفعل.")
         else: edit(chat_id,msg_id,"⚠️ تعذر معالجة طلب الشحن. لم يتم اعتماد أي تغيير.")
@@ -4218,8 +4711,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not item: edit(chat_id,msg_id,"الطلب اتعالج بالفعل أو لم يعد موجودًا."); return
         result=review_financial_atomic("withdraw",oid,action,str(item["uid"]))
         if result==1:
-            if action=="approve": send(str(item["uid"]),f"✅ تم قبول سحب {esc(item['amount'])} ج على {esc(item['method'])} - {esc(item['number'])}")
-            else: send(str(item["uid"]),"❌ تم رفض السحب وإرجاع المبلغ إلى أرباحك المتاحة.")
+            if action=="approve": send(str(item["uid"]), localize_telegram_payload(item["uid"], "تم قبول سحب ") + esc(item["amount"]) + ("ج " if telegram_language(item["uid"]) == "ar" else " EGP ") + localize_telegram_payload(item["uid"], "على") + " " + esc(item["method"]) + " - " + esc(item["number"]))
+            else: send(str(item["uid"]), localize_telegram_payload(item["uid"], "❌ تم رفض السحب وإرجاع المبلغ إلى أرباحك المتاحة."))
             edit(chat_id,msg_id,"✅ تم اعتماد السحب." if action=="approve" else "❌ تم رفض السحب وإرجاع الرصيد.")
         elif result==2: edit(chat_id,msg_id,"الطلب اتعالج بالفعل.")
         else: edit(chat_id,msg_id,"⚠️ تعذر معالجة طلب السحب. لم يتم اعتماد أي تغيير.")
@@ -4242,7 +4735,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     if text in ("📦 منتجاتي","منتجاتي"):
         products=get_seller_account_products(uid)
         if not products:
-            send(chat_id,"📦 <b>منتجاتي</b>\\nلم تعرض أي حساب للبيع حتى الآن."); return
+            send(chat_id, localize_telegram_payload(uid, "📦 <b>منتجاتي</b>") + "\\n" + localize_telegram_payload(uid, "لم تعرض أي حساب للبيع حتى الآن.")); return
         keyboard=[]
         for product in products:
             code=str(product.get("account_code") or ("ACC-"+str(product.get("id",""))[-10:].upper()))
@@ -4276,7 +4769,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
                 if x.get("account_sale"):
                     state=("بلاغ قيد المراجعة" if x.get("escrow_status")=="disputed" else ("انتهت مدة الضمان - جارٍ اعتماد البيع" if int(x.get("escrow_until") or 0)<=int(time.time()) else "ضمان 24 ساعة"))
                     txt+=f"🔐 <b>{esc(x.get('name'))}</b> — {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}\nالحالة: {state}\nكود الحساب: <code>{esc(x.get('account_code',''))}</code>"
-                    txt+=account_delivery_text(x)
+                    txt+=account_delivery_text(x, uid)
                     if x.get("escrow_status")=="held" and int(x.get("escrow_until") or 0)>int(time.time()):
                         remaining=max(0,int(x["escrow_until"])-int(time.time()))
                         txt+=f"\n⏳ متبقي تقريبًا: {remaining//3600} ساعة و{(remaining%3600)//60} دقيقة\n"
@@ -4291,7 +4784,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             for o in u["orders"]:
                 txt+=f"- {esc(o['name'])} - {esc(format_currency_amount(o['price'],o.get('currency',u.get('wallet_currency') or 'EGP')))}\n"
                 if o.get("account_sale"):
-                    txt+=f"كود الحساب: <code>{esc(o.get('account_code',''))}</code>{account_delivery_text(o)}\n"
+                    txt+=f"كود الحساب: <code>{esc(o.get('account_code',''))}</code>{account_delivery_text(o, uid)}\n"
         if bp_history:
             txt+="📚 <b>سجل BoomPay:</b>\n"+"\n".join([f"- {esc(x.get('name'))} - {esc(format_currency_amount(x.get('price',0),x.get('price_currency','EGP')))} — {'مكتمل' if x.get('status')=='completed' else 'مرفوض/مسترجع'}" for x in bp_history])+"\n"
             for completed in bp_history:
@@ -4594,7 +5087,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         if not prods: send(chat_id, f"مفيش منتجات للمستخدم {esc(target)}"); return
         send(chat_id, f"🔍 لقيت {len(prods)} منتج للمستخدم {esc(target)}:")
         for p in prods:
-            send(chat_id, product_card(p, show_admin=True), [[{"text":"🗑 حذف","callback_data":f"mdel:{p['id']}"},{"text":"✏ تعديل","callback_data":f"mprod:{p['id']}"}]])
+            send(chat_id, product_card(p, show_admin=True, viewer_uid=uid), [[{"text":"🗑 حذف","callback_data":f"mdel:{p['id']}"},{"text":"✏ تعديل","callback_data":f"mprod:{p['id']}"}]])
         return
     if step=="admin_min_topup":
         if not is_admin(uid):
@@ -4608,7 +5101,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         if amount is None or not save_minimum_topup(currency, amount):
             send(chat_id, "❌ المبلغ غير صالح أو تعذر حفظه. ابعت رقمًا أكبر من صفر، بحد أقصى 1,000,000,000."); return
         clear_state(uid)
-        send(chat_id, f"✅ تم تحديث الحد الأدنى للشحن إلى <b>{format_currency_amount(amount, currency)}</b>.", [[{"text":"💳 إعدادات الحد الأدنى","callback_data":"admin_topup_limits"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+        send(chat_id, f"✅ تم تحديث الحد الأدنى للشحن إلى <b>{format_currency_amount(amount, currency)}</b>.", [[{"text":"💳 إعدادات الحد الأدنى","callback_data":"admin_topup_limits"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
         return
     if step=="topup_amount":
         if get_user_currency(uid) != "EGP":
@@ -4740,7 +5233,7 @@ def localized_product_action_labels(uid, product):
     """Build per-viewer product button labels using Telegram language and wallet currency."""
     try:
         user = get_user(str(uid))
-        language = str(user.get("telegram_language_code") or "en").lower().split("-", 1)[0]
+        language = telegram_language(uid)
     except Exception:
         language = "en"
     labels = {
@@ -4846,25 +5339,48 @@ def can_user_sell(uid):
 
 def country_confirmation_page():
     return '''<!doctype html>
-<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark"><title>تأكيد دولة حسابك</title>
+<html lang="en" dir="ltr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark"><title>Confirm your country</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#030914;color:#f8fafc;font-family:Arial,Tahoma,sans-serif}body{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 16px}.card{width:min(100%,730px);min-height:min(920px,calc(100vh - 48px));display:flex;flex-direction:column;justify-content:center;padding:clamp(28px,7vw,64px);border:1px solid #536174;border-radius:54px;background:#202c3c;text-align:center;box-shadow:0 20px 70px #0005}.globe{font-size:104px;line-height:1.2;margin-bottom:28px}.title{font-size:clamp(30px,5vw,48px);font-weight:700;margin:0 0 48px}.desc{font-size:clamp(20px,3.2vw,30px);line-height:1.9;color:#c5ced9;margin:0 0 34px}.country{font-size:22px;font-weight:700;margin:0 0 34px;color:#fff}button{border:0;border-radius:28px;background:#ffbf20;color:#101827;font-size:clamp(22px,3.5vw,30px);font-weight:700;padding:25px 16px;width:100%;min-height:112px;cursor:pointer}button:disabled{opacity:.55;cursor:wait}.status{min-height:30px;color:#f6d47b;margin:20px 0 0;font-size:16px}@media(max-height:720px){.card{min-height:0;padding:24px;border-radius:32px}.globe{font-size:68px;margin-bottom:10px}.title{margin-bottom:18px}.desc{margin-bottom:16px;line-height:1.55}button{min-height:76px;padding:16px}}</style></head>
-<body><main class="card"><div class="globe">🌍</div><h1 class="title">تأكيد دولة حسابك</h1><p class="desc">اضغط على الزر لتأكيد الدولة تلقائيًا وتحديد عملة محفظتك الصحيحة قبل عرض الخدمات ووسائل الدفع.</p><div class="country" id="country">جارٍ تحديد الدولة تلقائيًا...</div><button id="confirm" disabled>تأكيد ومتابعة</button><div class="status" id="status">يرجى الانتظار لحظات.</div></main>
-<script>(function(){const tg=window.Telegram&&window.Telegram.WebApp;if(tg){tg.ready();tg.expand()}const button=document.getElementById('confirm'),label=document.getElementById('country'),status=document.getElementById('status');let detected=null;const names=new Intl.DisplayNames(['ar'],{type:'region'});async function detect(){try{let data=null;try{const response=await fetch('https://ipapi.co/json/',{cache:'no-store'});if(response.ok)data=await response.json()}catch(e){}if(!data||!data.country_code){const response=await fetch('https://ipwho.is/',{cache:'no-store'});if(!response.ok)throw Error('geo');const fallback=await response.json();if(!fallback.success)throw Error('geo');data={country_code:fallback.country_code,currency:fallback.currency&&fallback.currency.code,country_name:fallback.country}}const code=String(data.country_code||'').toUpperCase(),currency=String(data.currency||'').toUpperCase();if(!/^[A-Z]{2}$/.test(code)||!/^[A-Z]{3}$/.test(currency))throw Error('invalid');detected={country_code:code,country_name:names.of(code)||data.country_name||code,currency};label.textContent='الدولة المحددة: '+detected.country_name+' ('+currency+')';status.textContent='راجع الدولة ثم اضغط على تأكيد ومتابعة.';button.disabled=false}catch(e){label.textContent='تعذر تحديد الدولة تلقائيًا';status.textContent='تعذر تحديد الدولة من خدمات الموقع. أعد تحميل الصفحة وحاول مرة أخرى.'}}button.addEventListener('click',async function(){if(!detected){status.textContent='لم نتمكن من تحديد الدولة. أعد تحميل الصفحة وحاول مرة أخرى.';return}if(!tg||!tg.initData){status.textContent='افتح الصفحة من داخل بوت Hoot Pay في تيليجرام.';return}button.disabled=true;status.textContent='جارٍ حفظ الدولة...';try{const response=await fetch('/country-confirmation',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({init_data:tg.initData,country_code:detected.country_code,country_name:detected.country_name,currency:detected.currency})});const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.message||'save_failed');document.querySelector('.title').textContent='تم تأكيد دولتك بنجاح';status.textContent='تم حفظ الدولة وعملة حسابك. يمكنك العودة إلى البوت والمتابعة.';button.textContent='تم التأكيد ✓';if(tg.HapticFeedback)tg.HapticFeedback.notificationOccurred('success');setTimeout(()=>{try{tg.close()}catch(e){}},1800)}catch(e){button.disabled=false;status.textContent=e.message==='save_failed'?'تعذر حفظ بيانات الدولة. حاول مرة أخرى.':'حدث خطأ أثناء التأكيد. حاول مرة أخرى.'}});detect()})();</script></body></html>'''
-
+<body><main class="card"><div class="globe">🌍</div><h1 class="title" id="pageTitle">Confirm your country</h1><p class="desc" id="pageDesc">Confirm your country to set the correct wallet currency before using services and payment methods.</p><div class="country" id="country">Detecting your country...</div><button id="confirm" disabled>Confirm and continue</button><div class="status" id="status">Please wait a moment.</div></main>
+<script>(function(){
+const tg=window.Telegram&&window.Telegram.WebApp;if(tg){tg.ready();tg.expand()}
+const raw=(tg&&tg.initDataUnsafe&&tg.initDataUnsafe.user&&tg.initDataUnsafe.user.language_code)||"en";
+const requested=String(raw).toLowerCase().split("-")[0];
+const translations={
+ar:{title:"تأكيد دولة حسابك",desc:"أكد دولتك لتحديد عملة محفظتك الصحيحة قبل استخدام الخدمات ووسائل الدفع.",detecting:"جارٍ تحديد الدولة تلقائيًا...",confirm:"تأكيد ومتابعة",wait:"يرجى الانتظار لحظات.",detected:"الدولة المحددة: ",review:"راجع الدولة ثم اضغط على تأكيد ومتابعة.",detectFail:"تعذر تحديد الدولة تلقائيًا",detectError:"تعذر تحديد الدولة من خدمات الموقع. أعد تحميل الصفحة وحاول مرة أخرى.",notDetected:"لم نتمكن من تحديد الدولة. أعد تحميل الصفحة وحاول مرة أخرى.",openInBot:"افتح الصفحة من داخل بوت Hoot Pay في تيليجرام.",saving:"جارٍ حفظ الدولة...",successTitle:"تم تأكيد دولتك بنجاح",success:"تم حفظ الدولة وعملة حسابك. يمكنك العودة إلى البوت والمتابعة.",done:"تم التأكيد ✓",saveFail:"تعذر حفظ بيانات الدولة. حاول مرة أخرى.",error:"حدث خطأ أثناء التأكيد. حاول مرة أخرى."},
+en:{title:"Confirm your country",desc:"Confirm your country to set the correct wallet currency before using services and payment methods.",detecting:"Detecting your country...",confirm:"Confirm and continue",wait:"Please wait a moment.",detected:"Detected country: ",review:"Review the country, then tap Confirm and continue.",detectFail:"Could not detect your country",detectError:"Location services could not detect your country. Reload the page and try again.",notDetected:"Your country could not be detected. Reload the page and try again.",openInBot:"Open this page from the Hoot Pay bot in Telegram.",saving:"Saving your country...",successTitle:"Your country was confirmed",success:"Your country and wallet currency have been saved. You can return to the bot and continue.",done:"Confirmed ✓",saveFail:"Could not save your country details. Please try again.",error:"An error occurred during confirmation. Please try again."},
+fr:{title:"Confirmez votre pays",desc:"Confirmez votre pays afin de définir la devise correcte de votre portefeuille avant d’utiliser les services et moyens de paiement.",detecting:"Détection de votre pays...",confirm:"Confirmer et continuer",wait:"Veuillez patienter.",detected:"Pays détecté : ",review:"Vérifiez le pays, puis appuyez sur Confirmer et continuer.",detectFail:"Impossible de détecter votre pays",detectError:"Les services de localisation n’ont pas pu détecter votre pays. Rechargez la page et réessayez.",notDetected:"Votre pays n’a pas pu être détecté. Rechargez la page et réessayez.",openInBot:"Ouvrez cette page depuis le bot Hoot Pay dans Telegram.",saving:"Enregistrement de votre pays...",successTitle:"Votre pays a été confirmé",success:"Votre pays et la devise de votre portefeuille ont été enregistrés. Vous pouvez retourner au bot.",done:"Confirmé ✓",saveFail:"Impossible d’enregistrer votre pays. Veuillez réessayer.",error:"Une erreur s’est produite. Veuillez réessayer."},
+de:{title:"Land bestätigen",desc:"Bestätige dein Land, damit vor der Nutzung der Dienste und Zahlungsmethoden die richtige Wallet-Währung eingestellt wird.",detecting:"Land wird erkannt...",confirm:"Bestätigen und fortfahren",wait:"Bitte einen Moment warten.",detected:"Erkanntes Land: ",review:"Prüfe das Land und tippe dann auf Bestätigen und fortfahren.",detectFail:"Land konnte nicht erkannt werden",detectError:"Der Standortdienst konnte dein Land nicht erkennen. Lade die Seite neu und versuche es erneut.",notDetected:"Dein Land konnte nicht erkannt werden. Lade die Seite neu und versuche es erneut.",openInBot:"Öffne diese Seite über den Hoot Pay Bot in Telegram.",saving:"Land wird gespeichert...",successTitle:"Dein Land wurde bestätigt",success:"Dein Land und deine Wallet-Währung wurden gespeichert. Du kannst zum Bot zurückkehren.",done:"Bestätigt ✓",saveFail:"Deine Angaben konnten nicht gespeichert werden. Bitte versuche es erneut.",error:"Bei der Bestätigung ist ein Fehler aufgetreten. Bitte versuche es erneut."},
+es:{title:"Confirma tu país",desc:"Confirma tu país para establecer la moneda correcta de tu billetera antes de usar los servicios y métodos de pago.",detecting:"Detectando tu país...",confirm:"Confirmar y continuar",wait:"Espera un momento.",detected:"País detectado: ",review:"Revisa el país y pulsa Confirmar y continuar.",detectFail:"No se pudo detectar tu país",detectError:"Los servicios de ubicación no pudieron detectar tu país. Recarga la página e inténtalo de nuevo.",notDetected:"No se pudo detectar tu país. Recarga la página e inténtalo de nuevo.",openInBot:"Abre esta página desde el bot Hoot Pay en Telegram.",saving:"Guardando tu país...",successTitle:"Tu país se ha confirmado",success:"Se guardaron tu país y la moneda de tu billetera. Puedes volver al bot.",done:"Confirmado ✓",saveFail:"No se pudieron guardar los datos de tu país. Inténtalo de nuevo.",error:"Se produjo un error durante la confirmación. Inténtalo de nuevo."},
+tr:{title:"Ülkenizi onaylayın",desc:"Hizmetleri ve ödeme yöntemlerini kullanmadan önce cüzdan para biriminizi doğru ayarlamak için ülkenizi onaylayın.",detecting:"Ülkeniz algılanıyor...",confirm:"Onayla ve devam et",wait:"Lütfen bekleyin.",detected:"Algılanan ülke: ",review:"Ülkeyi kontrol edin ve Onayla ve devam et düğmesine dokunun.",detectFail:"Ülkeniz algılanamadı",detectError:"Konum hizmetleri ülkenizi algılayamadı. Sayfayı yenileyip tekrar deneyin.",notDetected:"Ülkeniz belirlenemedi. Sayfayı yenileyip tekrar deneyin.",openInBot:"Bu sayfayı Telegram'daki Hoot Pay botundan açın.",saving:"Ülkeniz kaydediliyor...",successTitle:"Ülkeniz onaylandı",success:"Ülkeniz ve cüzdan para biriminiz kaydedildi. Bota dönebilirsiniz.",done:"Onaylandı ✓",saveFail:"Ülke bilgileriniz kaydedilemedi. Lütfen tekrar deneyin.",error:"Onaylama sırasında hata oluştu. Lütfen tekrar deneyin."},
+pt:{title:"Confirme seu país",desc:"Confirme seu país para definir a moeda correta da carteira antes de usar os serviços e métodos de pagamento.",detecting:"Detectando seu país...",confirm:"Confirmar e continuar",wait:"Aguarde um momento.",detected:"País detectado: ",review:"Confira o país e toque em Confirmar e continuar.",detectFail:"Não foi possível detectar seu país",detectError:"Os serviços de localização não conseguiram detectar seu país. Recarregue a página e tente novamente.",notDetected:"Não foi possível detectar seu país. Recarregue a página e tente novamente.",openInBot:"Abra esta página pelo bot Hoot Pay no Telegram.",saving:"Salvando seu país...",successTitle:"Seu país foi confirmado",success:"Seu país e a moeda da carteira foram salvos. Você pode voltar ao bot.",done:"Confirmado ✓",saveFail:"Não foi possível salvar os dados do país. Tente novamente.",error:"Ocorreu um erro durante a confirmação. Tente novamente."},
+ru:{title:"Подтвердите страну",desc:"Подтвердите страну, чтобы установить правильную валюту кошелька перед использованием услуг и способов оплаты.",detecting:"Определяем вашу страну...",confirm:"Подтвердить и продолжить",wait:"Пожалуйста, подождите.",detected:"Определённая страна: ",review:"Проверьте страну и нажмите «Подтвердить и продолжить».",detectFail:"Не удалось определить страну",detectError:"Службы определения местоположения не смогли определить страну. Перезагрузите страницу и попробуйте снова.",notDetected:"Не удалось определить страну. Перезагрузите страницу и попробуйте снова.",openInBot:"Откройте эту страницу через бота Hoot Pay в Telegram.",saving:"Сохраняем вашу страну...",successTitle:"Страна подтверждена",success:"Страна и валюта кошелька сохранены. Вы можете вернуться в бот.",done:"Подтверждено ✓",saveFail:"Не удалось сохранить данные страны. Попробуйте ещё раз.",error:"При подтверждении произошла ошибка. Попробуйте ещё раз."}
+};
+const language=translations[requested]?requested:"en",t=translations[language];
+document.documentElement.lang=language;document.documentElement.dir=language==="ar"?"rtl":"ltr";
+document.title=t.title;document.getElementById("pageTitle").textContent=t.title;document.getElementById("pageDesc").textContent=t.desc;
+const button=document.getElementById("confirm"),label=document.getElementById("country"),status=document.getElementById("status");label.textContent=t.detecting;button.textContent=t.confirm;status.textContent=t.wait;
+let detected=null;const names=new Intl.DisplayNames([language],{type:"region"});
+async function detect(){try{let data=null;try{const response=await fetch("https://ipapi.co/json/",{cache:"no-store"});if(response.ok)data=await response.json()}catch(e){}if(!data||!data.country_code){const response=await fetch("https://ipwho.is/",{cache:"no-store"});if(!response.ok)throw Error("geo");const fallback=await response.json();if(!fallback.success)throw Error("geo");data={country_code:fallback.country_code,currency:fallback.currency&&fallback.currency.code,country_name:fallback.country}}const code=String(data.country_code||"").toUpperCase(),currency=String(data.currency||"").toUpperCase();if(!/^[A-Z]{2}$/.test(code)||!/^[A-Z]{3}$/.test(currency))throw Error("invalid");detected={country_code:code,country_name:names.of(code)||data.country_name||code,currency};label.textContent=t.detected+detected.country_name+" ("+currency+")";status.textContent=t.review;button.disabled=false}catch(e){label.textContent=t.detectFail;status.textContent=t.detectError}}
+button.addEventListener("click",async function(){if(!detected){status.textContent=t.notDetected;return}if(!tg||!tg.initData){status.textContent=t.openInBot;return}button.disabled=true;status.textContent=t.saving;try{const response=await fetch("/country-confirmation",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({init_data:tg.initData,country_code:detected.country_code,country_name:detected.country_name,currency:detected.currency})});const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.message||"save_failed");document.querySelector(".title").textContent=t.successTitle;status.textContent=t.success;button.textContent=t.done;if(tg.HapticFeedback)tg.HapticFeedback.notificationOccurred("success");setTimeout(()=>{try{tg.close()}catch(e){}},1800)}catch(e){button.disabled=false;status.textContent=e.message==="save_failed"?t.saveFail:t.error}});detect()
+})();</script></body></html>'''
+ 
 def send_country_prompt(chat_id):
     url = os.getenv('COUNTRY_WEBAPP_URL', '').strip() or ((request.host_url or '').rstrip('/') + '/country-confirmation')
     parsed = urlsplit(url)
     if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
-        send(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>\n\nرابط صفحة التأكيد غير مضبوط. يرجى التواصل مع الدعم.')
+        send(chat_id, localize_telegram_payload(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>') + "\\n\\n" + localize_telegram_payload(chat_id, 'رابط صفحة التأكيد غير مضبوط. يرجى التواصل مع الدعم.'))
         return
-    send(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>\n\nتأكيد الدولة مطلوب مرة واحدة فقط. اضغط الزر لفتح صفحة التأكيد، وبعد نجاح الحفظ ستتمكن من استخدام البوت بشكل طبيعي.', [[{'text':'🌍 تأكيد الدولة والمتابعة','web_app':{'url':url}}]])
+    prompt = (localize_telegram_payload(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>') + "\\n\\n"
+              + localize_telegram_payload(chat_id, 'تأكيد الدولة مطلوب مرة واحدة فقط. اضغط الزر لفتح صفحة التأكيد، وبعد نجاح الحفظ ستتمكن من استخدام البوت بشكل طبيعي.'))
+    button = localize_telegram_payload(chat_id, '🌍 تأكيد الدولة والمتابعة')
+    send(chat_id, prompt, [[{'text':button,'web_app':{'url':url}}]])
 
 def process_country_webapp_message(uid, chat_id, message):
     # Legacy Telegram WebAppData does not carry a trustworthy end-user IP country.
     # Never accept a country code supplied by the client through this webhook path.
-    send(chat_id, '🔒 تأكيد الدولة متاح فقط من صفحة التأكيد الآمنة داخل البوت. افتح زر تأكيد الدولة وحاول مرة أخرى.')
-
+    send(chat_id, localize_telegram_payload(chat_id, '🔒 تأكيد الدولة متاح فقط من صفحة التأكيد الآمنة داخل البوت. افتح زر تأكيد الدولة وحاول مرة أخرى.'))
 
 def get_user(uid):
     u = db_get(f"hootpay:user:{uid}", None)
@@ -5212,8 +5728,8 @@ def process_marketplace_account_escrow_order(order_id, now=None):
     gross=round(float(order.get("seller_gross",order.get("price",0))),2)
     currency=str(order.get("seller_currency") or "EGP")
     rate=float(order.get("commission_rate",10)); fee=round(gross*rate/100,2); net=round(gross-fee,2)
-    send(str(order["uid"]),f"✅ انتهت مدة ضمان حساب {esc(order.get('name'))} بنجاح، وتم اعتماد الطلب.")
-    send(str(order["seller"]),f"💰 انتهى ضمان بيع {esc(order.get('name'))}.\nالسعر: {esc(format_currency_amount(gross,currency))}\nالعمولة ({rate:g}%): {esc(format_currency_amount(fee,currency))}\nصافي أرباحك المضافة: {esc(format_currency_amount(net,currency))}")
+    send(str(order["uid"]), localize_telegram_payload(order["uid"], "انتهت مدة ضمان حساب ") + esc(order.get("name")) + localize_telegram_payload(order["uid"], " بنجاح، وتم اعتماد الطلب."))
+    send(str(order["seller"]), localize_telegram_payload(order["seller"], "💰 انتهى ضمان بيع ") + esc(order.get("name")) + "\\n" + localize_telegram_payload(order["seller"], "السعر: ") + esc(format_currency_amount(gross,currency)) + "\\n" + localize_telegram_payload(order["seller"], "العمولة (") + f"{rate:g}%): " + esc(format_currency_amount(fee,currency)) + "\\n" + localize_telegram_payload(order["seller"], "صافي أرباحك المضافة: ") + esc(format_currency_amount(net,currency)))
     return {"ok":True,"status":"released","seller_net":net}
 
 
@@ -5538,6 +6054,25 @@ for _,existing in ipairs(list) do
 end
 table.insert(list,item)
 redis.call('SET',KEYS[1],cjson.encode(list))
+
+local uid=tostring(item.uid or '')
+if uid ~= '' then
+    local history_key='hootpay:financial:history:' .. uid
+    local history_raw=redis.call('GET',history_key)
+    local history={}
+    if history_raw then
+        local ok,decoded=pcall(cjson.decode,history_raw)
+        if ok and type(decoded)=='table' then history=decoded end
+    end
+    table.insert(history,{
+        uid=uid,oid=tostring(item.oid or ''),kind='topup',
+        amount=amount,currency=currency,method=tostring(item.method or ''),
+        status='pending',created_at=item.created_at or item.time
+    })
+    while #history > 50 do table.remove(history,1) end
+    redis.call('SET',history_key,cjson.encode(history))
+end
+
 return 1
 """
 
@@ -5571,6 +6106,25 @@ table.insert(list,item)
 user.earnings=math.floor((earnings-amount)*100+0.5)/100
 redis.call('SET',KEYS[1],cjson.encode(user))
 redis.call('SET',KEYS[2],cjson.encode(list))
+
+local uid=tostring(item.uid or '')
+if uid ~= '' then
+    local history_key='hootpay:financial:history:' .. uid
+    local history_raw=redis.call('GET',history_key)
+    local history={}
+    if history_raw then
+        local ok,decoded=pcall(cjson.decode,history_raw)
+        if ok and type(decoded)=='table' then history=decoded end
+    end
+    table.insert(history,{
+        uid=uid,oid=tostring(item.oid or ''),kind='withdraw',
+        amount=amount,currency=string.upper(tostring(item.currency or item.price_currency or user.wallet_currency or 'EGP')),method=tostring(item.method or ''),
+        status='pending',created_at=item.created_at or item.time
+    })
+    while #history > 50 do table.remove(history,1) end
+    redis.call('SET',history_key,cjson.encode(history))
+end
+
 return 1
 """
 
@@ -5608,6 +6162,35 @@ end
 table.remove(list,idx)
 redis.call('SET',KEYS[2],cjson.encode(list))
 redis.call('SET',KEYS[1],action)
+
+local uid=tostring(item.uid or '')
+if uid ~= '' then
+    local history_key='hootpay:financial:history:' .. uid
+    local history_raw=redis.call('GET',history_key)
+    local history={}
+    if history_raw then
+        local ok,decoded=pcall(cjson.decode,history_raw)
+        if ok and type(decoded)=='table' then history=decoded end
+    end
+    local record=nil
+    for _,candidate in ipairs(history) do
+        if tostring(candidate.oid or '')==tostring(item.oid or '') then record=candidate break end
+    end
+    if not record then
+        record={
+            uid=uid,oid=tostring(item.oid or ''),kind=ARGV[3],
+            amount=tonumber(item.amount) or 0,
+            currency=string.upper(tostring(item.currency or item.price_currency or 'EGP')),
+            method=tostring(item.method or ''),
+            created_at=item.created_at or item.time
+        }
+        table.insert(history,record)
+    end
+    record.status=action=='approve' and 'approved' or 'rejected'
+    while #history > 50 do table.remove(history,1) end
+    redis.call('SET',history_key,cjson.encode(history))
+end
+
 return 1
 """
 
@@ -6789,17 +7372,19 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None
                     "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}"}])
     navigation = []
     if page > 0:
-        navigation.append({"text":"⬅️ السابقة","callback_data":f"bp_cat_page:{page - 1}:{version}:{category or 'all'}"})
+        navigation.append({"text":"⬅️ السابقة","callback_data":f"bp_cat_page:{page - 1}:{version}:{category or 'all'}","style":"primary"})
     if page + 1 < page_count:
         navigation.append({"text":"التالي ➡️","callback_data":f"bp_cat_page:{page + 1}:{version}:{category or 'all'}"})
     if category and category != "all":
-        navigation.append({"text":"📂 الأقسام","callback_data":"menu_shop"})
+        navigation.append({"text":"📂 الأقسام","callback_data":"menu_shop","style":"primary"})
     if navigation:
         kb.append(navigation)
     return kb
 
 def tg(m,d):
     try:
+        d = localize_telegram_payload(d.get('chat_id', d.get('user_id', '')), d)
+        d = normalize_telegram_payload(d)
         response = requests.post(f"{API}/{m}", json=d, timeout=10)
         if not response.ok:
             return False
@@ -6849,6 +7434,12 @@ def user_notifications_key(uid):
 def get_user_notifications(uid):
     value = db_get(user_notifications_key(uid), [])
     return value if isinstance(value, list) else []
+
+def unread_user_notification_count(uid):
+    return sum(
+        1 for item in get_user_notifications(uid)
+        if isinstance(item, dict) and item.get("read") is not True
+    )
 
 def add_user_notification(uid, message, sender_uid=None):
     if not redis or REDIS_DOWN:
@@ -6903,11 +7494,14 @@ def show_user_notifications(chat_id, uid, page=0, message_id=None):
     start = page * page_size
     visible = notifications[start:start + page_size]
     if not visible:
-        body = "🔔 <b>صندوق الإشعارات</b>\\n\\nلا توجد إشعارات حتى الآن."
+        body = (localize_telegram_payload(uid, "🔔 <b>صندوق الإشعارات</b>")
+                + "\\n\\n" + localize_telegram_payload(uid, "لا توجد إشعارات حتى الآن."))
         keyboard = [[{"text": "⬅ لوحة الأدمن" if is_admin(uid) else "🏠 القائمة", "callback_data": "admin_back" if is_admin(uid) else "notifications_close"}]]
     else:
-        unread = sum(1 for item in notifications if isinstance(item, dict) and not item.get("read"))
-        body = f"🔔 <b>إشعاراتك</b> — غير المقروء: {unread}\\nاختر إشعارًا لعرضه:"
+        unread = unread_user_notification_count(uid)
+        body = (localize_telegram_payload(uid, "🔔 <b>إشعاراتك</b>") + " — "
+                + localize_telegram_payload(uid, "غير المقروء: ") + str(unread)
+                + "\\n" + localize_telegram_payload(uid, "اختر إشعارًا لعرضه:"))
         keyboard = []
         for item in visible:
             if not isinstance(item, dict):
@@ -6921,7 +7515,7 @@ def show_user_notifications(chat_id, uid, page=0, message_id=None):
                               "callback_data": f"notification_view:{item.get('id','')}:{page}"}])
         nav = []
         if page > 0:
-            nav.append({"text": "⬅️ الأحدث", "callback_data": f"notifications_page:{page - 1}"})
+            nav.append({"text": "⬅️ الأحدث", "callback_data": f"notifications_page:{page - 1}","style":"primary"})
         if page + 1 < page_count:
             nav.append({"text": "الأقدم ➡️", "callback_data": f"notifications_page:{page + 1}"})
         if nav:
@@ -6938,23 +7532,31 @@ def show_user_notification(chat_id, uid, notification_id, page=0, message_id=Non
     if not item:
         text_value = "⚠️ الإشعار غير موجود أو تم حذفه."
         if message_id is not None:
-            edit(chat_id, message_id, text_value, [[{"text": "⬅ الإشعارات", "callback_data": f"notifications_page:{page}"}]])
+            edit(chat_id, message_id, text_value, [[{"text": "⬅ الإشعارات", "callback_data": f"notifications_page:{page}","style":"primary"}]])
         else:
-            send(chat_id, text_value, [[{"text": "⬅ الإشعارات", "callback_data": f"notifications_page:{page}"}]])
+            send(chat_id, text_value, [[{"text": "⬅ الإشعارات", "callback_data": f"notifications_page:{page}","style":"primary"}]])
         return
+    marked_read = False
     if not item.get("read"):
-        mark_user_notification_read(uid, notification_id)
+        marked_read = mark_user_notification_read(uid, notification_id)
     stamp = int(item.get("created_at") or 0)
     date_label = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(stamp)) if stamp > 0 else "وقت غير محدد"
-    body = "🔔 <b>رسالة من إدارة Hoot Pay</b>\\n" + esc(date_label) + "\\n\\n" + esc(item.get("message", ""))
-    keyboard = [[{"text": "⬅️ رجوع للإشعارات", "callback_data": f"notifications_page:{page}"}]]
+    body = (localize_telegram_payload(uid, "🔔 <b>رسالة من إدارة Hoot Pay</b>")
+            + "\\n" + esc(date_label) + "\\n\\n" + esc(item.get("message", "")))
+    keyboard = [[{"text": "⬅️ رجوع للإشعارات", "callback_data": f"notifications_page:{page}","style":"primary"}]]
     if message_id is not None:
         edit(chat_id, message_id, body, keyboard)
+        if marked_read:
+            send(chat_id, "✅ تم تحديث حالة الإشعار.")
     else:
         send(chat_id, body, keyboard)
 
 def bottom_keyboard(uid):
-    rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":"🔔 إشعاراتي"}],[{"text":"👤 الحسابات"},{"text":"📦 منتجاتي"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"}],[{"text":"💸 بيع"},{"text":"➕ شحن"}]]
+    unread = unread_user_notification_count(uid)
+    notification_base = localize_telegram_payload(uid, "🔔 إشعاراتي")
+    notification_label = f"{notification_base} ({unread})" if unread > 0 else notification_base
+    rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":notification_label}],[{"text":"👤 الحسابات"},{"text":"📦 منتجاتي"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"}]]
+    rows.append([{"text":"💸 بيع"},{"text":"➕ شحن"}] if can_user_sell(uid) else [{"text":"➕ شحن"}])
     if can_access_withdrawal(uid):
         rows[-1].append({"text":"🏧 سحب"})
     rows[-1].append({"text":"🆘 الدعم"})
@@ -7010,20 +7612,21 @@ def accounts_categories_kb():
         if len(row) == 2:
             keyboard.append(row); row = []
     if row: keyboard.append(row)
-    keyboard.append([{"text": "⬅ القائمة الرئيسية", "callback_data": "menu_home"}])
+    keyboard.append([{"text": "⬅ القائمة الرئيسية", "callback_data": "menu_home","style":"primary"}])
     return keyboard
 
 
 def account_product_card(product, viewer_uid):
     # Deliberate allow-list: never render seller_username, credentials, recovery, or internal fields.
+    tr = lambda phrase: localize_telegram_payload(viewer_uid, phrase)
     category = str(product.get("cat", "حساب")).strip()
     description = str(product.get("desc", ""))[:300]
     code = str(product.get("account_code") or ("ACC-" + str(product.get("id", ""))[-10:].upper()))
-    return (f"👤 <b>حساب {esc(category)}</b>\\n"
-            f"🆔 <b>كود الحساب:</b> <code>{esc(code)}</code>\\n\\n"
-            f"💰 <b>السعر:</b> {esc(product_price_label(product, viewer_uid))}\\n\\n"
-            f"📝 <b>وصف الحساب:</b>\\n{esc(description)}\\n\\n"
-            "🔒 بيانات الدخول وكلمات المرور وبيانات الاسترداد غير معروضة للمشترين.")
+    return (tr("👤 <b>حساب") + " " + esc(category) + "</b>\\n"
+            + tr("🆔 <b>كود الحساب:</b>") + f" <code>{esc(code)}</code>\\n\\n"
+            + tr("💰 <b>السعر:</b>") + f" {esc(product_price_label(product, viewer_uid))}\\n\\n"
+            + tr("📝 <b>وصف الحساب:</b>") + f"\\n{esc(description)}\\n\\n"
+            + tr("🔒 بيانات الدخول وكلمات المرور وبيانات الاسترداد غير معروضة للمشترين."))
 
 
 def cats_kb():
@@ -7056,10 +7659,17 @@ def cats_kb():
     if row: kb.append(row)
     return kb
 def product_card(p, show_admin=False, viewer_uid=None):
-    status="🟢 متوفر" if p["stock"]>0 else "🔴 نفذ"
-    admin_info = f"\n🆔 <b>ID المنتج:</b> {esc(p['id'])}\n👤 <b>صاحبه:</b> {seller_label(p)}" if show_admin else ""
+    tr = lambda phrase: localize_telegram_payload(viewer_uid, phrase) if viewer_uid is not None else phrase
+    status=tr("🟢 متوفر") if p["stock"]>0 else tr("🔴 نفذ")
+    admin_info = ("\\n🆔 " + tr("<b>ID المنتج:</b>") + f" {esc(p['id'])}\\n👤 "
+                  + tr("<b>صاحبه:</b>") + f" {seller_label(p)}") if show_admin else ""
     price_label = product_price_label(p, viewer_uid)
-    return f"━━━━━━━━━━━━━━\n{esc(p['emoji'])} <b>{esc(p['name'])}</b>\n━━━━━━━━━━━━━━\n\n💰 <b>السعر:</b> {esc(price_label)}\n📦 <b>المخزون:</b> {esc(p['stock'])}  |  {status}\n📂 <b>القسم:</b> {esc(p['cat'])}{admin_info}\n\n📝 <b>الوصف:</b>\n{esc(p['desc'])}\n\n⚠ <b>تنبيه:</b>\nتأكد قبل الشراء، والاستلام عن طريق الدعم {SUPPORT}"
+    return ("━━━━━━━━━━━━━━\\n" + esc(p["emoji"]) + " <b>" + esc(p["name"]) + "</b>\\n━━━━━━━━━━━━━━\\n\\n"
+            + tr("💰 <b>السعر:</b>") + f" {esc(price_label)}\\n"
+            + tr("📦 <b>المخزون:</b>") + f" {esc(p['stock'])}  |  {status}\\n"
+            + tr("📂 <b>القسم:</b>") + f" {esc(p['cat'])}{admin_info}\\n\\n"
+            + tr("📝 <b>الوصف:</b>") + f"\\n{esc(p['desc'])}\\n\\n"
+            + tr("⚠ <b>تنبيه:</b>") + "\\n" + tr("تأكد قبل الشراء، والاستلام عن طريق الدعم ") + SUPPORT)
 
 
 def _qstash_configuration_ready():
@@ -7349,7 +7959,7 @@ def process_product_restock_broadcast(job_id, cursor=0, batch_size=25):
                     job["skipped"] = int(job.get("skipped", 0)) + 1
                     continue
                 currency = get_user_currency(uid)
-                language = str(user.get("telegram_language_code") or "en").lower().split("-", 1)[0]
+                language = telegram_language(uid)
                 if currency not in ("EGP", "USD"):
                     job["skipped"] = int(job.get("skipped", 0)) + 1
                     continue
@@ -7507,20 +8117,24 @@ def handle(upd):
         m=upd["message"]; uid=str(m["from"]["id"]); chat_id=m["chat"]["id"]; text=m.get("text","") or ""
         if not check_rate(uid): return
         if text.startswith("/start"):
+            ai_support.end_session(redis, uid)
             send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>", bottom=True); clear_state(uid)
         elif not is_country_confirmed(uid):
             send_country_prompt(chat_id)
         elif text.startswith("/wipe"):
+            ai_support.end_session(redis, uid)
             if is_admin(uid):
                 if wipe_all(): send(chat_id, "✅ اتمسحت منتجات المتجر وأقسامه.")
                 else: send(chat_id, "⚠️ لا يمكن مسح المتجر الآن: قاعدة البيانات غير متاحة أو توجد طلبات شراء معلقة. عالج الطلبات أولاً.")
             else: send(chat_id, "❌ انت مش أدمن.")
         elif text.startswith("/reset"):
+            ai_support.end_session(redis, uid)
             if is_admin(uid):
                 if wipe_all(): send(chat_id, "✅ اتمسحت منتجات المتجر وأقسامه.")
                 else: send(chat_id, "⚠️ لا يمكن مسح المتجر الآن: قاعدة البيانات غير متاحة أو توجد طلبات شراء معلقة. عالج الطلبات أولاً.")
             else: send(chat_id, "❌ انت مش أدمن.")
         elif text.startswith("/admin"):
+            ai_support.end_session(redis, uid)
             if is_admin(uid): admin_panel(chat_id)
             else: send(chat_id, "❌ انت مش أدمن.")
         else: handle_text(uid, chat_id, text, m.get("chat", {}).get("type", ""), m.get("message_id"))
@@ -7563,39 +8177,61 @@ def boompay_admin_order_status_label(order):
 
 
 def admin_panel(chat_id):
+    uid=str(chat_id)
+    tr=lambda phrase: localize_telegram_payload(uid, phrase)
     ps=get_list("hootpay:pending_sell"); pt=get_list("hootpay:pending_topup"); pw=get_list("hootpay:pending_withdraw"); po=get_list("hootpay:pending_orders"); bp=get_boompay_pending()
     account_disputes=[x for x in po if x.get("account_sale") and x.get("escrow_status")=="disputed"]
     held_accounts=[x for x in po if x.get("account_sale") and x.get("escrow_status")=="held"]
-    send(chat_id, f"🛠 <b>لوحة الأدمن</b>\n\n📦 طلبات شراء معلقة: {len(po)}\n🔐 حسابات تحت ضمان 24 ساعة: {len(held_accounts)}\n🚨 بلاغات الحسابات: {len(account_disputes)}\n🛍 طلبات BoomPay معلقة: {len(bp)}\n⏳ بيع معلق: {len(ps)}\n⏳ شحن معلق: {len(pt)}\n⏳ سحب معلق: {len(pw)}\n📦 إجمالي المنتجات: {len(get_products())}", [
-        [{"text":"💰 أرباح المنصة","callback_data":"admin_profit"}],
-        [{"text":f"📦 طلبات الشراء ({len(po)})","callback_data":"admin_orders"}],
-        [{"text":f"🚨 بلاغات الحسابات ({len(account_disputes)})","callback_data":"admin_account_disputes"}],
-        [{"text":f"🔐 حسابات تحت الضمان ({len(held_accounts)})","callback_data":"admin_account_escrows"}],
-        [{"text":"📂 إدارة الأقسام","callback_data":"admin_cats"}],
-        [{"text":"🛠 إدارة المنتجات","callback_data":"admin_manage"}],
-        [{"text":f"بيع معلق ({len(ps)})","callback_data":"admin_sell"},{"text":f"شحن معلق ({len(pt)})","callback_data":"admin_topup"}],
-        [{"text":f"سحب معلق ({len(pw)})","callback_data":"admin_withdraw"},{"text":"➕ إضافة خدمة","callback_data":"admin_add"}],
-        [{"text":f"💸 عمولة السوق: {get_marketplace_commission_rate():g}%","callback_data":"admin_commission"}],
-        [{"text":"💳 الحد الأدنى للشحن","callback_data":"admin_topup_limits"}],
-        [{"text":f"🌍 البيع: {'لجميع الدول' if get_marketplace_selling_scope() == 'all' else 'للمصريين فقط'} — تغيير","callback_data":"admin_sell_scope_toggle"}],
-        [{"text":f"🏧 نطاق السحب: {'جميع المستخدمين' if get_withdrawal_scope() == 'all' else 'المصريون فقط'} — تغيير","callback_data":"admin_withdraw_scope_toggle"}],
-        [{"text":"👤 إدارة حسابات المستخدمين","callback_data":"admin_account_manage"}],
-        [{"text":"🗂 تصنيف منتجات المتجر","callback_data":"admin_boompay_categories"}],
-        [{"text":"🔐 إعدادات مزود BoomPay","callback_data":"admin_boompay"}],
-        [{"text":"🔍 بحث ب ID مستخدم","callback_data":"admin_search"}],
-        [{"text":"🔔 إرسال إشعار لمستخدم","callback_data":"admin_notify_user"}],
-        [{"text":"📣 إعلان منتج متاح من جديد","callback_data":"admin_manage"}],
-        [{"text":"🗑 مسح كل المنتجات","callback_data":"admin_wipe"}],
-    ])
+    body=(tr("🛠 <b>لوحة الأدمن</b>")+"\\n\\n"
+          +tr("📦 طلبات شراء معلقة: ")+str(len(po))+"\\n"
+          +tr("🔐 حسابات تحت ضمان 24 ساعة: ")+str(len(held_accounts))+"\\n"
+          +tr("🚨 بلاغات الحسابات: ")+str(len(account_disputes))+"\\n"
+          +tr("🛍 طلبات BoomPay معلقة: ")+str(len(bp))+"\\n"
+          +tr("⏳ بيع معلق: ")+str(len(ps))+"\\n"
+          +tr("⏳ شحن معلق: ")+str(len(pt))+"\\n"
+          +tr("⏳ سحب معلق: ")+str(len(pw))+"\\n"
+          +tr("📦 إجمالي المنتجات: ")+str(len(get_products())))
+    selling_scope=tr("لجميع الدول") if get_marketplace_selling_scope()=="all" else tr("للمصريين فقط")
+    withdrawal_scope=tr("لجميع المستخدمين") if get_withdrawal_scope()=="all" else tr("للمصريين فقط")
+    kb=[
+        [{"text":tr("💰 أرباح المنصة"),"callback_data":"admin_profit"}],
+        [{"text":tr("📦 طلبات الشراء")+f" ({len(po)})","callback_data":"admin_orders"}],
+        [{"text":tr("🚨 بلاغات الحسابات")+f" ({len(account_disputes)})","callback_data":"admin_account_disputes"}],
+        [{"text":tr("🔐 حسابات تحت الضمان")+f" ({len(held_accounts)})","callback_data":"admin_account_escrows"}],
+        [{"text":tr("📂 إدارة الأقسام"),"callback_data":"admin_cats"}],
+        [{"text":tr("🛠 إدارة المنتجات"),"callback_data":"admin_manage"}],
+        [{"text":tr("بيع معلق")+f" ({len(ps)})","callback_data":"admin_sell"},{"text":tr("شحن معلق")+f" ({len(pt)})","callback_data":"admin_topup"}],
+        [{"text":tr("سحب معلق")+f" ({len(pw)})","callback_data":"admin_withdraw"},{"text":tr("➕ إضافة خدمة"),"callback_data":"admin_add"}],
+        [{"text":tr("💸 عمولة السوق: ")+f"{get_marketplace_commission_rate():g}%","callback_data":"admin_commission"}],
+        [{"text":tr("💳 الحد الأدنى للشحن"),"callback_data":"admin_topup_limits"}],
+        [{"text":tr("🌍 البيع: ")+selling_scope+tr(" — تغيير"),"callback_data":"admin_sell_scope_toggle"}],
+        [{"text":tr("🏧 نطاق السحب: ")+withdrawal_scope+tr(" — تغيير"),"callback_data":"admin_withdraw_scope_toggle"}],
+        [{"text":tr("👤 إدارة حسابات المستخدمين"),"callback_data":"admin_account_manage"}],
+        [{"text":tr("🗂 تصنيف منتجات المتجر"),"callback_data":"admin_boompay_categories"}],
+        [{"text":tr("🔐 إعدادات مزود BoomPay"),"callback_data":"admin_boompay"}],
+        [{"text":tr("🔍 بحث ب ID مستخدم"),"callback_data":"admin_search"}],
+        [{"text":tr("🔔 إرسال إشعار لمستخدم"),"callback_data":"admin_notify_user"}],
+        [{"text":tr("📣 إعلان منتج متاح من جديد"),"callback_data":"admin_manage"}],
+        [{"text":tr("🗑 مسح كل المنتجات"),"callback_data":"admin_wipe"}],
+    ]
+    send(chat_id, body, kb)
+
 
 def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
+    if data == "support:end":
+        ai_support.end_session(redis, uid)
+        edit(chat_id, msg_id, ai_support.text_for(sys.modules[__name__], uid, "ended"))
+        send(chat_id, ai_support.text_for(sys.modules[__name__], uid, "back"), bottom=True)
+        return
+    if ai_support.session_active(redis, uid):
+        ai_support.end_session(redis, uid)
     admin_prefixes = ("admin_","mrestock:","mrestock_confirm:","mrestock_status:","bp_restock:","bp_restock_confirm:","adisp_release:","adisp_refund:","adisp_view:","aescrow_view:","aescrow_retry:","account_edit:","account_delete_confirm:","account_delete:","bp_admin_","bp_admin_done:","bp_admin_no:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
     if data.startswith(admin_prefixes) and not is_admin(uid):
         edit(chat_id, msg_id, "❌ انت مش أدمن.")
         return
     if data=="admin_notify_cancel":
         clear_state(uid)
-        edit(chat_id, msg_id, "تم إلغاء إرسال الإشعار.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+        edit(chat_id, msg_id, "تم إلغاء إرسال الإشعار.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
     elif data=="admin_notify_user":
         if chat_type != "private" or str(chat_id) != str(uid):
             edit(chat_id, msg_id, "🔒 إرسال الإشعارات متاح للأدمن في المحادثة الخاصة مع البوت فقط.")
@@ -7624,7 +8260,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         edit(chat_id, msg_id, "🏠 استخدم القائمة بالأسفل.")
     elif data=="admin_profit":
         if not redis or REDIS_DOWN:
-            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة؛ لا يمكن حساب الأرباح بأمان.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة؛ لا يمكن حساب الأرباح بأمان.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
             return
         report = get_platform_profit_report()
         body = (
@@ -7643,7 +8279,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             "إيداعات العملاء وأرصدتهم المحجوزة والسحوبات ليست أرباحًا للمنصة.\\n"
             + (f"\\n⚠️ توجد {report['unclassified_boompay_orders']} طلبات BoomPay مكتملة قديمة تعذر حساب هامشها لغياب بيانات تكلفة أو سعر صرف كافٍ." if report['unclassified_boompay_orders'] else "")
         )
-        edit(chat_id, msg_id, body, [[{"text":"🔄 تحديث الأرباح","callback_data":"admin_profit"}],[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+        edit(chat_id, msg_id, body, [[{"text":"🔄 تحديث الأرباح","callback_data":"admin_profit"}],[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
     elif data=="admin_wipe":
         if wipe_all(): edit(chat_id, msg_id, "✅ اتمسحت منتجات المتجر وأقسامه.")
         else: edit(chat_id, msg_id, "⚠️ لا يمكن مسح المتجر الآن: قاعدة البيانات غير متاحة أو توجد طلبات شراء معلقة. عالج الطلبات أولاً.")
@@ -7663,12 +8299,12 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             [{"text":"🔑 طريقة المصادقة: " + get_boompay_auth_scheme(),"callback_data":"admin_boompay_auth"}],
             [{"text":"🌐 تغيير رابط API","callback_data":"admin_boompay_url"}],
             [{"text":"🗑 حذف المفتاح","callback_data":"admin_boompay_clear"}],
-            [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}],
+            [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}],
         ])
     elif data=="admin_boompay_readiness":
         edit(chat_id, msg_id, format_boompay_readiness(), [
             [{"text":"🔄 إعادة الفحص","callback_data":"admin_boompay_readiness"}],
-            [{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}],
+            [{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}],
         ])
     elif data=="admin_boompay_mode_auto":
         # Never allow a UI/configuration toggle to activate a partially
@@ -7687,7 +8323,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data=="admin_boompay_sync":
         try:
             snapshot=refresh_boompay_catalog()
-            edit(chat_id,msg_id,f"✅ تمت مزامنة كتالوج BoomPay.\n\nالمنتجات المتاحة: {len(snapshot['products'])}\nسعر الصرف المرجعي: {esc(snapshot['fx_rate'])} ج لكل دولار\nتاريخ السعر: {esc(snapshot['fx_date'])}\n\nتم استبعاد المنتجات غير المتاحة أو غير المؤكدة، ولم يتم إنشاء أي طلب لدى المزود.",[[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}]])
+            edit(chat_id,msg_id,f"✅ تمت مزامنة كتالوج BoomPay.\n\nالمنتجات المتاحة: {len(snapshot['products'])}\nسعر الصرف المرجعي: {esc(snapshot['fx_rate'])} ج لكل دولار\nتاريخ السعر: {esc(snapshot['fx_date'])}\n\nتم استبعاد المنتجات غير المتاحة أو غير المؤكدة، ولم يتم إنشاء أي طلب لدى المزود.",[[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}]])
         except BoomPayNotConfigured:
             edit(chat_id,msg_id,"⚠️ أضف مفتاح BoomPay أولاً.")
         except BoomPayError as exc:
@@ -7704,7 +8340,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id,msg_id,"⚠️ قاعدة البيانات غير متاحة."); return
         orders=get_boompay_pending()
         if not orders:
-            edit(chat_id,msg_id,"📦 لا توجد طلبات BoomPay معلقة.",[[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}]]); return
+            edit(chat_id,msg_id,"📦 لا توجد طلبات BoomPay معلقة.",[[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}]]); return
         kb=[]
         status_lines=[]
         for order in orders[:20]:
@@ -7720,7 +8356,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 kb.append([{"text":"✅ تسجيل التسليم: "+label[:35],"callback_data":"bp_admin_done:"+oid}])
             if can_reject:
                 kb.append([{"text":"❌ رفض واسترجاع: "+oid,"callback_data":"bp_admin_no:"+oid}])
-        kb.append([{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}])
+        kb.append([{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}])
         body = (
             "📦 <b>طلبات BoomPay المعلقة</b>\n\n"
             + "\n".join(status_lines)
@@ -7809,7 +8445,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         count = boompay_categories_for_snapshot(snapshot).get(category, 0)
         if not count:
-            edit(chat_id, msg_id, "لا توجد منتجات متاحة في هذا القسم.", [[{"text":"📂 الأقسام","callback_data":"menu_shop"}]])
+            edit(chat_id, msg_id, "لا توجد منتجات متاحة في هذا القسم.", [[{"text":"📂 الأقسام","callback_data":"menu_shop","style":"primary"}]])
             return
         page_count = max(1, (count + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
         edit(chat_id, msg_id,
@@ -7850,10 +8486,11 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         stock = item.get("stock")
         stock_text = "غير محدد" if stock is None else str(stock)
         status_text = "متاح الآن" if item.get("available") is True else "غير متاح حاليًا"
+        display_price = boompay_display_price(item, uid)
         detail_lines = [
             f"💎 <b>{esc(item.get('name') or item.get('provider_id'))}</b>",
             "━━━━━━━━━━━━━━━━━━",
-            f"💵 السعر: <b>{esc(boompay_display_price(item, uid))}</b>",
+            f"💵 السعر: <b>{esc(display_price)}</b>",
         ]
         if item.get("duration") is not None:
             detail_lines.append(f"⏳ مدة الاشتراك: {esc(item.get('duration'))}")
@@ -7892,7 +8529,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             "",
             "⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة.",
         ])
-        buy_label, back_label = localized_boompay_action_labels(uid, item)
+        buy_label, back_label = localized_boompay_action_labels(uid, item, display_price)
         if not buy_label:
             edit(chat_id, msg_id, "\n".join(detail_lines) + "\n\n⚠️ تعذر تحديد عملة حسابك أو سعر التحويل. لم يتم عرض زر شراء بسعر غير مؤكد.",
                  [[{"text":"⬅️ رجوع للقسم","callback_data":f"bp_cat_page:{page}:{version}:{category}" if category != "all" else "menu_shop","style":"primary"}]])
@@ -7926,11 +8563,11 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         version = parts[2] if len(parts) > 2 else ""
         ok, result = start_boompay_restock_broadcast(index, version, uid)
         if not ok:
-            edit(chat_id, msg_id, result, [[{"text": "⬅ رجوع للمنتج", "callback_data": f"bp_item:{index}:{version}:0:all"}]])
+            edit(chat_id, msg_id, result, [[{"text": "⬅ رجوع للمنتج", "callback_data": f"bp_item:{index}:{version}:0:all","style":"primary"}]])
             return
         edit(chat_id, msg_id, "✅ <b>تمت جدولة إعلان BoomPay الجماعي.</b>\\n\\nرقم المهمة: <code>" + esc(result) + "</code>",
              [[{"text": "📊 متابعة الإعلان", "callback_data": f"mrestock_status:{result}"}],
-              [{"text": "⬅ لوحة الأدمن", "callback_data": "admin_back"}]])
+              [{"text": "⬅ لوحة الأدمن", "callback_data": "admin_back","style":"primary"}]])
     elif data.startswith("bp_buy:"):
         if chat_type != "private":
             edit(chat_id,msg_id,"⚠️ إتمام الطلب وإدخال البيانات متاحان في المحادثة الخاصة مع البوت فقط لحماية بياناتك."); return
@@ -7969,13 +8606,13 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id,msg_id,"المتجر غير متاح حاليًا. حاول مرة أخرى لاحقًا.")
             return
         page_count = max(1, (len(products) + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
-        edit(chat_id,msg_id,"افتح 🏠 القائمة لاختيار القسم والمنتج.", [[{"text":"📂 عرض الأقسام","callback_data":"menu_shop"}]])
+        edit(chat_id,msg_id,"افتح 🏠 القائمة لاختيار القسم والمنتج.", [[{"text":"📂 عرض الأقسام","callback_data":"menu_shop","style":"primary"}]])
 
     elif data=="admin_boompay_categories":
         snapshot = get_boompay_catalog()
         products = snapshot.get("products", []) if snapshot else []
         if not products:
-            edit(chat_id, msg_id, "لا يوجد كتالوج متاح. حدّث الكتالوج أولًا.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+            edit(chat_id, msg_id, "لا يوجد كتالوج متاح. حدّث الكتالوج أولًا.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
             return
         version = str(snapshot.get("version", ""))
         overrides = get_boompay_category_overrides()
@@ -7985,7 +8622,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             label = boompay_category_labels(snapshot).get(category, category)
             name = str(item.get("name") or item.get("provider_id") or "منتج")[:34]
             kb.append([{"text":f"{name} — {label}", "callback_data":f"bp_admin_product:{index}:{version}"}])
-        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
+        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}])
         edit(chat_id, msg_id, "🗂 <b>تصنيف منتجات المتجر</b>\\nالتصنيف تلقائي حسب اسم المنتج، ويمكنك تغييره يدويًا لكل منتج:", kb)
     elif data.startswith("bp_admin_product:"):
         snapshot = get_boompay_catalog()
@@ -8003,8 +8640,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         current = boompay_product_category(item)
         kb = [[{"text":label, "callback_data":f"bp_admin_set:{index}:{version}:{category}"}]
               for category, label in boompay_category_labels(snapshot).items()]
-        kb.append([{"text":"🔄 رجوع للتصنيف التلقائي","callback_data":f"bp_admin_set:{index}:{version}:auto"}])
-        kb.append([{"text":"⬅ قائمة المنتجات","callback_data":"admin_boompay_categories"}])
+        kb.append([{"text":"🔄 رجوع للتصنيف التلقائي","callback_data":f"bp_admin_set:{index}:{version}:auto","style":"primary"}])
+        kb.append([{"text":"⬅ قائمة المنتجات","callback_data":"admin_boompay_categories","style":"primary"}])
         current_label = boompay_category_labels(snapshot).get(current, current)
         edit(chat_id, msg_id, f"🛍 <b>{esc(item.get('name') or item.get('provider_id'))}</b>\\nالقسم الحالي: {esc(current_label)}\\nاختر القسم الجديد:", kb)
     elif data.startswith("bp_admin_set:"):
@@ -8030,12 +8667,12 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not save_boompay_category_overrides(overrides):
             edit(chat_id, msg_id, "تعذر حفظ التصنيف. لم يتم تغيير أي شيء.")
             return
-        edit(chat_id, msg_id, "✅ تم تحديث تصنيف المنتج.", [[{"text":"⬅ قائمة المنتجات","callback_data":"admin_boompay_categories"}]])
+        edit(chat_id, msg_id, "✅ تم تحديث تصنيف المنتج.", [[{"text":"⬅ قائمة المنتجات","callback_data":"admin_boompay_categories","style":"primary"}]])
     elif data=="admin_boompay_catalog":
         try:
             payload = build_boompay_client().get_products()
             report = boompay_catalog_metadata_diagnostic(payload)
-            edit(chat_id, msg_id, report, [[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}]])
+            edit(chat_id, msg_id, report, [[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}]])
         except BoomPayNotConfigured:
             edit(chat_id, msg_id, "⚠️ أضف مفتاح BoomPay أولاً.")
         except BoomPayError as exc:
@@ -8046,7 +8683,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         current = get_boompay_auth_scheme()
         updated = "X-API-Key" if current == "Bearer" else "Bearer"
         if save_boompay_auth_scheme(updated):
-            edit(chat_id, msg_id, f"✅ تم تغيير طريقة المصادقة إلى {updated}.", [[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay"}]])
+            edit(chat_id, msg_id, f"✅ تم تغيير طريقة المصادقة إلى {updated}.", [[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}]])
         else:
             edit(chat_id, msg_id, "⚠️ تعذر حفظ طريقة المصادقة. لم يتم تغيير الإعداد.")
     elif data=="admin_boompay_url":
@@ -8096,7 +8733,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
              "اختر العملة التي تريد تغيير حدها الأدنى:",
              [[{"text":"✏ تغيير حد المصريين (EGP)","callback_data":"admin_topup_min_egp"}],
               [{"text":"✏ تغيير حد غير المصريين (USD)","callback_data":"admin_topup_min_usd"}],
-              [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+              [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
     elif data in ("admin_topup_min_egp", "admin_topup_min_usd"):
         currency = "EGP" if data.endswith("_egp") else "USD"
         save_state(uid, {"step": "admin_min_topup", "currency": currency})
@@ -8104,13 +8741,13 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
              f"ابعت الحد الأدنى الجديد للشحن بعملة {currency}.\\n"
              f"الحد الحالي: {format_currency_amount(get_minimum_topup(currency), currency)}\\n"
              "لازم يكون رقم أكبر من صفر، ويمكنك استخدام الكسور.",
-             [[{"text":"⬅ إعدادات الحد الأدنى","callback_data":"admin_topup_limits"}]])
+             [[{"text":"⬅ إعدادات الحد الأدنى","callback_data":"admin_topup_limits","style":"primary"}]])
     elif data=="admin_commission":
         rate=get_marketplace_commission_rate()
         total_egp=get_marketplace_commission_total("EGP")
         total_usd=get_marketplace_commission_total("USD")
         save_state(uid, {"step":"market_commission"})
-        edit(chat_id, msg_id, f"💸 <b>إعداد عمولة سوق المستخدمين</b>\n\nالنسبة الحالية: <b>{rate:g}%</b>\nإجمالي العمولات المسجلة: <b>{format_currency_amount(total_egp,'EGP')} + {format_currency_amount(total_usd,'USD')}</b>\n\nابعت النسبة الجديدة من 0 إلى 100.\nمثال: 10 أو 7.5", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+        edit(chat_id, msg_id, f"💸 <b>إعداد عمولة سوق المستخدمين</b>\n\nالنسبة الحالية: <b>{rate:g}%</b>\nإجمالي العمولات المسجلة: <b>{format_currency_amount(total_egp,'EGP')} + {format_currency_amount(total_usd,'USD')}</b>\n\nابعت النسبة الجديدة من 0 إلى 100.\nمثال: 10 أو 7.5", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
     elif data=="admin_cats":
         cats=get_all_cats()
         hidden=get_hidden_cats()
@@ -8118,7 +8755,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         for c in cats:
             kb.append([{"text":f"{cat_emoji(c)} {c} {'🙈 مخفي' if c in hidden else '👁 ظاهر'}","callback_data":f"cat_view:{c}"}])
         kb.append([{"text":"➕ إضافة قسم جديد","callback_data":"cat_add_new"}])
-        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
+        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}])
         edit(chat_id, msg_id, "📂 <b>إدارة الأقسام</b>\n\nدوس على أي قسم عشان تعدله:", kb)
     elif data.startswith("cat_view:"):
         cname=data[9:]
@@ -8129,7 +8766,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             [{"text":"🎨 تعديل الايموجي","callback_data":f"cat_emoji:{cname}"}],
             [{"text":"🙈 إخفاء" if not is_hidden else "👁 إظهار","callback_data":f"cat_toggle:{cname}"}],
             [{"text":"🗑 حذف القسم","callback_data":f"cat_del:{cname}"}],
-            [{"text":"⬅ الأقسام","callback_data":"admin_cats"}],
+            [{"text":"⬅ الأقسام","callback_data":"admin_cats","style":"primary"}],
         ])
     elif data.startswith("cat_toggle:"):
         cname=data[11:]
@@ -8137,7 +8774,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if cname in hid: hid.remove(cname)
         else: hid.append(cname)
         save_hidden_cats(hid)
-        edit(chat_id, msg_id, f"✅ تم {'إخفاء' if cname in hid else 'إظهار'} القسم {esc(cname)}", [[{"text":"⬅ الأقسام","callback_data":"admin_cats"}]])
+        edit(chat_id, msg_id, f"✅ تم {'إخفاء' if cname in hid else 'إظهار'} القسم {esc(cname)}", [[{"text":"⬅ الأقسام","callback_data":"admin_cats","style":"primary"}]])
     elif data.startswith("cat_del:"):
         cname=data[8:]
         removed=delete_products_atomic("category", cname)
@@ -8151,7 +8788,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if cname in hid: hid.remove(cname); save_hidden_cats(hid)
         dele=get_deleted_cats()
         if cname not in dele: dele.append(cname); save_deleted_cats(dele)
-        edit(chat_id, msg_id, f"✅ اتحذف القسم {esc(cname)} و{removed} منتج.", [[{"text":"⬅ الأقسام","callback_data":"admin_cats"}]])
+        edit(chat_id, msg_id, f"✅ اتحذف القسم {esc(cname)} و{removed} منتج.", [[{"text":"⬅ الأقسام","callback_data":"admin_cats","style":"primary"}]])
     elif data.startswith("cat_rename:"):
         cname=data[11:]; save_state(uid, {"step":"cat_rename","old_cat":cname}); edit(chat_id, msg_id, "✏ ابعت الاسم الجديد للقسم:")
     elif data.startswith("cat_emoji:"):
@@ -8161,12 +8798,12 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data=="admin_account_escrows":
         held=[x for x in get_list("hootpay:pending_orders") if x.get("account_sale") and x.get("escrow_status")=="held"]
         if not held:
-            edit(chat_id,msg_id,"لا توجد حسابات تحت الضمان حاليًا.",[[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]]); return
+            edit(chat_id,msg_id,"لا توجد حسابات تحت الضمان حاليًا.",[[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]]); return
         kb=[]
         for order in held:
             oid=str(order.get("oid",""))
             kb.append([{"text":f"🔐 {esc(order.get('name','حساب'))} — {esc(order.get('uid'))}","callback_data":f"aescrow_view:{oid}"}])
-        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
+        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}])
         edit(chat_id,msg_id,f"🔐 <b>حسابات تحت ضمان 24 ساعة: {len(held)}</b>",kb)
     elif data.startswith("aescrow_view:"):
         order_id=data.split(":",1)[1]
@@ -8178,16 +8815,16 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                  f"\nالمشتري: {esc(order.get('uid'))}\nالبائع: {esc(order.get('seller'))}"
                  f"\nالمبلغ المحجوز: {esc(format_currency_amount(order.get('price',0),order.get('buyer_currency','EGP')))}"
                  f"\nالمتبقي: {remaining//3600} ساعة و{(remaining%3600)//60} دقيقة")
-        edit(chat_id,msg_id,details,[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order_id}"}],[{"text":"⬅ حسابات تحت الضمان","callback_data":"admin_account_escrows"}]])
+        edit(chat_id,msg_id,details,[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order_id}"}],[{"text":"⬅ حسابات تحت الضمان","callback_data":"admin_account_escrows","style":"primary"}]])
     elif data=="admin_account_disputes":
         disputes=[x for x in get_list("hootpay:pending_orders") if x.get("account_sale") and x.get("escrow_status")=="disputed"]
         if not disputes:
-            edit(chat_id,msg_id,"✅ لا توجد بلاغات حسابات معلقة.",[[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]]); return
+            edit(chat_id,msg_id,"✅ لا توجد بلاغات حسابات معلقة.",[[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]]); return
         kb=[]
         for order in disputes:
             oid=str(order.get("oid",""))
             kb.append([{"text":f"🚨 {esc(order.get('name','حساب'))} — {esc(order.get('uid'))}","callback_data":f"adisp_view:{oid}"}])
-        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
+        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}])
         edit(chat_id,msg_id,f"🚨 <b>بلاغات الحسابات المعلقة: {len(disputes)}</b>\nاختر بلاغًا لمراجعته:",kb)
     elif data.startswith("adisp_view:"):
         order_id=data.split(":",1)[1]
@@ -8198,18 +8835,18 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                  f"\nالمشتري: {esc(order.get('uid'))}\nالبائع: {esc(order.get('seller'))}"
                  f"\nالمبلغ: {esc(format_currency_amount(order.get('price',0),order.get('buyer_currency','EGP')))}"
                  f"\nوقت البلاغ: {esc(order.get('dispute_at','غير متاح'))}")
-        edit(chat_id,msg_id,details,[[{"text":"✅ إغلاق البلاغ واستكمال الضمان","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id}"}],[{"text":"⬅ البلاغات","callback_data":"admin_account_disputes"}]])
+        edit(chat_id,msg_id,details,[[{"text":"✅ إغلاق البلاغ واستكمال الضمان","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id}","style":"primary"}],[{"text":"⬅ البلاغات","callback_data":"admin_account_disputes","style":"primary"}]])
     elif data=="admin_orders":
         lst=get_list("hootpay:pending_orders")
         regular_orders=[x for x in lst if not x.get("account_sale")]
         held_accounts=[x for x in lst if x.get("account_sale") and x.get("escrow_status")=="held"]
         if not regular_orders:
-            edit(chat_id,msg_id,f"📦 لا توجد طلبات متجر عادية معلقة.\nحسابات تحت ضمان 24 ساعة: {len(held_accounts)}.\nالبلاغات تُراجع من زر بلاغات الحسابات.",[[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]]); return
+            edit(chat_id,msg_id,f"📦 لا توجد طلبات متجر عادية معلقة.\nحسابات تحت ضمان 24 ساعة: {len(held_accounts)}.\nالبلاغات تُراجع من زر بلاغات الحسابات.",[[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]]); return
         kb=[]
         for i,x in enumerate(regular_orders):
             kb.append([{"text":f"✅ تأكيد - {esc(x['name'])[:20]} - {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))} — 🆔 {esc(x.get('uid','غير متاح'))}","callback_data":f"ao_ok:{x.get('oid', i)}"}])
             kb.append([{"text":f"❌ رفض - ID: {esc(x['uid'])}","callback_data":f"ao_no:{x.get('oid', i)}"}])
-        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
+        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}])
         edit(chat_id,msg_id,f"📦 <b>طلبات المتجر العادية المعلقة: {len(regular_orders)}</b>\n🔐 حسابات تحت ضمان 24 ساعة: {len(held_accounts)}\nحسابات المستخدمين لا تُسوّى من هذه الشاشة.",kb)
         for i,x in enumerate(regular_orders):
             send(ADMIN_ID,f"📦 <b>طلب شراء #{i}</b>\n\n🛒 <b>المنتج:</b> {esc(x['name'])}\n💰 <b>المبلغ على المشتري:</b> {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}\n💵 <b>سعر البائع:</b> {esc(format_currency_amount(x.get('seller_gross',x['price']),x.get('seller_currency','EGP')))}\n🆔 <b>ID العميل:</b> {esc(x['uid'])}\n📦 <b>ID المنتج:</b> {esc(x['pid'])}")
@@ -8234,7 +8871,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             rate=float(x.get("commission_rate", 10))
             fee=round(gross*rate/100,2)
             seller_net=round(gross-fee,2)
-            send(str(x["seller"]), f"💰 تم بيع حسابك: {esc(x['name'])}\nسعر البيع: {esc(format_currency_amount(gross,currency))}\nالعمولة ({rate:g}%): {esc(format_currency_amount(fee,currency))}\nصافي أرباحك: {esc(format_currency_amount(seller_net,currency))}")
+            send(str(x["seller"]), localize_telegram_payload(x["seller"], "💰 تم بيع حسابك: ") + esc(x["name"]) + "\\n" + localize_telegram_payload(x["seller"], "سعر البيع: ") + esc(format_currency_amount(gross,currency)) + "\\n" + localize_telegram_payload(x["seller"], "العمولة (") + f"{rate:g}%): " + esc(format_currency_amount(fee,currency)) + "\\n" + localize_telegram_payload(x["seller"], "صافي أرباحك: ") + esc(format_currency_amount(seller_net,currency)))
         else:
             settled=settle_regular_order_atomic(x, "done")
             if settled == 2:
@@ -8242,7 +8879,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             if settled != 1:
                 edit(chat_id, msg_id, "⚠️ لم يتم تأكيد الطلب. تعذر تحديث الرصيد والطلب بأمان؛ لم يتم اعتماد أي تغيير."); return
         buyer_currency=str(x.get("buyer_currency") or "EGP")
-        send(str(x["uid"]), f"✅ <b>تم اكتمال طلبك!</b>\n\n🛒 {esc(x['name'])}\n💰 {esc(format_currency_amount(x['price'],buyer_currency))} اتخصمت من رصيدك\n\nللاستلام تواصل مع الدعم: {SUPPORT}")
+        send(str(x["uid"]), localize_telegram_payload(x["uid"], "✅ <b>تم اكتمال طلبك!</b>") + "\\n\\n🛒 " + esc(x["name"]) + "\\n💰 " + esc(format_currency_amount(x["price"],buyer_currency)) + " " + localize_telegram_payload(x["uid"], "اتخصمت من رصيدك") + "\\n\\n" + localize_telegram_payload(x["uid"], "للاستلام تواصل مع الدعم: ") + SUPPORT)
         edit(chat_id, msg_id, f"✅ تم تأكيد الطلب وخصم {esc(format_currency_amount(x['price'],buyer_currency))} من العميل {esc(x['uid'])}.")
     elif data.startswith("ao_no:"):
         order_ref=data[6:]; lst=get_list("hootpay:pending_orders")
@@ -8266,7 +8903,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 edit(chat_id, msg_id, "الطلب اتعالج بالفعل."); return
             if settled != 1:
                 edit(chat_id, msg_id, "⚠️ تعذر رفض الطلب واسترجاع المبلغ بأمان. لم يتم اعتماد أي تغيير؛ راجع اتصال Upstash وحالة الطلب."); return
-        send(str(x["uid"]), f"❌ <b>تم رفض طلبك</b>\n\n🛒 {esc(x['name'])}\n💰 {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))} رجعت لرصيدك\n\nتواصل مع الدعم لمعرفة السبب: {SUPPORT}")
+        send(str(x["uid"]), localize_telegram_payload(x["uid"], "❌ <b>تم رفض طلبك</b>") + "\\n\\n🛒 " + esc(x["name"]) + "\\n💰 " + esc(format_currency_amount(x["price"],x.get("buyer_currency","EGP"))) + " " + localize_telegram_payload(x["uid"], "رجعت لرصيدك") + "\\n\\n" + localize_telegram_payload(x["uid"], "تواصل مع الدعم لمعرفة السبب: ") + SUPPORT)
         edit(chat_id, msg_id, f"❌ تم رفض الطلب ورجعت الفلوس للعميل {esc(x['uid'])}.")
     elif data.startswith("acc_report:"):
         if chat_type!="private":
@@ -8275,7 +8912,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         result=report_marketplace_account_issue(uid,order_id)
         if result==1:
             order=next((x for x in get_list("hootpay:pending_orders") if str(x.get("oid"))==order_id),{})
-            send(ADMIN_ID,f"🚨 <b>بلاغ على حساب مباع</b>\nالحساب: {esc(order.get('name'))}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالطلب: <code>{esc(order_id)}</code>\nتم إيقاف التسوية التلقائية لحين مراجعة البلاغ.",[[{"text":"✅ إغلاق البلاغ واستكمال الضمان","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id}"}]])
+            send(ADMIN_ID,f"🚨 <b>بلاغ على حساب مباع</b>\nالحساب: {esc(order.get('name'))}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالطلب: <code>{esc(order_id)}</code>\nتم إيقاف التسوية التلقائية لحين مراجعة البلاغ.",[[{"text":"✅ إغلاق البلاغ واستكمال الضمان","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id}","style":"primary"}]])
             edit(chat_id,msg_id,"🚨 تم تسجيل بلاغك وإيقاف صرف مستحقات البائع. الإدارة ستراجع المشكلة وتتواصل معك.")
         elif result==2: edit(chat_id,msg_id,"تم تسجيل بلاغك بالفعل، ومستحقات البائع ما زالت موقوفة لحين المراجعة.")
         elif result==-5: edit(chat_id,msg_id,"انتهت مدة الضمان؛ تواصل مع الدعم إذا ظهرت مشكلة.")
@@ -8323,7 +8960,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             row.append({"text":f"{CAT_EMOJI.get(c,'📦')} {c} ({cnt})","callback_data":f"mcat:{c}"})
             if len(row)==2: kb.append(row); row=[]
         if row: kb.append(row)
-        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}])
+        kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}])
         if not prods:
             edit(chat_id, msg_id, "🛠 <b>مفيش منتجات خالص - المتجر فاضي</b>", kb); return
         edit(chat_id, msg_id, "🛠 <b>إدارة المنتجات - اختر القسم:</b>\n\nهتشوف كل حساب لوحده ومين صاحبه.", kb)
@@ -8331,7 +8968,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         cat=data[5:]; prods=[x for x in get_products() if x["cat"]==cat]; kb=[]
         for p in prods:
             kb.append([{"text":f"{p['emoji']} {esc(p['name'])} - {esc(format_currency_amount(p['price'],p.get('price_currency','EGP')))} | {seller_label(p)}","callback_data":f"mprod:{p['id']}"}])
-        kb.append([{"text":"⬅ الأقسام","callback_data":"admin_manage"}])
+        kb.append([{"text":"⬅ الأقسام","callback_data":"admin_manage","style":"primary"}])
         edit(chat_id, msg_id, f"📂 <b>{esc(cat)}</b> - {len(prods)} منتج\n\nدوس على أي منتج عشان تحذفه أو تعدله:", kb)
     elif data.startswith("mrestock:"):
         pid = data.split(":", 1)[1]
@@ -8358,28 +8995,28 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 + "✅ تم الإرسال: <b>" + str(int(job.get("sent", 0))) + "</b>\\n"
                 + "❌ فشل الإرسال: <b>" + str(int(job.get("failed", 0))) + "</b>\\n"
                 + "⏭ تم التخطي: <b>" + str(int(job.get("skipped", 0))) + "</b>")
-        edit(chat_id, msg_id, body, [[{"text": "🔄 تحديث الحالة", "callback_data": f"mrestock_status:{job_id}"}], [{"text": "⬅ لوحة الأدمن", "callback_data": "admin_back"}]])
+        edit(chat_id, msg_id, body, [[{"text": "🔄 تحديث الحالة", "callback_data": f"mrestock_status:{job_id}"}], [{"text": "⬅ لوحة الأدمن", "callback_data": "admin_back","style":"primary"}]])
     elif data.startswith("mrestock_confirm:"):
         pid = data.split(":", 1)[1]
         ok, result = start_product_restock_broadcast(pid, uid)
         if not ok:
-            edit(chat_id, msg_id, result, [[{"text": "⬅ رجوع للمنتج", "callback_data": f"mprod:{pid}"}]])
+            edit(chat_id, msg_id, result, [[{"text": "⬅ رجوع للمنتج", "callback_data": f"mprod:{pid}","style":"primary"}]])
             return
         edit(chat_id, msg_id,
              "✅ <b>تمت جدولة الإعلان الجماعي.</b>\\n\\n"
              "سيتم الإرسال على دفعات لتجنب توقف البوت. تقدر تتابع تقدم المهمة من لوحة الأدمن لاحقًا.\\n"
              + "رقم المهمة: <code>" + esc(result) + "</code>",
              [[{"text": "📊 متابعة الإعلان", "callback_data": f"mrestock_status:{result}"}],
-              [{"text": "⬅ لوحة الأدمن", "callback_data": "admin_back"}]])
+              [{"text": "⬅ لوحة الأدمن", "callback_data": "admin_back","style":"primary"}]])
     elif data.startswith("mprod:"):
         pid=data[6:]; p=next((x for x in get_products() if x["id"]==pid), None)
         if not p: edit(chat_id, msg_id, "المنتج مش موجود."); return
-        edit(chat_id, msg_id, product_card(p, show_admin=True), [
+        edit(chat_id, msg_id, product_card(p, show_admin=True, viewer_uid=uid), [
             [{"text":"🗑 حذف","callback_data":f"mdel:{pid}"}],
             [{"text":"💰 تعديل السعر","callback_data":f"medit_price:{pid}"},{"text":"📦 تعديل المخزون","callback_data":f"medit_stock:{pid}"}],
             [{"text":"✏ تعديل الاسم","callback_data":f"medit_name:{pid}"},{"text":"📝 تعديل الوصف","callback_data":f"medit_desc:{pid}"}],
             ([{"text":"📣 إعلان متاح من جديد","callback_data":f"mrestock:{pid}"}] if int(p.get("stock",0) or 0) > 0 else []),
-            [{"text":"⬅ رجوع","callback_data":f"mcat:{p['cat']}"}],
+            [{"text":"⬅ رجوع","callback_data":f"mcat:{p['cat']}","style":"primary"}],
         ])
     elif data.startswith("mdel:"):
         pid=data[5:]
@@ -8418,44 +9055,44 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if removed is None: edit(chat_id,msg_id,"⚠️ قاعدة البيانات غير متاحة. لم يتم حذف الحساب."); return
         if removed < 0: edit(chat_id,msg_id,"⚠️ لا يمكن حذف الحساب لوجود طلب شراء معلق عليه. عالج الطلب أولًا."); return
         if removed == 0: edit(chat_id,msg_id,"الحساب غير موجود أو تم حذفه بالفعل."); return
-        edit(chat_id,msg_id,"✅ تم حذف الحساب.",[[{"text":"إدارة حساب آخر","callback_data":"admin_account_manage"}],[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+        edit(chat_id,msg_id,"✅ تم حذف الحساب.",[[{"text":"إدارة حساب آخر","callback_data":"admin_account_manage"}],[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
     elif data=="admin_sell_scope_toggle":
         current = get_marketplace_selling_scope()
         target = 'egypt_only' if current == 'all' else 'all'
         if not save_marketplace_selling_scope(target):
-            edit(chat_id, msg_id, "⚠️ تعذر حفظ إعداد البيع في قاعدة البيانات. لم يتم تغيير الوضع.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+            edit(chat_id, msg_id, "⚠️ تعذر حفظ إعداد البيع في قاعدة البيانات. لم يتم تغيير الوضع.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
             return
         label = 'المصريون فقط' if target == 'egypt_only' else 'جميع الدول'
-        edit(chat_id, msg_id, f"✅ تم تغيير نطاق البيع إلى: <b>{label}</b>.\n\nنطاق السحب مستقل ويمكن تغييره من لوحة الأدمن. الشراء متاح للجميع.", [[{"text":"🔄 تغيير نطاق البيع مرة أخرى","callback_data":"admin_sell_scope_toggle"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+        edit(chat_id, msg_id, f"✅ تم تغيير نطاق البيع إلى: <b>{label}</b>.\n\nنطاق السحب مستقل ويمكن تغييره من لوحة الأدمن. الشراء متاح للجميع.", [[{"text":"🔄 تغيير نطاق البيع مرة أخرى","callback_data":"admin_sell_scope_toggle"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
     elif data=="admin_withdraw_scope_toggle":
         current = get_withdrawal_scope()
         target = 'egypt_only' if current == 'all' else 'all'
         if not save_withdrawal_scope(target):
-            edit(chat_id, msg_id, "⚠️ تعذر حفظ إعداد السحب في قاعدة البيانات. لم يتم تغيير الوضع.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+            edit(chat_id, msg_id, "⚠️ تعذر حفظ إعداد السحب في قاعدة البيانات. لم يتم تغيير الوضع.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
             return
         label = 'المصريون فقط' if target == 'egypt_only' else 'جميع المستخدمين'
         extra = "وسائل السحب الحالية (فودافون كاش واتصالات كاش) ما زالت بالجنيه المصري فقط؛ المحافظ الدولارية لن تتمكن من إرسال طلب سحب حتى إضافة وسيلة دولارية." if target == 'all' else "لن يظهر زر السحب إلا للمصريين أصحاب الدولة المؤكدة."
-        edit(chat_id, msg_id, f"✅ تم تغيير نطاق السحب إلى: <b>{label}</b>.\n\n{extra}\n\nسيتم تحديث قائمة المستخدم عند عرضها له من جديد.", [[{"text":"🔄 تغيير نطاق السحب مرة أخرى","callback_data":"admin_withdraw_scope_toggle"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+        edit(chat_id, msg_id, f"✅ تم تغيير نطاق السحب إلى: <b>{label}</b>.\n\n{extra}\n\nسيتم تحديث قائمة المستخدم عند عرضها له من جديد.", [[{"text":"🔄 تغيير نطاق السحب مرة أخرى","callback_data":"admin_withdraw_scope_toggle"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
     elif data=="admin_back": admin_panel(chat_id)
     elif data=="menu_my_products":
         products=get_seller_account_products(uid)
         if not products:
-            edit(chat_id,msg_id,"📦 <b>منتجاتي</b>\\nلم تعرض أي حساب للبيع حتى الآن.",[[{"text":"⬅ القائمة الرئيسية","callback_data":"menu_home"}]]); return
+            edit(chat_id,msg_id,"📦 <b>منتجاتي</b>\\nلم تعرض أي حساب للبيع حتى الآن.",[[{"text":"⬅ القائمة الرئيسية","callback_data":"menu_home","style":"primary"}]]); return
         keyboard=[]
         for product in products:
             code=str(product.get("account_code") or ("ACC-"+str(product.get("id",""))[-10:].upper()))
             keyboard.append([{"text":f"👤 {str(product.get('cat','حساب')).strip()} — {product_price_label(product,uid)} — {code}","callback_data":f"myacc_prod:{product['id']}"}])
-        keyboard.append([{"text":"⬅ القائمة الرئيسية","callback_data":"menu_home"}])
+        keyboard.append([{"text":"⬅ القائمة الرئيسية","callback_data":"menu_home","style":"primary"}])
         edit(chat_id,msg_id,f"📦 <b>منتجاتي</b>\\nالحسابات التي عرضتها للبيع ({len(products)}):",keyboard)
     elif data.startswith("myacc_prod:"):
         pid=data.split(":",1)[1]
         product=next((p for p in get_seller_account_products(uid) if str(p.get("id"))==pid),None)
         if not product:
-            edit(chat_id,msg_id,"الحساب غير موجود ضمن منتجاتك أو لم يعد متاحًا.",[[{"text":"⬅ منتجاتي","callback_data":"menu_my_products"}]]); return
+            edit(chat_id,msg_id,"الحساب غير موجود ضمن منتجاتك أو لم يعد متاحًا.",[[{"text":"⬅ منتجاتي","callback_data":"menu_my_products","style":"primary"}]]); return
         edit(chat_id,msg_id,account_product_card(product,uid),[
             [{"text":"✏️ تعديل الوصف","callback_data":f"myacc_edit:{pid}"}],
             [{"text":"🗑 حذف الحساب نهائيًا","callback_data":f"myacc_delete_confirm:{pid}"}],
-            [{"text":"⬅ منتجاتي","callback_data":"menu_my_products"}],
+            [{"text":"⬅ منتجاتي","callback_data":"menu_my_products","style":"primary"}],
         ])
     elif data.startswith("myacc_edit:"):
         pid=data.split(":",1)[1]
@@ -8496,20 +9133,20 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         category = data.split(":", 1)[1]
         products = get_account_products(category)
         if not products:
-            edit(chat_id, msg_id, "لا توجد حسابات متاحة في هذا القسم حاليًا.", [[{"text":"⬅ أقسام الحسابات","callback_data":"menu_accounts"}]]); return
+            edit(chat_id, msg_id, "لا توجد حسابات متاحة في هذا القسم حاليًا.", [[{"text":"⬅ أقسام الحسابات","callback_data":"menu_accounts","style":"primary"}]]); return
         keyboard = []
         for product in products:
             keyboard.append([{"text": f"👤 {category} — {product_price_label(product, uid)}", "callback_data": f"acc_prod:{product['id']}", "style":"primary"}])
-        keyboard.append([{"text":"⬅ أقسام الحسابات","callback_data":"menu_accounts"}])
+        keyboard.append([{"text":"⬅ أقسام الحسابات","callback_data":"menu_accounts","style":"primary"}])
         edit(chat_id, msg_id, f"👤 <b>حسابات {esc(category)}</b>\\nاختر حسابًا لعرض وصفه وسعره:", keyboard)
     elif data.startswith("acc_prod:"):
         pid = data.split(":", 1)[1]
         product = next((p for p in get_account_products() if str(p.get("id")) == pid), None)
         if not product:
-            edit(chat_id, msg_id, "الحساب غير متاح أو تم بيعه.", [[{"text":"⬅ أقسام الحسابات","callback_data":"menu_accounts"}]]); return
+            edit(chat_id, msg_id, "الحساب غير متاح أو تم بيعه.", [[{"text":"⬅ أقسام الحسابات","callback_data":"menu_accounts","style":"primary"}]]); return
         edit(chat_id, msg_id, account_product_card(product, uid), [
             [{"text":"🛒 شراء الحساب","callback_data":f"buy:{pid}"}],
-            [{"text":"⬅ رجوع للقسم","callback_data":f"acc_cat:{product['cat']}"}],
+            [{"text":"⬅ رجوع للقسم","callback_data":f"acc_cat:{product['cat']}","style":"primary"}],
         ])
     elif data=="menu_home":
         edit(chat_id, msg_id, "🏠 <b>القائمة الرئيسية</b>\\nاستخدم الأزرار بالأسفل لاختيار الخدمة.")
@@ -8522,7 +9159,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         for p in [x for x in get_products() if x["cat"]==cat]:
             st="🟢" if p["stock"]>0 else "🔴"
             kb.append([{"text":f"{st} {p['emoji']} {esc(p['name'])} - {esc(product_price_label(p, uid))}","callback_data":f"prod:{p['id']}"}])
-        kb.append([{"text":"⬅ الأقسام","callback_data":"menu_shop"}])
+        kb.append([{"text":"⬅ الأقسام","callback_data":"menu_shop","style":"primary"}])
         edit(chat_id, msg_id, f"📂 <b>{CAT_EMOJI.get(cat,'📦')} {esc(cat)}</b>", kb)
     elif data.startswith("prod:"):
         pid=data[5:]; p=next((x for x in get_products() if x["id"]==pid), None)
@@ -8567,7 +9204,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             elif scheduled=="uncertain":
                 send(ADMIN_ID,f"⚠️ نتيجة جدولة ضمان الحساب {esc(order.get('oid'))} غير مؤكدة.\\n🆔 <b>ID المشتري:</b> <code>{esc(order.get('uid','غير متاح'))}</code>\\n🆔 <b>ID البائع:</b> <code>{esc(order.get('seller','غير متاح'))}</code>\\nاضغط لإعادة الجدولة الآمنة أو تحقق من QStash.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
             edit(chat_id,msg_id,"✅ <b>تم شراء الحساب وحجز المبلغ في الضمان لمدة 24 ساعة.</b>\n\nبيانات الحساب أصبحت متاحة في «📋 طلباتي». يمكنك الإبلاغ عن مشكلة خلال مدة الضمان.")
-            send(str(order["seller"]),f"💰 تم بيع حسابك {esc(order['name'])}. مستحقاتك محجوزة لمدة 24 ساعة حتى انتهاء الضمان، والعمولة 10%.")
+            send(str(order["seller"]), localize_telegram_payload(order["seller"], "💰 تم بيع حسابك ") + esc(order["name"]) + ". " + localize_telegram_payload(order["seller"], "مستحقاتك محجوزة لمدة 24 ساعة حتى انتهاء الضمان، والعمولة 10%."))
             send(ADMIN_ID,f"🔐 <b>بيع حساب بضمان 24 ساعة</b>\nالحساب: {esc(order['name'])}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالمبلغ: {esc(format_currency_amount(order['price'],order.get('buyer_currency','EGP')))}\nينتهي الضمان: {esc(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime(order['escrow_until'])))}\nالطلب: <code>{esc(order['oid'])}</code>")
         else:
             edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\\n\\n🛒 {esc(order['name'])}\\n💰 {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
@@ -8664,7 +9301,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not item: edit(chat_id,msg_id,"الطلب اتعالج بالفعل أو لم يعد موجودًا."); return
         result=review_financial_atomic("topup",oid,action,str(item["uid"]))
         if result==1:
-            if action=="approve": send(str(item["uid"]),f"✅ تم شحن {esc(item['amount'])} ج")
+            if action=="approve": send(str(item["uid"]), localize_telegram_payload(item["uid"], "تم شحن ") + esc(item["amount"]) + " EGP")
             edit(chat_id,msg_id,"✅ تم اعتماد الشحن." if action=="approve" else "❌ تم رفض الشحن.")
         elif result==2: edit(chat_id,msg_id,"الطلب اتعالج بالفعل.")
         else: edit(chat_id,msg_id,"⚠️ تعذر معالجة طلب الشحن. لم يتم اعتماد أي تغيير.")
@@ -8691,8 +9328,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not item: edit(chat_id,msg_id,"الطلب اتعالج بالفعل أو لم يعد موجودًا."); return
         result=review_financial_atomic("withdraw",oid,action,str(item["uid"]))
         if result==1:
-            if action=="approve": send(str(item["uid"]),f"✅ تم قبول سحب {esc(item['amount'])} ج على {esc(item['method'])} - {esc(item['number'])}")
-            else: send(str(item["uid"]),"❌ تم رفض السحب وإرجاع المبلغ إلى أرباحك المتاحة.")
+            if action=="approve": send(str(item["uid"]), localize_telegram_payload(item["uid"], "تم قبول سحب ") + esc(item["amount"]) + " EGP " + localize_telegram_payload(item["uid"], "على") + " " + esc(item["method"]) + " - " + esc(item["number"]))
+            else: send(str(item["uid"]), localize_telegram_payload(item["uid"], "❌ تم رفض السحب وإرجاع المبلغ إلى أرباحك المتاحة."))
             edit(chat_id,msg_id,"✅ تم اعتماد السحب." if action=="approve" else "❌ تم رفض السحب وإرجاع الرصيد.")
         elif result==2: edit(chat_id,msg_id,"الطلب اتعالج بالفعل.")
         else: edit(chat_id,msg_id,"⚠️ تعذر معالجة طلب السحب. لم يتم اعتماد أي تغيير.")
@@ -8711,6 +9348,24 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
 def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     if not is_country_confirmed(uid): send_country_prompt(chat_id); return
     pending_state = get_state(uid)
+    # Dedicated support session: main-menu actions close it and continue normally.
+    if ai_support.session_active(redis, uid):
+        if ai_support.is_end_button_text(uid, text):
+            ai_support.end_session(redis, uid)
+            send(chat_id, ai_support.text_for(sys.modules[__name__], uid, "ended"), bottom=True)
+            return
+        if ai_support.is_support_button_text(uid, text, UI_TRANSLATIONS):
+            send(chat_id, ai_support.text_for(sys.modules[__name__], uid, "already"))
+            return
+        if ai_support.is_main_menu_command(uid, text, UI_TRANSLATIONS):
+            text = ai_support.canonical_main_menu_text(text, UI_TRANSLATIONS)
+            ai_support.end_session(redis, uid)
+        else:
+            ai_support.handle_message(sys.modules[__name__], uid, chat_id, text, chat_type)
+            return
+    elif ai_support.is_support_button_text(uid, text, UI_TRANSLATIONS):
+        ai_support.start_session(sys.modules[__name__], uid, chat_id, chat_type)
+        return
     pending_step = pending_state.get("step")
     if pending_step in ("admin_notify_user_id", "admin_notify_message"):
         if text.strip().lower() in ("إلغاء", "الغاء", "/cancel"):
@@ -8752,14 +9407,17 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             send(chat_id, "⚠️ تعذر حفظ الإشعار في صندوق المستخدم. لم يتم الإرسال.")
             return
         clear_state(uid)
-        delivered = send(target, "🔔 <b>رسالة من إدارة Hoot Pay</b>\\n\\n" + esc(message),
-                         [[{"text": "🔔 فتح صندوق الإشعارات", "callback_data": "notifications_list"}]])
-        status = "وتم إرسالها فورًا إلى تيليجرام." if delivered else "لكن تعذر إرسال تنبيه فوري إلى تيليجرام؛ ستظل محفوظة في صندوق الإشعارات."
-        send(chat_id, f"✅ تم حفظ الإشعار للمستخدم <code>{esc(target)}</code> {status}",
+        delivered = send(
+            target,
+            localize_telegram_payload(target, "🔔 <b>رسالة جديدة من إدارة Hoot Pay</b>") + "\\n\\n" + esc(message) +
+            "\\n\\n" + localize_telegram_payload(target, "افتح «🔔 إشعاراتي» من الأزرار بالأسفل لمتابعة رسائلك.")
+        )
+        status = localize_telegram_payload(uid, "وتم إرسالها فورًا إلى تيليجرام.") if delivered else localize_telegram_payload(uid, "لكن تعذر إرسال تنبيه فوري إلى تيليجرام؛ ستظل محفوظة في صندوق الإشعارات.")
+        send(chat_id, "✅ " + localize_telegram_payload(uid, "تم حفظ الإشعار للمستخدم") + f" <code>{esc(target)}</code> {status}",
              [[{"text": "🔔 إرسال إشعار آخر", "callback_data": "admin_notify_user"}],
-              [{"text": "⬅ لوحة الأدمن", "callback_data": "admin_back"}]])
+              [{"text": "⬅ لوحة الأدمن", "callback_data": "admin_back","style":"primary"}]])
         return
-    if text in ("🔔 إشعاراتي", "إشعاراتي", "/notifications"):
+    if text in ("🔔 إشعاراتي", "إشعاراتي", "/notifications") or re.fullmatch(r"🔔 إشعاراتي(?: \([0-9]+\))?", text):
         if chat_type != "private":
             send(chat_id, "🔒 صندوق الإشعارات متاح في المحادثة الخاصة فقط.")
             return
@@ -8770,17 +9428,17 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     if text in ("📦 منتجاتي","منتجاتي"):
         products=get_seller_account_products(uid)
         if not products:
-            send(chat_id,"📦 <b>منتجاتي</b>\\nلم تعرض أي حساب للبيع حتى الآن."); return
+            send(chat_id, localize_telegram_payload(uid, "📦 <b>منتجاتي</b>") + "\\n" + localize_telegram_payload(uid, "لم تعرض أي حساب للبيع حتى الآن.")); return
         keyboard=[]
         for product in products:
             code=str(product.get("account_code") or ("ACC-"+str(product.get("id",""))[-10:].upper()))
             keyboard.append([{"text":f"👤 {str(product.get('cat','حساب')).strip()} — {product_price_label(product,uid)} — {code}","callback_data":f"myacc_prod:{product['id']}"}])
-        send(chat_id,f"📦 <b>منتجاتي</b>\\nالحسابات التي عرضتها للبيع ({len(products)}):",keyboard); return
+        send(chat_id, localize_telegram_payload(uid, "📦 <b>منتجاتي</b>") + "\\n" + localize_telegram_payload(uid, "الحسابات التي عرضتها للبيع") + f" ({len(products)}):", keyboard); return
     if text in ("👤 الحسابات","الحسابات"):
         kb = accounts_categories_kb()
         if len(kb) == 1:
-            send(chat_id, "👤 <b>قسم الحسابات</b>\\nلا توجد حسابات معروضة للبيع حاليًا.", kb); return
-        send(chat_id, "👤 <b>سوق الحسابات</b>\\nاختر المنصة التي تريد تصفح حساباتها:", kb); return
+            send(chat_id, localize_telegram_payload(uid, "👤 <b>قسم الحسابات</b>") + "\\n" + localize_telegram_payload(uid, "لا توجد حسابات معروضة للبيع حاليًا."), kb); return
+        send(chat_id, localize_telegram_payload(uid, "👤 <b>سوق الحسابات</b>") + "\\n" + localize_telegram_payload(uid, "اختر المنصة التي تريد تصفح حساباتها:"), kb); return
     if text in ("🏠 القائمة","القائمة"):
         kb=cats_kb()
         if not kb: send(chat_id, "🛒 <b>المتجر فاضي - مفيش منتجات خالص</b>"); return
@@ -8789,53 +9447,78 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         u=get_user(uid); currency=get_user_currency(uid) or "غير محددة"
         if currency not in ("EGP", "USD"):
             send(chat_id, "⚠️ عملة محفظتك غير مؤكدة. تواصل مع الدعم قبل أي عملية مالية."); return
-        send(chat_id, f"💰 <b>رصيدك</b> — العملة: <b>{currency}</b>\n\n🟣 شحن متاح: {format_currency_amount(u['topup'], currency)}\n🟢 أرباح متاحة: {format_currency_amount(u['earnings'], currency)}\n🔒 محجوز لطلبات معلقة: {format_currency_amount(u.get('held',0), currency)}\n\n🛒 المتاح للشراء = شحن + أرباح\n🏧 السحب: {('لجميع المستخدمين' if get_withdrawal_scope() == 'all' else 'للمصريين فقط')}. وسائل السحب الحالية بالجنيه المصري فقط."); return
+        withdrawal_scope = "لجميع المستخدمين" if get_withdrawal_scope() == "all" else "للمصريين فقط"
+        balance_text = (
+            localize_telegram_payload(uid, "💰 <b>رصيدك</b>") + " — "
+            + localize_telegram_payload(uid, "العملة: ") + f"<b>{currency}</b>\\n\\n"
+            + localize_telegram_payload(uid, "🟣 شحن متاح: ") + format_currency_amount(u["topup"], currency) + "\\n"
+            + localize_telegram_payload(uid, "🟢 أرباح متاحة: ") + format_currency_amount(u["earnings"], currency) + "\\n"
+            + localize_telegram_payload(uid, "🔒 محجوز لطلبات معلقة: ") + format_currency_amount(u.get("held", 0), currency) + "\\n\\n"
+            + localize_telegram_payload(uid, "🛒 المتاح للشراء = شحن + أرباح") + "\\n"
+            + localize_telegram_payload(uid, "🏧 السحب: ") + localize_telegram_payload(uid, withdrawal_scope) + ". "
+            + localize_telegram_payload(uid, "وسائل السحب الحالية بالجنيه المصري فقط.")
+        )
+        send(chat_id, balance_text); return
     if text in ("📋 طلباتي","طلباتي"):
+        tr = lambda phrase: localize_telegram_payload(uid, phrase)
         u=get_user(uid)
         po=[x for x in get_list("hootpay:pending_orders") if str(x.get("uid"))==str(uid)]
         bp_pending=[x for x in get_boompay_pending() if str(x.get("uid"))==str(uid)]
         bp_history=[x for x in get_list(BOOMPAY_HISTORY_KEY) if str(x.get("uid"))==str(uid)]
         if chat_type!="private" and (any(x.get("account_sale") for x in po) or any(o.get("account_sale") for o in u.get("orders",[]))):
-            send(chat_id,"🔒 بيانات الحسابات المشتراة لا تظهر إلا في المحادثة الخاصة مع البوت. افتح البوت بشكل خاص ثم اضغط «📋 طلباتي»."); return
+            send(chat_id, tr("🔒 بيانات الحسابات المشتراة لا تظهر إلا في المحادثة الخاصة مع البوت. افتح البوت بشكل خاص ثم اضغط «📋 طلباتي»."))
+            return
         txt=""
         report_buttons=[]
         if po:
             for x in po:
                 if x.get("account_sale"):
                     state=("بلاغ قيد المراجعة" if x.get("escrow_status")=="disputed" else ("انتهت مدة الضمان - جارٍ اعتماد البيع" if int(x.get("escrow_until") or 0)<=int(time.time()) else "ضمان 24 ساعة"))
-                    txt+=f"🔐 <b>{esc(x.get('name'))}</b> — {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}\nالحالة: {state}\nكود الحساب: <code>{esc(x.get('account_code',''))}</code>"
-                    txt+=account_delivery_text(x)
+                    txt+=f"🔐 <b>{esc(x.get('name'))}</b> — {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}\\n"
+                    txt+=tr("الحالة: ") + tr(state) + "\\n" + tr("كود الحساب: ") + f"<code>{esc(x.get('account_code',''))}</code>"
+                    txt+=account_delivery_text(x, uid)
                     if x.get("escrow_status")=="held" and int(x.get("escrow_until") or 0)>int(time.time()):
                         remaining=max(0,int(x["escrow_until"])-int(time.time()))
-                        txt+=f"\n⏳ متبقي تقريبًا: {remaining//3600} ساعة و{(remaining%3600)//60} دقيقة\n"
-                        report_buttons.append([{"text":"🚨 الإبلاغ عن مشكلة في الحساب","callback_data":f"acc_report:{x.get('oid')}"}])
-                    txt+="\n\n"
+                        txt+="\\n" + tr("⏳ متبقي تقريبًا: ") + f"{remaining//3600}" + tr(" ساعة و") + f"{(remaining%3600)//60}" + tr(" دقيقة") + "\\n"
+                        report_buttons.append([{"text":tr("🚨 الإبلاغ عن مشكلة في الحساب"),"callback_data":f"acc_report:{x.get('oid')}"}])
+                    txt+="\\n\\n"
                 else:
-                    txt+=f"- {esc(x['name'])} - {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))} (معلق)\n"
-            txt+="\n"
-        if bp_pending: txt+="🛍 <b>طلباتك المعلقة:</b>\n"+"\n".join([f"- {esc(x.get('name'))} - {esc(format_currency_amount(x.get('price',0),x.get('price_currency','EGP')))} (تنفيذ يدوي — {esc(x.get('oid'))})" for x in bp_pending])+"\n\n"
+                    txt+=f"- {esc(x['name'])} - {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))} (" + tr("معلق") + ")\\n"
+            txt+="\\n"
+        if bp_pending:
+            txt+=tr("🛍 <b>طلباتك المعلقة:</b>")+"\\n"
+            txt+="\\n".join([f"- {esc(x.get('name'))} - {esc(format_currency_amount(x.get('price',0),x.get('price_currency','EGP')))} (" + tr("تنفيذ يدوي") + f" — {esc(x.get('oid'))})" for x in bp_pending])+"\\n\\n"
         if u["orders"]:
-            txt+="✅ <b>طلبات مكتملة:</b>\n"
+            txt+=tr("✅ <b>طلبات مكتملة:</b>")+"\\n"
             for o in u["orders"]:
-                txt+=f"- {esc(o['name'])} - {esc(format_currency_amount(o['price'],o.get('currency',u.get('wallet_currency') or 'EGP')))}\n"
+                txt+=f"- {esc(o['name'])} - {esc(format_currency_amount(o['price'],o.get('currency',u.get('wallet_currency') or 'EGP')))}\\n"
                 if o.get("account_sale"):
-                    txt+=f"كود الحساب: <code>{esc(o.get('account_code',''))}</code>{account_delivery_text(o)}\n"
+                    txt+=tr("كود الحساب: ") + f"<code>{esc(o.get('account_code',''))}</code>" + account_delivery_text(o, uid) + "\\n"
         if bp_history:
-            txt+="📚 <b>سجل BoomPay:</b>\n"+"\n".join([f"- {esc(x.get('name'))} - {esc(format_currency_amount(x.get('price',0),x.get('price_currency','EGP')))} — {'مكتمل' if x.get('status')=='completed' else 'مرفوض/مسترجع'}" for x in bp_history])+"\n"
+            txt+=tr("📚 <b>سجل BoomPay:</b>")+"\\n"
+            txt+="\\n".join([f"- {esc(x.get('name'))} - {esc(format_currency_amount(x.get('price',0),x.get('price_currency','EGP')))} — " + tr("مكتمل" if x.get("status")=="completed" else "مرفوض/مسترجع") for x in bp_history])+"\\n"
             for completed in bp_history:
                 if completed.get("status")=="completed":
                     delivery=decrypt_boompay_delivery(completed)
                     if delivery is None:
-                        txt+=f"\n⚠️ <b>تعذر فك تشفير بيانات تسليم {esc(completed.get('name'))}.</b> البيانات لم تُعرض لحماية حسابك. تواصل مع الدعم لمراجعة إعدادات التشفير.\n"
+                        txt+="\\n⚠️ " + tr("تعذر فك تشفير بيانات تسليم") + f" {esc(completed.get('name'))}. " + tr("البيانات لم تُعرض لحماية حسابك.") + " " + tr("تواصل مع الدعم.") + "\\n"
                     elif delivery:
-                        txt+=f"\n🔐 <b>بيانات تسليم {esc(completed.get('name'))}:</b>\n<code>{esc(delivery)}</code>\n"
+                        txt+="\\n🔐 <b>" + tr("بيانات تسليم") + f" {esc(completed.get('name'))}:</b>\\n<code>{esc(delivery)}</code>\\n"
                     else:
-                        txt+=f"\n⚠️ لا توجد بيانات تسليم محفوظة للطلب {esc(completed.get('oid'))}. تواصل مع الدعم.\n"
-        if not po and not bp_pending and not u["orders"] and not bp_history: txt="📦 مفيش طلبات."
+                        txt+="\\n" + tr("⚠️ لا توجد بيانات تسليم محفوظة للطلب ") + f"{esc(completed.get('oid'))}. " + tr("تواصل مع الدعم.") + "\\n"
+        if not po and not bp_pending and not u["orders"] and not bp_history:
+            txt=tr("📦 مفيش طلبات.")
         send(chat_id, txt, report_buttons if report_buttons else None); return
     if text in ("👤 حسابي","حسابي"):
         u=get_user(uid); currency=get_user_currency(uid) or "غير محددة"
-        send(chat_id, f"👤 <b>حسابك</b>\n🆔 {esc(uid)}\n💱 العملة: <b>{currency}</b>\n🟣 شحن: {esc(format_currency_amount(u['topup'], currency)) if currency in ('EGP','USD') else 'غير متاح'}\n🟢 أرباح: {esc(format_currency_amount(u['earnings'], currency)) if currency in ('EGP','USD') else 'غير متاح'}\n🔒 محجوز: {esc(format_currency_amount(u.get('held',0), currency)) if currency in ('EGP','USD') else 'غير متاح'}"); return
+        account_text = (
+            localize_telegram_payload(uid, "👤 <b>حسابك</b>") + "\\n🆔 " + esc(uid)
+            + "\\n" + localize_telegram_payload(uid, "💱 العملة: ") + f"<b>{currency}</b>"
+            + "\\n" + localize_telegram_payload(uid, "🟣 شحن: ") + esc(format_currency_amount(u["topup"], currency) if currency in ("EGP", "USD") else localize_telegram_payload(uid, "غير متاح"))
+            + "\\n" + localize_telegram_payload(uid, "🟢 أرباح: ") + esc(format_currency_amount(u["earnings"], currency) if currency in ("EGP", "USD") else localize_telegram_payload(uid, "غير متاح"))
+            + "\\n" + localize_telegram_payload(uid, "🔒 محجوز: ") + esc(format_currency_amount(u.get("held", 0), currency) if currency in ("EGP", "USD") else localize_telegram_payload(uid, "غير متاح"))
+        )
+        send(chat_id, account_text); return
     if text in ("💸 بيع","بيع"):
         if not can_user_sell(uid) or not get_user_currency(uid):
             scope_message = "🇪🇬 خدمة بيع الحسابات متاحة للمصريين فقط حاليًا." if get_marketplace_selling_scope() == 'egypt_only' else "⚠️ لازم تأكد دولة حسابك قبل استخدام البيع."
@@ -8844,7 +9527,10 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             send(chat_id,"🔒 بيع الحسابات متاح في المحادثة الخاصة فقط."); return
         if account_credentials_fernet() is None:
             send(chat_id,"⚠️ تشفير بيانات الحساب غير مضبوط. لم نبدأ جمع بياناتك؛ تواصل مع الدعم."); return
-        save_state(uid, {"step":"sell_platform"}); send(chat_id, "💸 <b>بيع حساب</b>\n\n<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>\nمثال: TikTok / Canva / Netflix"); return
+        save_state(uid, {"step":"sell_platform"})
+        send(chat_id, localize_telegram_payload(uid, "💸 <b>بيع حساب</b>") + "\\n\\n"
+             + localize_telegram_payload(uid, "<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>") + "\\n"
+             + localize_telegram_payload(uid, "مثال: TikTok / Canva / Netflix")); return
     if text in ("➕ شحن","شحن"):
         if get_user_currency(uid) != "EGP":
             send(chat_id, "🌍 وسائل الشحن بالدولار غير متاحة حاليًا. لن يتم عرض وسائل دفع مصرية لحسابك."); return
@@ -8853,7 +9539,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         if not can_access_withdrawal(uid): send(chat_id, "🇪🇬 السحب متاح للمصريين فقط حسب إعدادات الإدارة الحالية."); return
         if get_user_currency(uid) != "EGP": send(chat_id, "🌍 زر السحب متاح حسب إعدادات الإدارة، لكن السحب بالدولار غير مدعوم حاليًا. وسائل السحب المتاحة حاليًا فودافون كاش واتصالات كاش بالجنيه المصري."); return
         save_state(uid, {"step":"withdraw_amount"}); send(chat_id, "🏧 اكتب المبلغ:"); return
-    if text in ("🆘 الدعم","الدعم"): send(chat_id, f"🆘 الدعم: {SUPPORT}"); return
+    if text in ("🆘 الدعم","الدعم"): send(chat_id, localize_telegram_payload(uid, "🆘 الدعم: ") + SUPPORT); return
     st=get_state(uid); step=st.get("step")
     if step in ("sell_username","sell_password","sell_recovery") and message_id:
         telegram_delete_message(chat_id,message_id)
@@ -8898,7 +9584,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
                 clear_state(uid); send(chat_id,"⚠️ تعذر تشفير البيانات بأمان. لم يتم حجز أي مبلغ."); return
             st.pop("values",None); st["values_enc"]=encrypted_values
             st["field_index"]=field_index; save_state(uid,st)
-            send(chat_id,f"📝 اكتب قيمة: <b>{esc(fields[field_index])}</b>"); return
+            send(chat_id, localize_telegram_payload(uid, "📝 اكتب قيمة: <b>") + esc(fields[field_index]) + "</b>"); return
         version=str(st.get("catalog_version","")); products=snapshot.get("products",[]) if snapshot else []
         try: product_index=int(st.get("product_index",-1))
         except (TypeError,ValueError): product_index=-1
@@ -8926,7 +9612,10 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ.","scheduler":"⚠️ تعذر تشغيل التنفيذ التلقائي، وتم إلغاء الحجز وإرجاع المبلغ.","scheduler_rollback_failed":"⚠️ تعذر تشغيل التنفيذ التلقائي أو تأكيد الاسترداد. طلبك يحتاج مراجعة الدعم؛ لا تعاود الشراء.","scheduler_uncertain":"⏳ تعذر تأكيد استجابة نظام التنفيذ. تم الاحتفاظ بالحجز لحين التحقق؛ لا تعاود الشراء."}
             send(chat_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
         clear_state(uid)
-        send(chat_id,"✅ تم استلام طلبك وحجز "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+".\\nالمنتج: "+esc(order["name"])+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.")
+        send(chat_id, localize_telegram_payload(uid, "تم استلام طلبك وحجز ") + esc(format_currency_amount(order["price"], order.get("price_currency", "EGP"))) + ".\\n"
+             + localize_telegram_payload(uid, "المنتج: ") + esc(order["name"]) + "\\n"
+             + localize_telegram_payload(uid, "رقم الطلب: ") + "<code>" + esc(order["oid"]) + "</code>\\n"
+             + localize_telegram_payload(uid, "الحالة: في انتظار التنفيذ اليدوي من الإدارة."))
         send(ADMIN_ID,"📦 <b>طلب BoomPay يدوي جديد</b>\\nالمنتج: "+esc(order["name"])+"\\nسعر العميل: "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+"\\nالعميل: "+esc(uid)+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nتكلفة المزود: $"+esc(order["provider_usd"])+"\\nمرجع تحويل محفظة العميل: "+esc(order.get("wallet_fx_rate",1))+" بتاريخ "+esc(order.get("wallet_fx_date",""))+"\\nبيانات العميل محفوظة مشفرة.")
         return
     if step=="boompay_base_url":
@@ -9122,7 +9811,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         if not prods: send(chat_id, f"مفيش منتجات للمستخدم {esc(target)}"); return
         send(chat_id, f"🔍 لقيت {len(prods)} منتج للمستخدم {esc(target)}:")
         for p in prods:
-            send(chat_id, product_card(p, show_admin=True), [[{"text":"🗑 حذف","callback_data":f"mdel:{p['id']}"},{"text":"✏ تعديل","callback_data":f"mprod:{p['id']}"}]])
+            send(chat_id, product_card(p, show_admin=True, viewer_uid=uid), [[{"text":"🗑 حذف","callback_data":f"mdel:{p['id']}"},{"text":"✏ تعديل","callback_data":f"mprod:{p['id']}"}]])
         return
     if step=="admin_min_topup":
         if not is_admin(uid):
@@ -9136,93 +9825,117 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         if amount is None or not save_minimum_topup(currency, amount):
             send(chat_id, "❌ المبلغ غير صالح أو تعذر حفظه. ابعت رقمًا أكبر من صفر، بحد أقصى 1,000,000,000."); return
         clear_state(uid)
-        send(chat_id, f"✅ تم تحديث الحد الأدنى للشحن إلى <b>{format_currency_amount(amount, currency)}</b>.", [[{"text":"💳 إعدادات الحد الأدنى","callback_data":"admin_topup_limits"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back"}]])
+        send(chat_id, f"✅ تم تحديث الحد الأدنى للشحن إلى <b>{format_currency_amount(amount, currency)}</b>.", [[{"text":"💳 إعدادات الحد الأدنى","callback_data":"admin_topup_limits"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
         return
     if step=="topup_amount":
         if get_user_currency(uid) != "EGP":
-            clear_state(uid); send(chat_id, "⚠️ وسائل الشحن الحالية متاحة لمحافظ الجنيه المصري فقط."); return
+            clear_state(uid); send(chat_id, localize_telegram_payload(uid, "⚠️ وسائل الشحن الحالية متاحة لمحافظ الجنيه المصري فقط.")); return
         amt=valid_amount(text)
-        minimum = get_minimum_topup("EGP")
-        if amt is None: send(chat_id, "اكتب مبلغًا صحيحًا أكبر من صفر."); return
+        minimum=get_minimum_topup("EGP")
+        if amt is None:
+            send(chat_id, localize_telegram_payload(uid, "اكتب مبلغًا صحيحًا أكبر من صفر.")); return
         if amt < minimum:
-            send(chat_id, f"❌ الحد الأدنى للشحن حاليًا {format_currency_amount(minimum, 'EGP')}. اكتب مبلغًا مساويًا له أو أكبر."); return
-        st["amount"]=amt; st["currency"]="EGP"; st["step"]="topup_proof"; save_state(uid, st); num=VOD_NUMBER if st['method']=="فودافون كاش" else ETS_NUMBER; send(chat_id, f"حول {esc(amt)} ج على الرقم ده:\n{num}\n\nبعد ما تحول، هتجيلك رسالة فيها رقم العملية، انسخه وابعته هنا:")
+            send(chat_id, localize_telegram_payload(uid, "❌ الحد الأدنى للشحن حاليًا ") + format_currency_amount(minimum, "EGP") + ". " + localize_telegram_payload(uid, "اكتب مبلغًا مساويًا له أو أكبر.")); return
+        st["amount"]=amt; st["currency"]="EGP"; st["step"]="topup_proof"; save_state(uid, st)
+        num=VOD_NUMBER if st["method"]=="فودافون كاش" else ETS_NUMBER
+        send(chat_id, localize_telegram_payload(uid, "🟣 حول ") + esc(amt) + localize_telegram_payload(uid, " ج على الرقم ده:") + "\\n" + num + "\\n\\n" + localize_telegram_payload(uid, "بعد ما تحول، هتجيلك رسالة فيها رقم العملية، انسخه وابعته هنا:"))
     elif step=="topup_proof":
         if get_user_currency(uid) != "EGP":
-            clear_state(uid); send(chat_id, "⚠️ وسائل الشحن الحالية متاحة لمحافظ الجنيه المصري فقط."); return
-        current_minimum = get_minimum_topup("EGP")
+            clear_state(uid); send(chat_id, localize_telegram_payload(uid, "⚠️ وسائل الشحن الحالية متاحة لمحافظ الجنيه المصري فقط.")); return
+        current_minimum=get_minimum_topup("EGP")
         if float(st.get("amount") or 0) < current_minimum:
-            st["step"] = "topup_amount"
-            save_state(uid, st)
-            send(chat_id, f"⚠️ تم تحديث الحد الأدنى للشحن إلى {format_currency_amount(current_minimum, 'EGP')}. اكتب مبلغًا جديدًا مساويًا للحد أو أكبر.")
+            st["step"]="topup_amount"; save_state(uid, st)
+            send(chat_id, localize_telegram_payload(uid, "⚠️ تم تحديث الحد الأدنى للشحن إلى ") + format_currency_amount(current_minimum, "EGP") + ". " + localize_telegram_payload(uid, "اكتب مبلغًا جديدًا مساويًا للحد أو أكبر."))
             return
         item={"oid":uuid.uuid4().hex[:16],"uid":uid,"amount":st["amount"],"currency":st.get("currency","EGP"),"method":st["method"],"proof":text[:100]}
         if not submit_topup_atomic(item):
-            send(chat_id,"⚠️ طلب الشحن ده موجود بالفعل وفي انتظار المراجعة، أو تعذر الاتصال بقاعدة البيانات. راجع طلباتك قبل إعادة الإرسال.")
+            send(chat_id, localize_telegram_payload(uid, "⚠️ طلب الشحن ده موجود بالفعل وفي انتظار المراجعة، أو تعذر الاتصال بقاعدة البيانات. راجع طلباتك قبل إعادة الإرسال."))
             return
         clear_state(uid)
-        send(chat_id, f"⏳ اتبعت للأدمن وفي انتظار التأكيد.\n\nلو مستعجل تواصل مع الدعم: {SUPPORT}")
-        send(ADMIN_ID, f"💰 شحن جديد\n🆔 <b>ID المستخدم:</b> <code>{esc(uid)}</code>\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nإثبات: {esc(text[:100])}")
+        send(chat_id, localize_telegram_payload(uid, "⏳ اتبعت للأدمن وفي انتظار التأكيد.") + "\\n\\n" + localize_telegram_payload(uid, "لو مستعجل تواصل مع الدعم: ") + SUPPORT)
+        send(ADMIN_ID, f"💰 شحن جديد\\n🆔 <b>ID المستخدم:</b> <code>{esc(uid)}</code>\\nالمبلغ: {esc(st['amount'])} ج\\nالطريقة: {esc(st['method'])}\\nإثبات: {esc(text[:100])}")
     elif step=="sell_platform":
         found=find_cat(text, include_hidden=False)
         if not found:
             cats=[str(category).strip() for category in get_all_cats()]
-            send(chat_id, f"❌ مش لاقي قسم للمنصة دي.\n\nاكتب اسم منصة موجودة من الأقسام المتاحة: {esc(', '.join(cats))}\n\n<b>1/6 - الحساب تابع لأي منصة؟</b>"); return
-        st["platform"]=found; st["step"]="sell_username"; save_state(uid, st); send(chat_id, "✅ تمام، الحساب هيتضاف لقسم المنصة دي.\n\n<b>2/6 - اليوزر أو الإيميل؟</b>")
+            send(chat_id, localize_telegram_payload(uid, "❌ مش لاقي قسم للمنصة دي.") + "\\n\\n"
+                 + localize_telegram_payload(uid, "اكتب اسم منصة موجودة من الأقسام المتاحة:") + " "
+                 + esc(", ".join(cats)) + "\\n\\n"
+                 + localize_telegram_payload(uid, "<b>1/6 - الحساب تابع لأي منصة؟</b>"))
+            return
+        st["platform"]=found; st["step"]="sell_username"; save_state(uid, st)
+        send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n" + localize_telegram_payload(uid, "<b>2/6 - اليوزر أو الإيميل؟</b>"))
     elif step=="sell_username":
         username=text.strip()
         if not username:
-            send(chat_id, "❌ اسم المستخدم أو الإيميل مطلوب. ابعته مرة تانية.")
+            send(chat_id, localize_telegram_payload(uid, "❌ اسم المستخدم أو الإيميل مطلوب. ابعته مرة تانية."))
             return
-        st["username"]=username[:100]; st["step"]="sell_password"; save_state(uid, st); send(chat_id, "✅ تمام.\n\n<b>3/6 - الباسورد؟</b>")
+        st["username"]=username[:100]; st["step"]="sell_password"; save_state(uid, st)
+        send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n" + localize_telegram_payload(uid, "<b>3/6 - الباسورد؟</b>"))
     elif step=="sell_password":
         password=text.strip()
         if not password:
-            send(chat_id, "❌ كلمة المرور مطلوبة. ابعتها مرة تانية.")
+            send(chat_id, localize_telegram_payload(uid, "❌ كلمة المرور مطلوبة. ابعتها مرة تانية."))
             return
-        st["password"]=password[:100]; st["step"]="sell_recovery"; save_state(uid, st); send(chat_id, "✅ تمام.\n\n<b>4/6 - إيميل الريكفري أو 2FA؟</b>\nلو مفيش اكتب: مفيش")
+        st["password"]=password[:100]; st["step"]="sell_recovery"; save_state(uid, st)
+        send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n"
+             + localize_telegram_payload(uid, "<b>4/6 - إيميل الريكفري أو 2FA؟</b>") + "\\n"
+             + localize_telegram_payload(uid, "لو مفيش اكتب: مفيش"))
     elif step=="sell_recovery":
-        st["recovery"]=text.strip()[:100]; st["step"]="sell_price"; save_state(uid, st); send(chat_id, f"✅ تمام.\n\n<b>5/6 - السعر بعملة محفظتك ({esc(get_user_currency(uid) or 'غير متاحة')})؟</b>")
+        st["recovery"]=text.strip()[:100]; st["step"]="sell_price"; save_state(uid, st)
+        currency_label=esc(get_user_currency(uid) or localize_telegram_payload(uid, "غير متاح"))
+        send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n"
+             + localize_telegram_payload(uid, "<b>5/6 - السعر بعملة محفظتك؟</b>") + f" ({currency_label})")
     elif step=="sell_price":
         price=money_amount(text)
-        if price is None: send(chat_id, "اكتب سعرًا صحيحًا أكبر من صفر."); return
-        st["price"]=price; st["step"]="sell_desc"; save_state(uid, st); send(chat_id, f"✅ تمام.\n\nالسعر بعملة محفظتك: {esc(get_user_currency(uid) or 'غير متاحة')}\n<b>6/6 - وصف الحساب؟</b>\\n⚠️ اكتب وصفًا عامًا فقط، ولا تضع أي بيانات دخول أو استرداد لأنها ستظهر للمشترين.")
+        if price is None:
+            send(chat_id, localize_telegram_payload(uid, "اكتب سعرًا صحيحًا أكبر من صفر.")); return
+        st["price"]=price; st["step"]="sell_desc"; save_state(uid, st)
+        currency_label=esc(get_user_currency(uid) or localize_telegram_payload(uid, "غير متاح"))
+        send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n"
+             + localize_telegram_payload(uid, "السعر بعملة محفظتك: ") + currency_label + "\\n"
+             + localize_telegram_payload(uid, "<b>6/6 - وصف الحساب؟</b>") + "\\n"
+             + localize_telegram_payload(uid, "⚠️ اكتب وصفًا عامًا فقط، ولا تضع أي بيانات دخول أو استرداد لأنها ستظهر للمشترين."))
     elif step=="sell_desc":
         if not can_user_sell(uid) or not get_user_currency(uid):
-            clear_state(uid); send(chat_id, "⚠️ لم يعد حسابك مؤهلًا للبيع أو تعذر تحديد عملة محفظتك."); return
+            clear_state(uid); send(chat_id, localize_telegram_payload(uid, "⚠️ لم يعد حسابك مؤهلًا للبيع أو تعذر تحديد عملة محفظتك.")); return
         st["desc"]=text.strip()[:300]
         item={"oid":uuid.uuid4().hex[:16],"uid":uid,"platform":st.get("platform",""),"username":st.get("username",""),"password":st.get("password",""),"recovery":st.get("recovery",""),"price":st.get("price",100),"price_currency":get_user_currency(uid),"desc":st.get("desc","")}
         sell_result=submit_pending_sell_atomic(item)
         if sell_result != 1:
             if sell_result == -1:
-                send(chat_id, "⚠️ الحساب ده موجود بالفعل في طلب بيع معلق أو في المتجر. مينفعش تعرض نفس الحساب للبيع مرتين.")
+                send(chat_id, localize_telegram_payload(uid, "⚠️ الحساب ده موجود بالفعل في طلب بيع معلق أو في المتجر. مينفعش تعرض نفس الحساب للبيع مرتين."))
             elif sell_result == -3:
-                send(chat_id, "⚠️ إعداد تشفير بيانات الحساب غير جاهز. لم يتم حفظ بياناتك؛ تواصل مع الدعم.")
+                send(chat_id, localize_telegram_payload(uid, "⚠️ إعداد تشفير بيانات الحساب غير جاهز. لم يتم حفظ بياناتك؛ تواصل مع الدعم."))
             else:
-                send(chat_id, "⚠️ تعذر حفظ طلب البيع بأمان بسبب مشكلة في قاعدة البيانات. لم يتم إرسال الطلب؛ حاول مرة أخرى لاحقًا.")
+                send(chat_id, localize_telegram_payload(uid, "⚠️ تعذر حفظ طلب البيع بأمان بسبب مشكلة في قاعدة البيانات. لم يتم إرسال الطلب؛ حاول مرة أخرى لاحقًا."))
             return
         clear_state(uid)
-        send(chat_id, "⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>\n⚠ غير الباسورد بعد البيع، ومتشاركش باسوردك الحقيقي في أي مكان تاني.")
-        send(ADMIN_ID, f"💸 <b>طلب بيع حساب جديد في انتظار المراجعة</b>\n🆔 <b>ID البائع:</b> <code>{esc(uid)}</code>\nالمنصة: {esc(st.get('platform',''))}\nالسعر: {esc(format_currency_amount(st.get('price',0),get_user_currency(uid) or 'EGP'))}\nالبائع: {esc(uid)}\nافتح قسم البيع المعلق من لوحة الأدمن لمراجعة البيانات المشفرة.")
+        send(chat_id, localize_telegram_payload(uid, "⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>") + "\\n"
+             + localize_telegram_payload(uid, "⚠ غير الباسورد بعد البيع، ومتشاركش باسوردك الحقيقي في أي مكان تاني."))
+        send(ADMIN_ID, f"💸 <b>طلب بيع حساب جديد في انتظار المراجعة</b>\\n🆔 <b>ID البائع:</b> <code>{esc(uid)}</code>\\nالمنصة: {esc(st.get('platform',''))}\\nالسعر: {esc(format_currency_amount(st.get('price',0),get_user_currency(uid) or 'EGP'))}\\nالبائع: {esc(uid)}\\nافتح قسم البيع المعلق من لوحة الأدمن لمراجعة البيانات المشفرة.")
     elif step=="withdraw_amount":
         raw_amount=text.strip()
         if not raw_amount.isdecimal():
-            send(chat_id, "❌ اكتب مبلغًا صحيحًا بدون كسور، وبداية من 100 جنيه."); return
+            send(chat_id, localize_telegram_payload(uid, "❌ اكتب مبلغًا صحيحًا بدون كسور، وبداية من 100 جنيه.")); return
         amt=int(raw_amount)
         if amt < 100 or amt % 100 != 0:
-            send(chat_id, "❌ الحد الأدنى للسحب 100 جنيه، ومبلغ السحب لازم يكون من مضاعفات 100 فقط: 100 أو 200 أو 300 وهكذا."); return
+            send(chat_id, localize_telegram_payload(uid, "❌ الحد الأدنى للسحب 100 جنيه، ومبلغ السحب لازم يكون من مضاعفات 100 فقط: 100 أو 200 أو 300 وهكذا.")); return
         if not redis or REDIS_DOWN:
-            send(chat_id,"⚠️ السحب متوقف مؤقتًا لحماية رصيدك بسبب عدم اتصال قاعدة البيانات.")
+            send(chat_id, localize_telegram_payload(uid, "⚠️ السحب متوقف مؤقتًا لحماية رصيدك بسبب عدم اتصال قاعدة البيانات."))
             return
         u=get_user(uid)
-        if amt>u["earnings"]: send(chat_id, f"❌ أرباحك المتاحة {esc(format_currency_amount(u['earnings'],get_user_currency(uid) or 'EGP'))} بس."); return
-        st["amount"]=amt; st["step"]="withdraw_method"; save_state(uid, st); send(chat_id, "اكتب فودافون أو اتصالات:")
+        if amt>u["earnings"]:
+            send(chat_id, localize_telegram_payload(uid, "❌ أرباحك المتاحة ") + esc(format_currency_amount(u["earnings"],get_user_currency(uid) or "EGP")) + localize_telegram_payload(uid, " بس.")); return
+        st["amount"]=amt; st["step"]="withdraw_method"; save_state(uid, st)
+        send(chat_id, localize_telegram_payload(uid, "اكتب فودافون أو اتصالات:"))
     elif step=="withdraw_method":
         method=text.strip()[:20]
         if method not in ("فودافون","اتصالات","فودافون كاش","اتصالات كاش"):
-            send(chat_id,"اكتب فودافون أو اتصالات.")
+            send(chat_id, localize_telegram_payload(uid, "اكتب فودافون أو اتصالات."))
             return
-        st["method"]=method; st["step"]="withdraw_number"; save_state(uid, st); send(chat_id, "ابعت رقم الكاش:")
+        st["method"]=method; st["step"]="withdraw_number"; save_state(uid, st)
+        send(chat_id, localize_telegram_payload(uid, "ابعت رقم الكاش:"))
     elif step=="withdraw_number":
         if not can_access_withdrawal(uid) or get_user_currency(uid) != "EGP":
             clear_state(uid); send(chat_id, "⚠️ لم يعد حسابك مؤهلًا للسحب أو أن وسيلة السحب بعملتك غير متاحة حاليًا."); return
