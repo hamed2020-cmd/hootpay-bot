@@ -4884,8 +4884,8 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             message = "🛍 <b>كتالوج المتجر غير متاح حاليًا.</b>\\n"
             message += "على الأدمن مزامنة كتالوج BoomPay من إعدادات المزود أولًا."
             keyboard = [[{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}]] if is_admin(uid) else None
-            send(chat_id, message, keyboard); return
-        send(chat_id, "🛒 <b>المتجر - اختر قسم:</b>", kb); return
+            screen_send(chat_id, message, keyboard); return
+        screen_send(chat_id, "🛒 <b>المتجر - اختر قسم:</b>", kb); return
     if text in ("💰 الرصيد","الرصيد"):
         u=get_user(uid); currency=get_user_currency(uid) or "غير محددة"
         if currency not in ("EGP", "USD"):
