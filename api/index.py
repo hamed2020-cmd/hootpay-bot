@@ -3736,7 +3736,7 @@ def handle(upd):
         if not check_rate(uid): return
         remember_telegram_language(uid, m.get("from", {}))
         if text.startswith("/start"):
-            send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>", bottom=True); clear_state(uid)
+            screen_send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>", bottom=True); clear_state(uid)
         elif not is_country_confirmed(uid):
             send_country_prompt(chat_id)
         elif text.startswith("/wipe"):
@@ -4863,21 +4863,21 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
 def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     if not is_country_confirmed(uid): send_country_prompt(chat_id); return
     if text in ("🏪 BoomPay","BoomPay","/boompay"):
-        send(chat_id, "افتح 🏠 القائمة لاختيار القسم والمنتج."); return
+        screen_send(chat_id, "افتح 🏠 القائمة لاختيار القسم والمنتج."); return
     if text in ("📦 منتجاتي","منتجاتي"):
         products=get_seller_account_products(uid)
         if not products:
-            send(chat_id, localize_telegram_payload(uid, "📦 <b>منتجاتي</b>") + "\\n" + localize_telegram_payload(uid, "لم تعرض أي حساب للبيع حتى الآن.")); return
+            screen_send(chat_id, localize_telegram_payload(uid, "📦 <b>منتجاتي</b>") + "\\n" + localize_telegram_payload(uid, "لم تعرض أي حساب للبيع حتى الآن.")); return
         keyboard=[]
         for product in products:
             code=str(product.get("account_code") or ("ACC-"+str(product.get("id",""))[-10:].upper()))
             keyboard.append([{"text":f"👤 {str(product.get('cat','حساب')).strip()} — {product_price_label(product,uid)} — {code}","callback_data":f"myacc_prod:{product['id']}"}])
-        send(chat_id,f"📦 <b>منتجاتي</b>\\nالحسابات التي عرضتها للبيع ({len(products)}):",keyboard); return
+        screen_send(chat_id,f"📦 <b>منتجاتي</b>\\nالحسابات التي عرضتها للبيع ({len(products)}):",keyboard); return
     if text in ("👤 الحسابات","الحسابات"):
         kb = accounts_categories_kb()
         if len(kb) == 1:
-            send(chat_id, "👤 <b>قسم الحسابات</b>\\nلا توجد حسابات معروضة للبيع حاليًا.", kb); return
-        send(chat_id, "👤 <b>سوق الحسابات</b>\\nاختر المنصة التي تريد تصفح حساباتها:", kb); return
+            screen_send(chat_id, "👤 <b>قسم الحسابات</b>\\nلا توجد حسابات معروضة للبيع حاليًا.", kb); return
+        screen_send(chat_id, "👤 <b>سوق الحسابات</b>\\nاختر المنصة التي تريد تصفح حساباتها:", kb); return
     if text in ("🏠 القائمة","القائمة"):
         kb=cats_kb()
         if not kb:
@@ -4889,15 +4889,15 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     if text in ("💰 الرصيد","الرصيد"):
         u=get_user(uid); currency=get_user_currency(uid) or "غير محددة"
         if currency not in ("EGP", "USD"):
-            send(chat_id, "⚠️ عملة محفظتك غير مؤكدة. تواصل مع الدعم قبل أي عملية مالية."); return
-        send(chat_id, f"💰 <b>رصيدك</b> — العملة: <b>{currency}</b>\n\n🟣 شحن متاح: {format_currency_amount(u['topup'], currency)}\n🟢 أرباح متاحة: {format_currency_amount(u['earnings'], currency)}\n🔒 محجوز لطلبات معلقة: {format_currency_amount(u.get('held',0), currency)}\n\n🛒 المتاح للشراء = شحن + أرباح\n🏧 السحب: {('لجميع المستخدمين' if get_withdrawal_scope() == 'all' else 'للمصريين فقط')}. وسائل السحب الحالية بالجنيه المصري فقط."); return
+            screen_send(chat_id, "⚠️ عملة محفظتك غير مؤكدة. تواصل مع الدعم قبل أي عملية مالية."); return
+        screen_send(chat_id, f"💰 <b>رصيدك</b> — العملة: <b>{currency}</b>\n\n🟣 شحن متاح: {format_currency_amount(u['topup'], currency)}\n🟢 أرباح متاحة: {format_currency_amount(u['earnings'], currency)}\n🔒 محجوز لطلبات معلقة: {format_currency_amount(u.get('held',0), currency)}\n\n🛒 المتاح للشراء = شحن + أرباح\n🏧 السحب: {('لجميع المستخدمين' if get_withdrawal_scope() == 'all' else 'للمصريين فقط')}. وسائل السحب الحالية بالجنيه المصري فقط."); return
     if text in ("📋 طلباتي","طلباتي"):
         u=get_user(uid)
         po=[x for x in get_list("hootpay:pending_orders") if str(x.get("uid"))==str(uid)]
         bp_pending=[x for x in get_boompay_pending() if str(x.get("uid"))==str(uid)]
         bp_history=[x for x in get_list(BOOMPAY_HISTORY_KEY) if str(x.get("uid"))==str(uid)]
         if chat_type!="private" and (any(x.get("account_sale") for x in po) or any(o.get("account_sale") for o in u.get("orders",[]))):
-            send(chat_id,"🔒 بيانات الحسابات المشتراة لا تظهر إلا في المحادثة الخاصة مع البوت. افتح البوت بشكل خاص ثم اضغط «📋 طلباتي»."); return
+            screen_send(chat_id,"🔒 بيانات الحسابات المشتراة لا تظهر إلا في المحادثة الخاصة مع البوت. افتح البوت بشكل خاص ثم اضغط «📋 طلباتي»."); return
         txt=""
         report_buttons=[]
         if po:
@@ -4933,10 +4933,10 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
                     else:
                         txt+=f"\n⚠️ لا توجد بيانات تسليم محفوظة للطلب {esc(completed.get('oid'))}. تواصل مع الدعم.\n"
         if not po and not bp_pending and not u["orders"] and not bp_history: txt="📦 مفيش طلبات."
-        send(chat_id, txt, report_buttons if report_buttons else None); return
+        screen_send(chat_id, txt, report_buttons if report_buttons else None); return
     if text in ("👤 حسابي","حسابي"):
         u=get_user(uid); currency=get_user_currency(uid) or "غير محددة"
-        send(chat_id, f"👤 <b>حسابك</b>\n🆔 {esc(uid)}\n💱 العملة: <b>{currency}</b>\n🟣 شحن: {esc(format_currency_amount(u['topup'], currency)) if currency in ('EGP','USD') else 'غير متاح'}\n🟢 أرباح: {esc(format_currency_amount(u['earnings'], currency)) if currency in ('EGP','USD') else 'غير متاح'}\n🔒 محجوز: {esc(format_currency_amount(u.get('held',0), currency)) if currency in ('EGP','USD') else 'غير متاح'}"); return
+        screen_send(chat_id, f"👤 <b>حسابك</b>\n🆔 {esc(uid)}\n💱 العملة: <b>{currency}</b>\n🟣 شحن: {esc(format_currency_amount(u['topup'], currency)) if currency in ('EGP','USD') else 'غير متاح'}\n🟢 أرباح: {esc(format_currency_amount(u['earnings'], currency)) if currency in ('EGP','USD') else 'غير متاح'}\n🔒 محجوز: {esc(format_currency_amount(u.get('held',0), currency)) if currency in ('EGP','USD') else 'غير متاح'}"); return
     if text in ("💸 بيع","بيع"):
         if not can_user_sell(uid) or not get_user_currency(uid):
             scope_message = "🇪🇬 خدمة بيع الحسابات متاحة للمصريين فقط حاليًا." if get_marketplace_selling_scope() == 'egypt_only' else "⚠️ لازم تأكد دولة حسابك قبل استخدام البيع."
