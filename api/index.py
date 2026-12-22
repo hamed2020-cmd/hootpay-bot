@@ -3249,7 +3249,7 @@ def _get_screen_message_id(chat_id):
     except Exception:
         return None
 
-def screen_send(chat_id, text, kb=None):
+def screen_send(chat_id, text, kb=None, bottom=False):
     """Render a navigational screen in the existing bot message whenever possible."""
     message_id = _get_screen_message_id(chat_id)
     if message_id is not None:
@@ -8311,7 +8311,7 @@ def admin_panel(chat_id):
     if message_id is not None:
         edit(chat_id, message_id, body, kb)
     else:
-        screen_screen_send(chat_id, body, kb)
+        screen_send(chat_id, body, kb)
 
 
 def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
