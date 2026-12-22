@@ -4150,7 +4150,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         # Keep the provider's original description/instructions/notes intact.
         description = item.get("description")
         if isinstance(description, str) and description.strip():
-            detail_lines.extend(["📝 <b>{localize_telegram_payload(uid, "الوصف")}</b>", esc(description)])
+            detail_lines.extend([f"📝 <b>{localize_telegram_payload(uid, 'الوصف')}</b>", esc(description)])
         detail_sections = [
             ("instructions", "📌 تعليمات الحصول على 2FA OTP"),
             ("delivery_instructions", "📦 تعليمات التسليم"),
@@ -8734,7 +8734,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         # Keep the provider's original description/instructions/notes intact.
         description = item.get("description")
         if isinstance(description, str) and description.strip():
-            detail_lines.extend(["📝 <b>{localize_telegram_payload(uid, "الوصف")}</b>", esc(description)])
+            detail_lines.extend([f"📝 <b>{localize_telegram_payload(uid, 'الوصف')}</b>", esc(description)])
         detail_sections = [
             ("instructions", "📌 تعليمات الحصول على 2FA OTP"),
             ("delivery_instructions", "📦 تعليمات التسليم"),
