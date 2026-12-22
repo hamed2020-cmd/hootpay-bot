@@ -1354,7 +1354,7 @@ def localize_boompay_duration(uid, value):
         "سنوات": {"en":"years","fr":"ans","de":"Jahre","es":"años","tr":"yıl","pt":"anos","ru":"лет"},
     }
     for arabic, translations in unit_map.items():
-        text_value = re.sub(r"(?<=\\d)\\s*" + re.escape(arabic) + r"\\b", " " + translations.get(language, arabic), text_value)
+        text_value = re.sub(r"(?<=\d)\s*" + re.escape(arabic) + r"\b", " " + translations.get(language, arabic), text_value)
     return text_value
 
 def remember_telegram_language(uid, telegram_user):
