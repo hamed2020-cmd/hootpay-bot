@@ -4077,7 +4077,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ الصفحة المطلوبة لم تعد متاحة.")
             return
         edit(chat_id, msg_id,
-             f"{esc(boompay_category_labels(snapshot).get(category, category))}\\n{localize_telegram_payload(uid, "المنتجات المتاحة:")} {count}\\n{localize_telegram_payload(uid, "الصفحة:")} {page + 1} / {page_count}",
+             f"{esc(boompay_category_labels(snapshot).get(category, category))}\\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}",
              boompay_store_keyboard(snapshot, page, category, uid))
     elif data.startswith("bp_cat:"):
         snapshot = get_boompay_catalog()
@@ -4093,7 +4093,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         page_count = max(1, (count + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
         edit(chat_id, msg_id,
-             f"{esc(boompay_category_labels(snapshot).get(category, category))}\\n{localize_telegram_payload(uid, "المنتجات المتاحة:")} {count}\\n{localize_telegram_payload(uid, "الصفحة:")} 1 / {page_count}",
+             f"{esc(boompay_category_labels(snapshot).get(category, category))}\\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\\n{localize_telegram_payload(uid, 'الصفحة:')} 1 / {page_count}",
              boompay_store_keyboard(snapshot, 0, category, uid))
     elif data.startswith("bp_page:"):
         snapshot = get_boompay_catalog()
@@ -4110,7 +4110,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ الكتالوج غير متاح أو انتهت صلاحيته. اطلب من الأدمن تحديثه.")
             return
         edit(chat_id, msg_id,
-             f"🛍 <b>{localize_telegram_payload(uid, "المتجر")}</b>\n{localize_telegram_payload(uid, "عدد المنتجات المتاحة:")} {len(products)}\n{localize_telegram_payload(uid, "الصفحة:")} {page + 1} / {page_count}",
+             f"🛍 <b>{localize_telegram_payload(uid, 'المتجر')}</b>\n{localize_telegram_payload(uid, 'عدد المنتجات المتاحة:')} {len(products)}\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}",
              boompay_store_keyboard(snapshot, page, viewer_uid=uid))
     elif data.startswith("bp_item:"):
         snapshot=get_boompay_catalog()
@@ -4134,12 +4134,12 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         detail_lines = [
             f"💎 <b>{esc(item.get('name') or item.get('provider_id'))}</b>",
             "━━━━━━━━━━━━━━━━━━",
-            f"💵 {localize_telegram_payload(uid, "السعر:")} <b>{esc(display_price)}</b>",
+            f"💵 {localize_telegram_payload(uid, 'السعر:')} <b>{esc(display_price)}</b>",
         ]
         if item.get("duration") is not None:
-            detail_lines.append(f"⏳ {localize_telegram_payload(uid, "مدة الاشتراك:")} {esc(item.get('duration'))}")
+            detail_lines.append(f"⏳ {localize_telegram_payload(uid, 'مدة الاشتراك:')} {esc(item.get('duration'))}")
         if item.get("warranty") is not None:
-            detail_lines.append(f"🛡️ {localize_telegram_payload(uid, "الضمان:")} {esc(item.get('warranty'))}")
+            detail_lines.append(f"🛡️ {localize_telegram_payload(uid, 'الضمان:')} {esc(item.get('warranty'))}")
         detail_lines.extend([
             f"🟢 الحالة: <b>{status_text}</b>" if item.get("available") is True else f"🔴 الحالة: <b>{status_text}</b>",
             f"📦 المتاح: {esc(stock_text)}",
@@ -8661,7 +8661,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ الصفحة المطلوبة لم تعد متاحة.")
             return
         edit(chat_id, msg_id,
-             f"{esc(boompay_category_labels(snapshot).get(category, category))}\\n{localize_telegram_payload(uid, "المنتجات المتاحة:")} {count}\\n{localize_telegram_payload(uid, "الصفحة:")} {page + 1} / {page_count}",
+             f"{esc(boompay_category_labels(snapshot).get(category, category))}\\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}",
              boompay_store_keyboard(snapshot, page, category, uid))
     elif data.startswith("bp_cat:"):
         snapshot = get_boompay_catalog()
@@ -8677,7 +8677,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         page_count = max(1, (count + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
         edit(chat_id, msg_id,
-             f"{esc(boompay_category_labels(snapshot).get(category, category))}\\n{localize_telegram_payload(uid, "المنتجات المتاحة:")} {count}\\n{localize_telegram_payload(uid, "الصفحة:")} 1 / {page_count}",
+             f"{esc(boompay_category_labels(snapshot).get(category, category))}\\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\\n{localize_telegram_payload(uid, 'الصفحة:')} 1 / {page_count}",
              boompay_store_keyboard(snapshot, 0, category, uid))
     elif data.startswith("bp_page:"):
         snapshot = get_boompay_catalog()
@@ -8694,7 +8694,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ الكتالوج غير متاح أو انتهت صلاحيته. اطلب من الأدمن تحديثه.")
             return
         edit(chat_id, msg_id,
-             f"🛍 <b>{localize_telegram_payload(uid, "المتجر")}</b>\n{localize_telegram_payload(uid, "عدد المنتجات المتاحة:")} {len(products)}\n{localize_telegram_payload(uid, "الصفحة:")} {page + 1} / {page_count}",
+             f"🛍 <b>{localize_telegram_payload(uid, 'المتجر')}</b>\n{localize_telegram_payload(uid, 'عدد المنتجات المتاحة:')} {len(products)}\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}",
              boompay_store_keyboard(snapshot, page, viewer_uid=uid))
     elif data.startswith("bp_item:"):
         snapshot=get_boompay_catalog()
@@ -8718,12 +8718,12 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         detail_lines = [
             f"💎 <b>{esc(item.get('name') or item.get('provider_id'))}</b>",
             "━━━━━━━━━━━━━━━━━━",
-            f"💵 {localize_telegram_payload(uid, "السعر:")} <b>{esc(display_price)}</b>",
+            f"💵 {localize_telegram_payload(uid, 'السعر:')} <b>{esc(display_price)}</b>",
         ]
         if item.get("duration") is not None:
-            detail_lines.append(f"⏳ {localize_telegram_payload(uid, "مدة الاشتراك:")} {esc(item.get('duration'))}")
+            detail_lines.append(f"⏳ {localize_telegram_payload(uid, 'مدة الاشتراك:')} {esc(item.get('duration'))}")
         if item.get("warranty") is not None:
-            detail_lines.append(f"🛡️ {localize_telegram_payload(uid, "الضمان:")} {esc(item.get('warranty'))}")
+            detail_lines.append(f"🛡️ {localize_telegram_payload(uid, 'الضمان:')} {esc(item.get('warranty'))}")
         detail_lines.extend([
             f"🟢 الحالة: <b>{status_text}</b>" if item.get("available") is True else f"🔴 الحالة: <b>{status_text}</b>",
             f"📦 المتاح: {esc(stock_text)}",
