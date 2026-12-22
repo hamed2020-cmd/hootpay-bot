@@ -1,4 +1,6 @@
 """Telegram locale selection and bot-owned UI translation tests."""
+import json
+import re
 import unittest
 from unittest.mock import patch
 
