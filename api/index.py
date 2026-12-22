@@ -1421,8 +1421,8 @@ def localize_telegram_payload(chat_id, value):
             "ru": "[Текст недоступен на этом языке]",
         }.get(language, "[Text unavailable in this language]")
         arabic_script = re.compile(
-            r"[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF"
-            r"\\uFB50-\\uFDFF\\uFE70-\\uFEFF\\U0001EE00-\\U0001EEFF]+"
+            r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF"
+            r"\uFB50-\uFDFF\uFE70-\uFEFF\U0001EE00-\U0001EEFF]+"
         )
         return arabic_script.sub(fallback, translated)
     return value
