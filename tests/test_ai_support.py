@@ -399,5 +399,17 @@ class AISupportTests(unittest.TestCase):
         remember.assert_called_once_with(123, 88)
 
 
+    def test_screen_message_pointer_is_persisted_without_expiry(self):
+        fake_redis = Mock()
+        with (
+            patch.object(bot_app, "MEM", {}),
+            patch.object(bot_app, "redis", fake_redis),
+            patch.object(bot_app, "REDIS_DOWN", False),
+        ):
+            bot_app._remember_screen_message(123, 77)
+            self.assertEqual(bot_app.MEM["hootpay:ui:screen:123"], "77")
+        fake_redis.set.assert_called_once_with("hootpay:ui:screen:123", "77")
+
+
 if __name__ == "__main__":
     unittest.main()
