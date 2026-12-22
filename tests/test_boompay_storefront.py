@@ -148,7 +148,7 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
         self.assertIn("التنسيق: البريد الإلكتروني|كلمة المرور|2FA", message)
         self.assertIn("2FA.LIVE", message)
         self.assertIn("⚠️ ملاحظات المنتج", message)
-        self.assertIn("⚠️ <b>مهم قبل الشراء:</b>", message)
+        self.assertIn("⚠️ مهم قبل الشراء: اقرأ وصف المنتج جيدًا", message)
         self.assertIn("⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة.", message)
         self.assertNotIn("price_usd", message)
         self.assertNotIn("BoomPay", message)
