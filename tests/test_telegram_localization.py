@@ -271,8 +271,8 @@ class TelegramLocalizationTests(unittest.TestCase):
             "ru": "[Текст недоступен на этом языке]",
         }
         arabic_script = re.compile(
-            r"[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF"
-            r"\\uFB50-\\uFDFF\\uFE70-\\uFEFF\\U0001EE00-\\U0001EEFF]"
+            r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF"
+            r"\uFB50-\uFDFF\uFE70-\uFEFF\U0001EE00-\U0001EEFF]"
         )
         payload = {
             "text": "💎 Muse — 30 مليار توكن | Warranty: 3 ايام",
