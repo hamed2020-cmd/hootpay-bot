@@ -7572,7 +7572,7 @@ def show_user_notifications(chat_id, uid, page=0, message_id=None):
         if message_id is not None:
             edit(chat_id, message_id, text_value)
         else:
-            send(chat_id, text_value)
+            screen_send(chat_id, text_value)
         return
     notifications = get_user_notifications(uid)
     page_size = 5
