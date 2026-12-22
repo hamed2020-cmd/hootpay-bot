@@ -132,6 +132,23 @@ class TelegramLocalizationTests(unittest.TestCase):
             self.assertEqual(bot.localize_telegram_payload("123", description), description)
 
 
+    def test_common_store_and_account_messages_localize_in_all_supported_languages(self):
+        expected = {
+            "en": ("Something went wrong. Please try again.", "The product was not found."),
+            "fr": ("Une erreur s’est produite. Veuillez réessayer.", "Produit introuvable."),
+            "de": ("Ein Fehler ist aufgetreten. Bitte versuche es erneut.", "Das Produkt wurde nicht gefunden."),
+            "es": ("Se produjo un error. Inténtalo de nuevo.", "No se encontró el producto."),
+            "tr": ("Bir sorun oluştu. Lütfen tekrar deneyin.", "Ürün bulunamadı."),
+            "pt": ("Ocorreu um erro. Tente novamente.", "Produto não encontrado."),
+            "ru": ("Произошла ошибка. Попробуйте ещё раз.", "Товар не найден."),
+        }
+        for language, phrases in expected.items():
+            with self.subTest(language=language), patch.object(
+                bot, "get_user", return_value={"telegram_language_code": language}
+            ):
+                self.assertEqual(bot.localize_telegram_payload("123", "حصلت مشكلة، جرب تاني"), phrases[0])
+                self.assertEqual(bot.localize_telegram_payload("123", "المنتج مش موجود."), phrases[1])
+
     def test_boompay_duration_localizes_permanent_and_arabic_day_spellings(self):
         expected = {
             "en": ("Permanent", "3 days"),
