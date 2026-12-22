@@ -3291,6 +3291,7 @@ def send(chat_id, text, kb=None, bottom=False):
     d={"chat_id":chat_id,"text":text,"parse_mode":"HTML"}
     if kb: d["reply_markup"]={"inline_keyboard":kb}
     else: d["reply_markup"]=bottom_keyboard(chat_id)
+    d = normalize_telegram_payload(localize_telegram_payload(chat_id, d))
     return tg("sendMessage", d)
 def _remember_screen_message(chat_id, message_id):
     key = "hootpay:ui:screen:" + str(chat_id)
@@ -3363,6 +3364,7 @@ def screen_send(chat_id, text, kb=None, bottom=False, force_new=False):
 def edit(chat_id, msg_id, text, kb=None):
     d={"chat_id":chat_id,"message_id":msg_id,"text":text,"parse_mode":"HTML",
        "reply_markup":{"inline_keyboard":kb or []}}
+    d = normalize_telegram_payload(localize_telegram_payload(chat_id, d))
     result = tg("editMessageText", d)
     if result:
         _remember_screen_message(chat_id, msg_id)
@@ -7746,11 +7748,16 @@ def send(chat_id, text, kb=None, bottom=False):
     d={"chat_id":chat_id,"text":text,"parse_mode":"HTML"}
     if kb: d["reply_markup"]={"inline_keyboard":kb}
     else: d["reply_markup"]=bottom_keyboard(chat_id)
+    d = normalize_telegram_payload(localize_telegram_payload(chat_id, d))
     return tg("sendMessage", d)
 def edit(chat_id, msg_id, text, kb=None):
     d={"chat_id":chat_id,"message_id":msg_id,"text":text,"parse_mode":"HTML"}
     if kb: d["reply_markup"]={"inline_keyboard":kb}
-    tg("editMessageText", d)
+    d = normalize_telegram_payload(localize_telegram_payload(chat_id, d))
+    result = tg("editMessageText", d)
+    if result:
+        _remember_screen_message(chat_id, msg_id)
+    return result
 def seller_label(p):
     if not p.get("seller"): return "👑 أدمن"
     return f"👤 مستخدم: {esc(p.get('seller'))}"
