@@ -246,6 +246,16 @@ class TelegramLocalizationTests(unittest.TestCase):
         self.assertIn("Customer description", delivery)
 
 
+    def test_boompay_category_name_skips_opaque_hex_ids_and_uses_human_label(self):
+        item = {
+            "category_name": "938E9045842D",
+            "category": "الحسابات الإعلانية",
+            "name": "Facebook Ads Account",
+        }
+        self.assertEqual(bot.provider_category_name(item), "الحسابات الإعلانية")
+        id_only = {"category_name": "938E9045842D", "category": "A1B2C3D4E5F6"}
+        self.assertIsNone(bot.provider_category_name(id_only))
+
     def test_boompay_category_headers_localize_dynamic_count_and_page_labels(self):
         expected = {
             "en": ("Available products:", "Page:", "Available: ", "Warranty:"),
