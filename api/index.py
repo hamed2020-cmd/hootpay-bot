@@ -3393,6 +3393,8 @@ def classify_boompay_product(item):
     # Normalize decorative Unicode small-cap letters such as ᴄʀᴜɴᴄʜʏʀᴏʟʟ.
     raw = normalize_provider_service_text(raw)
     name = re.sub(r"\s+", " ", raw)
+    if not name or is_opaque_provider_identifier(name):
+        return "provider_other"
     low = name.casefold()
 
     # These aliases mirror the service names used as category buttons in the provider bot.
@@ -7728,6 +7730,8 @@ def classify_boompay_product(item):
     # Normalize decorative Unicode small-cap letters such as ᴄʀᴜɴᴄʜʏʀᴏʟʟ.
     raw = normalize_provider_service_text(raw)
     name = re.sub(r"\s+", " ", raw)
+    if not name or is_opaque_provider_identifier(name):
+        return "provider_other"
     low = name.casefold()
 
     # These aliases mirror the service names used as category buttons in the provider bot.
