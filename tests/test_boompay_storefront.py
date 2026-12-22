@@ -194,6 +194,23 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
         snapshot = {"products": [item]}
         self.assertEqual(bot.boompay_category_labels(snapshot)["provider_crunchyroll"], "Crunchyroll")
 
+
+    def test_hex_provider_values_never_become_category_or_product_labels(self):
+        item = {"provider_id": "938E9045842D", "name": "938E9045842D",
+                "category_name": "938E9045842D", "category": "938E9045842D"}
+        self.assertIsNone(bot.provider_category_name(item))
+        self.assertIsNone(bot.provider_product_name(item))
+        self.assertEqual(bot.boompay_product_category(item, {}), "provider_other")
+        self.assertEqual(bot.boompay_category_labels({"products": [item]}, {})["provider_other"], "Other services")
+        keyboard = bot.boompay_store_keyboard({"version": "v1", "products": [item]}, 0)
+        self.assertIn("Product name unavailable", keyboard[0][0]["text"])
+        self.assertNotIn("938E9045842D", keyboard[0][0]["text"])
+
+    def test_provider_product_name_accepts_alternative_display_fields(self):
+        item = {"provider_id": "938E9045842D", "name": "938E9045842D",
+                "product_name": "Prime Video Premium"}
+        self.assertEqual(bot.provider_product_name(item), "Prime Video Premium")
+
     def test_bottom_keyboard_does_not_reveal_provider_name(self):
         with patch.object(bot, "can_access_withdrawal", return_value=True):
             keyboard = bot.bottom_keyboard("test-user")
