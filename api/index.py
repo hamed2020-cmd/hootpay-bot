@@ -884,6 +884,19 @@ UI_TRANSLATIONS = {
 "⬅ القائمة الرئيسية":{"en":"⬅ Main menu","fr":"⬅ Menu principal","de":"⬅ Hauptmenü","es":"⬅ Menú principal","tr":"⬅ Ana menü","pt":"⬅ Menu principal","ru":"⬅ Главное меню"},
 "⬅️ رجوع للقسم":{"en":"⬅️ Back to category","fr":"⬅️ Retour à la catégorie","de":"⬅️ Zurück zur Kategorie","es":"⬅️ Volver a la categoría","tr":"⬅️ Kategoriye dön","pt":"⬅️ Voltar à categoria","ru":"⬅️ Назад к категории"},
 "📂 الأقسام":{"en":"📂 Categories","fr":"📂 Catégories","de":"📂 Kategorien","es":"📂 Categorías","tr":"📂 Kategoriler","pt":"📂 Categorias","ru":"📂 Категории"},
+"المنتجات المتاحة:": {"en":"Available products:","fr":"Produits disponibles :","de":"Verfügbare Produkte:","es":"Productos disponibles:","tr":"Mevcut ürünler:","pt":"Produtos disponíveis:","ru":"Доступные товары:"},
+"الصفحة:": {"en":"Page:","fr":"Page :","de":"Seite:","es":"Página:","tr":"Sayfa:","pt":"Página:","ru":"Страница:"},
+"عدد المنتجات المتاحة:": {"en":"Available products:","fr":"Nombre de produits disponibles :","de":"Verfügbare Produkte:","es":"Productos disponibles:","tr":"Mevcut ürün sayısı:","pt":"Produtos disponíveis:","ru":"Доступные товары:"},
+"مدة الاشتراك:": {"en":"Subscription duration:","fr":"Durée de l’abonnement :","de":"Abonnementdauer:","es":"Duración de la suscripción:","tr":"Abonelik süresi:","pt":"Duração da assinatura:","ru":"Срок подписки:"},
+"الضمان:": {"en":"Warranty:","fr":"Garantie :","de":"Garantie:","es":"Garantía:","tr":"Garanti:","pt":"Garantia:","ru":"Гарантия:"},
+"السعر:": {"en":"Price:","fr":"Prix :","de":"Preis:","es":"Precio:","tr":"Fiyat:","pt":"Preço:","ru":"Цена:"},
+"متاح الآن": {"en":"Available now","fr":"Disponible maintenant","de":"Jetzt verfügbar","es":"Disponible ahora","tr":"Şu anda mevcut","pt":"Disponível agora","ru":"Доступно сейчас"},
+"غير متاح حاليًا": {"en":"Currently unavailable","fr":"Actuellement indisponible","de":"Derzeit nicht verfügbar","es":"No disponible actualmente","tr":"Şu anda mevcut değil","pt":"Atualmente indisponível","ru":"Сейчас недоступно"},
+"غير محدد": {"en":"Not specified","fr":"Non précisé","de":"Nicht angegeben","es":"No especificado","tr":"Belirtilmemiş","pt":"Não especificado","ru":"Не указано"},
+"الوصف": {"en":"Description","fr":"Description","de":"Beschreibung","es":"Descripción","tr":"Açıklama","pt":"Descrição","ru":"Описание"},
+"المتجر": {"en":"Store","fr":"Boutique","de":"Shop","es":"Tienda","tr":"Mağaza","pt":"Loja","ru":"Магазин"},
+"⚠️ مهم قبل الشراء: اقرأ وصف المنتج جيدًا وتأكد أن المدة والضمان وطريقة التسليم مناسبة لك.": {"en":"⚠️ Important before purchase: Read the product description carefully and make sure the duration, warranty, and delivery method suit you.","fr":"⚠️ Important avant l’achat : lisez attentivement la description et vérifiez que la durée, la garantie et le mode de livraison vous conviennent.","de":"⚠️ Wichtig vor dem Kauf: Lies die Produktbeschreibung sorgfältig und prüfe, ob Laufzeit, Garantie und Lieferung passen.","es":"⚠️ Importante antes de comprar: Lee la descripción y asegúrate de que la duración, garantía y entrega sean adecuadas.","tr":"⚠️ Satın almadan önce: Ürün açıklamasını dikkatlice okuyun; süre, garanti ve teslimat yönteminin uygun olduğundan emin olun.","pt":"⚠️ Importante antes da compra: Leia a descrição e confirme se a duração, garantia e entrega são adequadas.","ru":"⚠️ Важно перед покупкой: внимательно прочитайте описание и убедитесь, что срок, гарантия и способ доставки вам подходят."},
+"{localize_telegram_payload(uid, "⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة.")}": {"en":"⚡ When you confirm the purchase, the amount will be deducted from your balance and your order will begin processing immediately.","fr":"⚡ À la confirmation, le montant sera déduit de votre solde et votre commande sera préparée immédiatement.","de":"⚡ Nach der Bestätigung wird der Betrag abgezogen und deine Bestellung sofort bearbeitet.","es":"⚡ Al confirmar la compra, se descontará el saldo y tu pedido comenzará a procesarse de inmediato.","tr":"⚡ Satın alımı onayladığınızda tutar bakiyenizden düşülür ve siparişiniz hemen işleme alınır.","pt":"⚡ Ao confirmar a compra, o valor será descontado e seu pedido começará a ser processado imediatamente.","ru":"⚡ После подтверждения покупки сумма будет списана с баланса, и заказ сразу начнёт обрабатываться."},
 "🛒 شراء الآن":{"en":"🛒 Buy now","fr":"🛒 Acheter","de":"🛒 Jetzt kaufen","es":"🛒 Comprar ahora","tr":"🛒 Şimdi satın al","pt":"🛒 Comprar agora","ru":"🛒 Купить"},
 "افتح 🏠 القائمة لاختيار القسم والمنتج.":{"en":"Open 🏠 Home to choose a category and product.","fr":"Ouvrez 🏠 Accueil pour choisir une catégorie et un produit.","de":"Öffne 🏠 Startseite, um eine Kategorie und ein Produkt auszuwählen.","es":"Abre 🏠 Inicio para elegir una categoría y un producto.","tr":"Kategori ve ürün seçmek için 🏠 Ana sayfayı açın.","pt":"Abra 🏠 Início para escolher uma categoria e um produto.","ru":"Откройте 🏠 Главную, чтобы выбрать категорию и товар."},
 "لا توجد منتجات متاحة في هذا القسم.":{"en":"No products are currently available in this category.","fr":"Aucun produit n’est actuellement disponible dans cette catégorie.","de":"In dieser Kategorie sind derzeit keine Produkte verfügbar.","es":"No hay productos disponibles actualmente en esta categoría.","tr":"Bu kategoride şu anda ürün bulunmuyor.","pt":"Não há produtos disponíveis nesta categoria no momento.","ru":"В этой категории сейчас нет доступных товаров."},
@@ -4064,7 +4077,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ الصفحة المطلوبة لم تعد متاحة.")
             return
         edit(chat_id, msg_id,
-             f"{esc(boompay_category_labels(snapshot).get(category, category))}\\nالمنتجات المتاحة: {count}\\nالصفحة: {page + 1} من {page_count}",
+             f"{esc(boompay_category_labels(snapshot).get(category, category))}\\n{localize_telegram_payload(uid, "المنتجات المتاحة:")} {count}\\n{localize_telegram_payload(uid, "الصفحة:")} {page + 1} / {page_count}",
              boompay_store_keyboard(snapshot, page, category, uid))
     elif data.startswith("bp_cat:"):
         snapshot = get_boompay_catalog()
@@ -4080,7 +4093,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         page_count = max(1, (count + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
         edit(chat_id, msg_id,
-             f"{esc(boompay_category_labels(snapshot).get(category, category))}\\nالمنتجات المتاحة: {count}\\nالصفحة: 1 من {page_count}",
+             f"{esc(boompay_category_labels(snapshot).get(category, category))}\\n{localize_telegram_payload(uid, "المنتجات المتاحة:")} {count}\\n{localize_telegram_payload(uid, "الصفحة:")} 1 / {page_count}",
              boompay_store_keyboard(snapshot, 0, category, uid))
     elif data.startswith("bp_page:"):
         snapshot = get_boompay_catalog()
@@ -4097,7 +4110,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ الكتالوج غير متاح أو انتهت صلاحيته. اطلب من الأدمن تحديثه.")
             return
         edit(chat_id, msg_id,
-             f"🛍 <b>المتجر</b>\nعدد المنتجات المتاحة: {len(products)}\nالصفحة: {page + 1} من {page_count}",
+             f"🛍 <b>{localize_telegram_payload(uid, "المتجر")}</b>\n{localize_telegram_payload(uid, "عدد المنتجات المتاحة:")} {len(products)}\n{localize_telegram_payload(uid, "الصفحة:")} {page + 1} / {page_count}",
              boompay_store_keyboard(snapshot, page, viewer_uid=uid))
     elif data.startswith("bp_item:"):
         snapshot=get_boompay_catalog()
@@ -4116,17 +4129,17 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         item=products[index]
         display_price = boompay_display_price(item, uid)
         stock = item.get("stock")
-        stock_text = "غير محدد" if stock is None else str(stock)
-        status_text = "متاح الآن" if item.get("available") is True else "غير متاح حاليًا"
+        stock_text = localize_telegram_payload(uid, "غير محدد") if stock is None else str(stock)
+        status_text = localize_telegram_payload(uid, "متاح الآن" if item.get("available") is True else "غير متاح حاليًا")
         detail_lines = [
             f"💎 <b>{esc(item.get('name') or item.get('provider_id'))}</b>",
             "━━━━━━━━━━━━━━━━━━",
-            f"💵 السعر: <b>{esc(display_price)}</b>",
+            f"💵 {localize_telegram_payload(uid, "السعر:")} <b>{esc(display_price)}</b>",
         ]
         if item.get("duration") is not None:
-            detail_lines.append(f"⏳ مدة الاشتراك: {esc(item.get('duration'))}")
+            detail_lines.append(f"⏳ {localize_telegram_payload(uid, "مدة الاشتراك:")} {esc(item.get('duration'))}")
         if item.get("warranty") is not None:
-            detail_lines.append(f"🛡️ الضمان: {esc(item.get('warranty'))}")
+            detail_lines.append(f"🛡️ {localize_telegram_payload(uid, "الضمان:")} {esc(item.get('warranty'))}")
         detail_lines.extend([
             f"🟢 الحالة: <b>{status_text}</b>" if item.get("available") is True else f"🔴 الحالة: <b>{status_text}</b>",
             f"📦 المتاح: {esc(stock_text)}",
@@ -4137,7 +4150,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         # Keep the provider's original description/instructions/notes intact.
         description = item.get("description")
         if isinstance(description, str) and description.strip():
-            detail_lines.extend(["📝 <b>الوصف</b>", esc(description)])
+            detail_lines.extend(["📝 <b>{localize_telegram_payload(uid, "الوصف")}</b>", esc(description)])
         detail_sections = [
             ("instructions", "📌 تعليمات الحصول على 2FA OTP"),
             ("delivery_instructions", "📦 تعليمات التسليم"),
@@ -4156,9 +4169,9 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         detail_lines.extend([
             "",
             "━━━━━━━━━━━━━━━━",
-            "⚠️ <b>مهم قبل الشراء:</b> اقرأ وصف المنتج جيدًا وتأكد أن المدة والضمان وطريقة التسليم مناسبة لك.",
+            "{localize_telegram_payload(uid, "⚠️ مهم قبل الشراء: اقرأ وصف المنتج جيدًا وتأكد أن المدة والضمان وطريقة التسليم مناسبة لك.")}",
             "",
-            "⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة.",
+            "{localize_telegram_payload(uid, "⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة.")}",
         ])
         edit(chat_id, msg_id, "\n".join(detail_lines), [
             [{"text":"🛒 شراء الآن","callback_data":f"bp_buy:{index}:{version}","style":"success"}],
@@ -8648,7 +8661,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ الصفحة المطلوبة لم تعد متاحة.")
             return
         edit(chat_id, msg_id,
-             f"{esc(boompay_category_labels(snapshot).get(category, category))}\\nالمنتجات المتاحة: {count}\\nالصفحة: {page + 1} من {page_count}",
+             f"{esc(boompay_category_labels(snapshot).get(category, category))}\\n{localize_telegram_payload(uid, "المنتجات المتاحة:")} {count}\\n{localize_telegram_payload(uid, "الصفحة:")} {page + 1} / {page_count}",
              boompay_store_keyboard(snapshot, page, category, uid))
     elif data.startswith("bp_cat:"):
         snapshot = get_boompay_catalog()
@@ -8664,7 +8677,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         page_count = max(1, (count + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
         edit(chat_id, msg_id,
-             f"{esc(boompay_category_labels(snapshot).get(category, category))}\\nالمنتجات المتاحة: {count}\\nالصفحة: 1 من {page_count}",
+             f"{esc(boompay_category_labels(snapshot).get(category, category))}\\n{localize_telegram_payload(uid, "المنتجات المتاحة:")} {count}\\n{localize_telegram_payload(uid, "الصفحة:")} 1 / {page_count}",
              boompay_store_keyboard(snapshot, 0, category, uid))
     elif data.startswith("bp_page:"):
         snapshot = get_boompay_catalog()
@@ -8681,7 +8694,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ الكتالوج غير متاح أو انتهت صلاحيته. اطلب من الأدمن تحديثه.")
             return
         edit(chat_id, msg_id,
-             f"🛍 <b>المتجر</b>\nعدد المنتجات المتاحة: {len(products)}\nالصفحة: {page + 1} من {page_count}",
+             f"🛍 <b>{localize_telegram_payload(uid, "المتجر")}</b>\n{localize_telegram_payload(uid, "عدد المنتجات المتاحة:")} {len(products)}\n{localize_telegram_payload(uid, "الصفحة:")} {page + 1} / {page_count}",
              boompay_store_keyboard(snapshot, page, viewer_uid=uid))
     elif data.startswith("bp_item:"):
         snapshot=get_boompay_catalog()
@@ -8699,18 +8712,18 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id,msg_id,"⚠️ الكتالوج غير متاح أو انتهت صلاحيته. اطلب من الأدمن تحديثه."); return
         item=products[index]
         stock = item.get("stock")
-        stock_text = "غير محدد" if stock is None else str(stock)
-        status_text = "متاح الآن" if item.get("available") is True else "غير متاح حاليًا"
+        stock_text = localize_telegram_payload(uid, "غير محدد") if stock is None else str(stock)
+        status_text = localize_telegram_payload(uid, "متاح الآن" if item.get("available") is True else "غير متاح حاليًا")
         display_price = boompay_display_price(item, uid)
         detail_lines = [
             f"💎 <b>{esc(item.get('name') or item.get('provider_id'))}</b>",
             "━━━━━━━━━━━━━━━━━━",
-            f"💵 السعر: <b>{esc(display_price)}</b>",
+            f"💵 {localize_telegram_payload(uid, "السعر:")} <b>{esc(display_price)}</b>",
         ]
         if item.get("duration") is not None:
-            detail_lines.append(f"⏳ مدة الاشتراك: {esc(item.get('duration'))}")
+            detail_lines.append(f"⏳ {localize_telegram_payload(uid, "مدة الاشتراك:")} {esc(item.get('duration'))}")
         if item.get("warranty") is not None:
-            detail_lines.append(f"🛡️ الضمان: {esc(item.get('warranty'))}")
+            detail_lines.append(f"🛡️ {localize_telegram_payload(uid, "الضمان:")} {esc(item.get('warranty'))}")
         detail_lines.extend([
             f"🟢 الحالة: <b>{status_text}</b>" if item.get("available") is True else f"🔴 الحالة: <b>{status_text}</b>",
             f"📦 المتاح: {esc(stock_text)}",
@@ -8721,7 +8734,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         # Keep the provider's original description/instructions/notes intact.
         description = item.get("description")
         if isinstance(description, str) and description.strip():
-            detail_lines.extend(["📝 <b>الوصف</b>", esc(description)])
+            detail_lines.extend(["📝 <b>{localize_telegram_payload(uid, "الوصف")}</b>", esc(description)])
         detail_sections = [
             ("instructions", "📌 تعليمات الحصول على 2FA OTP"),
             ("delivery_instructions", "📦 تعليمات التسليم"),
@@ -8740,9 +8753,9 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         detail_lines.extend([
             "",
             "━━━━━━━━━━━━━━━━",
-            "⚠️ <b>مهم قبل الشراء:</b> اقرأ وصف المنتج جيدًا وتأكد أن المدة والضمان وطريقة التسليم مناسبة لك.",
+            "{localize_telegram_payload(uid, "⚠️ مهم قبل الشراء: اقرأ وصف المنتج جيدًا وتأكد أن المدة والضمان وطريقة التسليم مناسبة لك.")}",
             "",
-            "⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة.",
+            "{localize_telegram_payload(uid, "⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة.")}",
         ])
         buy_label, back_label = localized_boompay_action_labels(uid, item, display_price)
         if not buy_label:
