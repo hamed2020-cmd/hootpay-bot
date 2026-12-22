@@ -3,7 +3,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from urllib.parse import urlsplit, quote, parse_qsl
 import ipaddress
 import math
-from flask import Flask, request, jsonify, make_response
+from flask import Flask, request, jsonify, make_response, g
 from cryptography.fernet import Fernet, InvalidToken
 from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured, BoomPayUncertainResult, BoomPayConflict, extract_product_list, normalize_product, extract_balance_usd, provider_idempotency_key, customer_input_fields, extract_order, classify_order_status, build_order_payload, fetch_usd_egp_rate
 import ai_support
@@ -250,28 +250,54 @@ def clean_text(s):
     s = s.replace(chr(12304), "").replace(chr(12305), "").replace(chr(166), "").replace("entity-", "")
     return s.strip()
 
+def _request_db_cache():
+    # Flask's g is isolated per request, so repeated reads are memoized without
+    # leaking stale data between users or concurrent webhook executions.
+    try:
+        cache = getattr(g, "_hootpay_db_read_cache", None)
+        if cache is None:
+            cache = {}
+            g._hootpay_db_read_cache = cache
+        return cache
+    except RuntimeError:
+        return None
+
 def db_get(k, d=None):
     global REDIS_DOWN
+    cache = _request_db_cache()
+    if cache is not None and k in cache:
+        return cache[k]
     if REDIS_DOWN or not redis:
-        return MEM.get(k, d)
+        value = MEM.get(k, d)
+        if cache is not None: cache[k] = value
+        return value
     try:
         v = redis.get(k)
-        if v is None: return d
-        if isinstance(v, bytes): v = v.decode()
-        if isinstance(v, str):
-            try: return json.loads(v)
-            except: return v
-        return v
-    except Exception as e:
+        if v is None:
+            value = d
+        else:
+            if isinstance(v, bytes): v = v.decode()
+            if isinstance(v, str):
+                try: value = json.loads(v)
+                except: value = v
+            else:
+                value = v
+        if cache is not None: cache[k] = value
+        return value
+    except Exception:
         print("REDIS GET FAIL")
         REDIS_DOWN = True
-        return MEM.get(k, d)
+        value = MEM.get(k, d)
+        if cache is not None: cache[k] = value
+        return value
 def db_set(k, v):
     global REDIS_DOWN
     MEM[k] = v
+    cache = _request_db_cache()
+    if cache is not None: cache[k] = v
     if REDIS_DOWN or not redis: return
     try: redis.set(k, json.dumps(v, ensure_ascii=False))
-    except Exception as e:
+    except Exception:
         print("REDIS SET FAIL")
         REDIS_DOWN = True
 
@@ -2259,14 +2285,8 @@ def refresh_boompay_catalog():
     return snapshot
 
 def get_boompay_catalog():
-    if not redis or REDIS_DOWN:
-        return None
-    try:
-        value = redis.get(BOOMPAY_CATALOG_KEY)
-        if isinstance(value, bytes): value = value.decode("utf-8")
-        return json.loads(value) if value else None
-    except Exception:
-        return None
+    value = db_get(BOOMPAY_CATALOG_KEY, None)
+    return value if isinstance(value, dict) else None
 
 def get_boompay_pending():
     return get_list(BOOMPAY_PENDING_KEY)
@@ -3035,16 +3055,8 @@ def boompay_category_labels(snapshot, overrides=None):
     return labels
 
 def get_boompay_category_overrides():
-    if not redis or REDIS_DOWN:
-        return {}
-    try:
-        raw = redis.get(BOOMPAY_CATEGORY_KEY)
-        if isinstance(raw, bytes):
-            raw = raw.decode("utf-8")
-        value = json.loads(raw) if raw else {}
-        return value if isinstance(value, dict) else {}
-    except Exception:
-        return {}
+    value = db_get(BOOMPAY_CATEGORY_KEY, {})
+    return value if isinstance(value, dict) else {}
 
 def save_boompay_category_overrides(value):
     if not redis or REDIS_DOWN or not isinstance(value, dict):
@@ -6578,14 +6590,8 @@ def refresh_boompay_catalog():
     return snapshot
 
 def get_boompay_catalog():
-    if not redis or REDIS_DOWN:
-        return None
-    try:
-        value = redis.get(BOOMPAY_CATALOG_KEY)
-        if isinstance(value, bytes): value = value.decode("utf-8")
-        return json.loads(value) if value else None
-    except Exception:
-        return None
+    value = db_get(BOOMPAY_CATALOG_KEY, None)
+    return value if isinstance(value, dict) else None
 
 def get_boompay_pending():
     return get_list(BOOMPAY_PENDING_KEY)
@@ -7354,16 +7360,8 @@ def boompay_category_labels(snapshot, overrides=None):
     return labels
 
 def get_boompay_category_overrides():
-    if not redis or REDIS_DOWN:
-        return {}
-    try:
-        raw = redis.get(BOOMPAY_CATEGORY_KEY)
-        if isinstance(raw, bytes):
-            raw = raw.decode("utf-8")
-        value = json.loads(raw) if raw else {}
-        return value if isinstance(value, dict) else {}
-    except Exception:
-        return {}
+    value = db_get(BOOMPAY_CATEGORY_KEY, {})
+    return value if isinstance(value, dict) else {}
 
 def save_boompay_category_overrides(value):
     if not redis or REDIS_DOWN or not isinstance(value, dict):
