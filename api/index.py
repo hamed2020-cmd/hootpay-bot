@@ -200,7 +200,9 @@ def build_boompay_client():
 
 def telegram_delete_message(chat_id, message_id):
     try:
-        return tg("deleteMessage", {"chat_id": chat_id, "message_id": message_id})
+        deleted = tg("deleteMessage", {"chat_id": chat_id, "message_id": message_id})
+        print("TELEGRAM DELETE RESULT:", "ok" if deleted else "failed")
+        return deleted
     except Exception as e:
         print("TELEGRAM DELETE ERROR:", type(e).__name__)
         return False
