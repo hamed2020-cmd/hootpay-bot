@@ -1437,8 +1437,8 @@ def localize_telegram_payload(chat_id, value):
             # while preserving dynamic values and custom text around them.
             for source in sorted(UI_TRANSLATIONS, key=len, reverse=True):
                 replacement = UI_TRANSLATIONS[source].get(language)
-                if source and replacement and source in translated:
-                    translated = translated.replace(source, replacement)
+                if source and replacement and translated.startswith(source):
+                    translated = replacement + translated[len(source):]
         # Provider/admin/user-authored content can contain arbitrary Arabic text.
         # Keep non-Arabic content and replace every remaining Arabic-script run
         # with a localized notice rather than leaking even one Arabic character.
