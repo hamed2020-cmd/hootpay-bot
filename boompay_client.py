@@ -370,7 +370,7 @@ def normalize_product(product: Dict[str, Any]) -> Dict[str, Any]:
     normalized = {
         "provider": "boompay",
         "provider_id": str(product_id),
-        "name": str(product.get("name") or product.get("title") or "")[:160],
+        "name": str(product.get("name") or product.get("title") or product.get("product_name") or product.get("display_name") or product.get("service_name") or product.get("label") or "")[:160],
         "price_usd": str(price),
         "currency": str(product.get("currency") or "USD"),
         "available": product.get("available") is True,
