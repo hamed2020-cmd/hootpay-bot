@@ -618,8 +618,8 @@ def migrate_legacy_egyptian_wallet_currency(uid):
         key = f'hootpay:user:{uid}'
         migrated = int(redis.eval(
             LEGACY_EGYPTIAN_WALLET_MIGRATION_LUA,
-            1,
-            key
+            keys=[key],
+            args=[]
         ) or 0) == 1
         if migrated:
             # The Lua script writes directly to Redis, bypassing db_set.
@@ -629,7 +629,8 @@ def migrate_legacy_egyptian_wallet_currency(uid):
                 cache.pop(key, None)
             MEM.pop(key, None)
         return migrated
-    except Exception:
+    except Exception as exc:
+        print(f"WALLET_CURRENCY_MIGRATION_ERROR error_type={type(exc).__name__}")
         return False
 
 
