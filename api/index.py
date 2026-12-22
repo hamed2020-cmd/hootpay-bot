@@ -3261,9 +3261,9 @@ def _get_screen_message_id(chat_id):
     except Exception:
         return None
 
-def screen_send(chat_id, text, kb=None, bottom=False):
+def screen_send(chat_id, text, kb=None, bottom=False, force_new=False):
     """Render a navigational screen in the existing bot message whenever possible."""
-    message_id = _get_screen_message_id(chat_id)
+    message_id = None if force_new else _get_screen_message_id(chat_id)
     if message_id is not None:
         data = {"chat_id": chat_id, "message_id": message_id, "text": text,
                 "parse_mode": "HTML", "reply_markup": {"inline_keyboard": kb or []}}
@@ -8237,7 +8237,7 @@ def handle(upd):
         remember_telegram_language(uid, m.get("from", {}))
         if text.startswith("/start"):
             ai_support.end_session(redis, uid)
-            screen_send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>"); clear_state(uid)
+            screen_send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>", force_new=True); clear_state(uid)
         elif not is_country_confirmed(uid):
             send_country_prompt(chat_id)
         elif text.startswith("/wipe"):
