@@ -200,9 +200,10 @@ def build_boompay_client():
 
 def telegram_delete_message(chat_id, message_id):
     try:
-        tg("deleteMessage", {"chat_id": chat_id, "message_id": message_id})
-    except Exception:
-        pass
+        return tg("deleteMessage", {"chat_id": chat_id, "message_id": message_id})
+    except Exception as e:
+        print("TELEGRAM DELETE ERROR:", type(e).__name__)
+        return False
 
 def esc(s):
     return html.escape(str(s), quote=False) if s is not None else ""
@@ -3745,7 +3746,6 @@ def handle(upd):
             # Reply-keyboard taps arrive as ordinary user messages. Remove only
             # those menu-tap messages after processing; keep normal typed input
             # (including payment, selling, support, and admin workflows) intact.
-            state_before = get_state(uid)
             menu_labels = {
                 canonicalize_bottom_menu_text(uid, button.get("text", ""))
                 for row in (bottom_keyboard(uid) or {}).get("keyboard", [])
@@ -3753,7 +3753,7 @@ def handle(upd):
                 if isinstance(button, dict)
             }
             canonical_text = canonicalize_bottom_menu_text(uid, text)
-            is_menu_tap = not state_before.get("step") and canonical_text in menu_labels
+            is_menu_tap = canonical_text in menu_labels
             handle_text(uid, chat_id, text, m.get("chat", {}).get("type", ""), m.get("message_id"))
             if is_menu_tap and m.get("message_id") is not None:
                 telegram_delete_message(chat_id, m.get("message_id"))
