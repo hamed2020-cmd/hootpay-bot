@@ -890,6 +890,8 @@ UI_TRANSLATIONS = {
 "مدة الاشتراك:": {"en":"Subscription duration:","fr":"Durée de l’abonnement :","de":"Abonnementdauer:","es":"Duración de la suscripción:","tr":"Abonelik süresi:","pt":"Duração da assinatura:","ru":"Срок подписки:"},
 "الضمان:": {"en":"Warranty:","fr":"Garantie :","de":"Garantie:","es":"Garantía:","tr":"Garanti:","pt":"Garantia:","ru":"Гарантия:"},
 "السعر:": {"en":"Price:","fr":"Prix :","de":"Preis:","es":"Precio:","tr":"Fiyat:","pt":"Preço:","ru":"Цена:"},
+"الحالة: ": {"en":"Status: ","fr":"Statut : ","de":"Status: ","es":"Estado: ","tr":"Durum: ","pt":"Status: ","ru":"Статус: "},
+"المتاح: ": {"en":"Available: ","fr":"Disponible : ","de":"Verfügbar: ","es":"Disponible: ","tr":"Mevcut: ","pt":"Disponível: ","ru":"Доступно: "},
 "متاح الآن": {"en":"Available now","fr":"Disponible maintenant","de":"Jetzt verfügbar","es":"Disponible ahora","tr":"Şu anda mevcut","pt":"Disponível agora","ru":"Доступно сейчас"},
 "غير متاح حاليًا": {"en":"Currently unavailable","fr":"Actuellement indisponible","de":"Derzeit nicht verfügbar","es":"No disponible actualmente","tr":"Şu anda mevcut değil","pt":"Atualmente indisponível","ru":"Сейчас недоступно"},
 "غير محدد": {"en":"Not specified","fr":"Non précisé","de":"Nicht angegeben","es":"No especificado","tr":"Belirtilmemiş","pt":"Não especificado","ru":"Не указано"},
@@ -1333,6 +1335,27 @@ def localize_telegram_payload(chat_id, value):
         # corrupt customer descriptions, credentials, product data, or admin-authored notices.
         return UI_TRANSLATIONS.get(value, {}).get(language, value)
     return value
+
+def localize_boompay_duration(uid, value):
+    """Translate common Arabic duration units without changing provider descriptions."""
+    text_value = str(value or "")
+    language = telegram_language(uid)
+    if language == "ar":
+        return text_value
+    unit_map = {
+        "شهر": {"en":"month","fr":"mois","de":"Monat","es":"mes","tr":"ay","pt":"mês","ru":"месяц"},
+        "أشهر": {"en":"months","fr":"mois","de":"Monate","es":"meses","tr":"ay","pt":"meses","ru":"месяцев"},
+        "شهور": {"en":"months","fr":"mois","de":"Monate","es":"meses","tr":"ay","pt":"meses","ru":"месяцев"},
+        "يوم": {"en":"day","fr":"jour","de":"Tag","es":"día","tr":"gün","pt":"dia","ru":"день"},
+        "أيام": {"en":"days","fr":"jours","de":"Tage","es":"días","tr":"gün","pt":"dias","ru":"дней"},
+        "أسبوع": {"en":"week","fr":"semaine","de":"Woche","es":"semana","tr":"hafta","pt":"semana","ru":"неделя"},
+        "أسابيع": {"en":"weeks","fr":"semaines","de":"Wochen","es":"semanas","tr":"hafta","pt":"semanas","ru":"недель"},
+        "سنة": {"en":"year","fr":"an","de":"Jahr","es":"año","tr":"yıl","pt":"ano","ru":"год"},
+        "سنوات": {"en":"years","fr":"ans","de":"Jahre","es":"años","tr":"yıl","pt":"anos","ru":"лет"},
+    }
+    for arabic, translations in unit_map.items():
+        text_value = re.sub(r"(?<=\\d)\\s*" + re.escape(arabic) + r"\\b", " " + translations.get(language, arabic), text_value)
+    return text_value
 
 def remember_telegram_language(uid, telegram_user):
     """Persist Telegram's current interface language for later localized broadcasts."""
@@ -4137,12 +4160,12 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             f"💵 {localize_telegram_payload(uid, 'السعر:')} <b>{esc(display_price)}</b>",
         ]
         if item.get("duration") is not None:
-            detail_lines.append(f"⏳ {localize_telegram_payload(uid, 'مدة الاشتراك:')} {esc(item.get('duration'))}")
+            detail_lines.append(f"⏳ {localize_telegram_payload(uid, 'مدة الاشتراك:')} {esc(localize_boompay_duration(uid, item.get('duration')))}")
         if item.get("warranty") is not None:
-            detail_lines.append(f"🛡️ {localize_telegram_payload(uid, 'الضمان:')} {esc(item.get('warranty'))}")
+            detail_lines.append(f"🛡️ {localize_telegram_payload(uid, 'الضمان:')} {esc(localize_boompay_duration(uid, item.get('warranty')))}")
         detail_lines.extend([
-            f"🟢 الحالة: <b>{status_text}</b>" if item.get("available") is True else f"🔴 الحالة: <b>{status_text}</b>",
-            f"📦 المتاح: {esc(stock_text)}",
+            f"🟢 {localize_telegram_payload(uid, 'الحالة: ')}<b>{status_text}</b>" if item.get("available") is True else f"🔴 {localize_telegram_payload(uid, 'الحالة: ')}<b>{status_text}</b>",
+            f"📦 {localize_telegram_payload(uid, 'المتاح: ')}{esc(localize_boompay_duration(uid, stock_text))}",
             "━━━━━━━━━━━━━━━━━━",
         ])
 
@@ -4171,7 +4194,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             "━━━━━━━━━━━━━━━━",
             localize_telegram_payload(uid, "⚠️ مهم قبل الشراء: اقرأ وصف المنتج جيدًا وتأكد أن المدة والضمان وطريقة التسليم مناسبة لك."),
             "",
-            "⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة.",
+            localize_telegram_payload(uid, "⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة."),
         ])
         edit(chat_id, msg_id, "\n".join(detail_lines), [
             [{"text":"🛒 شراء الآن","callback_data":f"bp_buy:{index}:{version}","style":"success"}],
@@ -8721,12 +8744,12 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             f"💵 {localize_telegram_payload(uid, 'السعر:')} <b>{esc(display_price)}</b>",
         ]
         if item.get("duration") is not None:
-            detail_lines.append(f"⏳ {localize_telegram_payload(uid, 'مدة الاشتراك:')} {esc(item.get('duration'))}")
+            detail_lines.append(f"⏳ {localize_telegram_payload(uid, 'مدة الاشتراك:')} {esc(localize_boompay_duration(uid, item.get('duration')))}")
         if item.get("warranty") is not None:
-            detail_lines.append(f"🛡️ {localize_telegram_payload(uid, 'الضمان:')} {esc(item.get('warranty'))}")
+            detail_lines.append(f"🛡️ {localize_telegram_payload(uid, 'الضمان:')} {esc(localize_boompay_duration(uid, item.get('warranty')))}")
         detail_lines.extend([
-            f"🟢 الحالة: <b>{status_text}</b>" if item.get("available") is True else f"🔴 الحالة: <b>{status_text}</b>",
-            f"📦 المتاح: {esc(stock_text)}",
+            f"🟢 {localize_telegram_payload(uid, 'الحالة: ')}<b>{status_text}</b>" if item.get("available") is True else f"🔴 {localize_telegram_payload(uid, 'الحالة: ')}<b>{status_text}</b>",
+            f"📦 {localize_telegram_payload(uid, 'المتاح: ')}{esc(localize_boompay_duration(uid, stock_text))}",
             "━━━━━━━━━━━━━━━━━━",
         ])
 
@@ -8755,7 +8778,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             "━━━━━━━━━━━━━━━━",
             localize_telegram_payload(uid, "⚠️ مهم قبل الشراء: اقرأ وصف المنتج جيدًا وتأكد أن المدة والضمان وطريقة التسليم مناسبة لك."),
             "",
-            "⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة.",
+            localize_telegram_payload(uid, "⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة."),
         ])
         buy_label, back_label = localized_boompay_action_labels(uid, item, display_price)
         if not buy_label:
