@@ -563,7 +563,8 @@ def save_confirmed_country(uid, country):
         elif user.get('wallet_currency') != expected_wallet_currency:
             return False
         key = f'hootpay:user:{uid}'
-        redis.set(key, json.dumps(user, ensure_ascii=False))
+        # Keep the request-scoped Redis cache in sync with the confirmed record.
+        db_set(key, user)
         stored = redis.get(key)
         if isinstance(stored, bytes): stored = stored.decode('utf-8')
         verified = json.loads(stored) if isinstance(stored, str) else stored
@@ -604,11 +605,20 @@ def migrate_legacy_egyptian_wallet_currency(uid):
     if not redis or REDIS_DOWN:
         return False
     try:
-        return int(redis.eval(
+        key = f'hootpay:user:{uid}'
+        migrated = int(redis.eval(
             LEGACY_EGYPTIAN_WALLET_MIGRATION_LUA,
             1,
-            f'hootpay:user:{uid}'
+            key
         ) or 0) == 1
+        if migrated:
+            # The Lua script writes directly to Redis, bypassing db_set.
+            # Invalidate this request's cached user so the next read sees EGP.
+            cache = _request_db_cache()
+            if cache is not None:
+                cache.pop(key, None)
+            MEM.pop(key, None)
+        return migrated
     except Exception:
         return False
 
