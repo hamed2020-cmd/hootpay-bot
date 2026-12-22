@@ -1337,25 +1337,135 @@ def localize_telegram_payload(chat_id, value):
     return value
 
 def localize_boompay_duration(uid, value):
-    """Translate common Arabic duration units without changing provider descriptions."""
-    text_value = str(value or "")
+    """Translate provider duration/warranty values without changing unrelated text."""
+    text_value = str(value or "").strip()
     language = telegram_language(uid)
-    if language == "ar":
+    if language == "ar" or not text_value:
         return text_value
+    permanent = {
+        "en": "Permanent", "fr": "Permanent", "de": "Dauerhaft",
+        "es": "Permanente", "tr": "Kalıcı", "pt": "Permanente", "ru": "Постоянно",
+    }
+    if text_value in {"دائم", "دائمة", "مدى الحياة", "مدى الحياه"}:
+        return permanent.get(language, text_value)
     unit_map = {
         "شهر": {"en":"month","fr":"mois","de":"Monat","es":"mes","tr":"ay","pt":"mês","ru":"месяц"},
         "أشهر": {"en":"months","fr":"mois","de":"Monate","es":"meses","tr":"ay","pt":"meses","ru":"месяцев"},
         "شهور": {"en":"months","fr":"mois","de":"Monate","es":"meses","tr":"ay","pt":"meses","ru":"месяцев"},
         "يوم": {"en":"day","fr":"jour","de":"Tag","es":"día","tr":"gün","pt":"dia","ru":"день"},
         "أيام": {"en":"days","fr":"jours","de":"Tage","es":"días","tr":"gün","pt":"dias","ru":"дней"},
+        "ايام": {"en":"days","fr":"jours","de":"Tage","es":"días","tr":"gün","pt":"dias","ru":"дней"},
         "أسبوع": {"en":"week","fr":"semaine","de":"Woche","es":"semana","tr":"hafta","pt":"semana","ru":"неделя"},
         "أسابيع": {"en":"weeks","fr":"semaines","de":"Wochen","es":"semanas","tr":"hafta","pt":"semanas","ru":"недель"},
         "سنة": {"en":"year","fr":"an","de":"Jahr","es":"año","tr":"yıl","pt":"ano","ru":"год"},
         "سنوات": {"en":"years","fr":"ans","de":"Jahre","es":"años","tr":"yıl","pt":"anos","ru":"лет"},
     }
     for arabic, translations in unit_map.items():
-        text_value = re.sub(r"(?<=\d)\s*" + re.escape(arabic) + r"\b", " " + translations.get(language, arabic), text_value)
+        text_value = re.sub(r"(?<=\d)\s*" + re.escape(arabic) + r"(?![\w])", " " + translations.get(language, arabic), text_value)
     return text_value
+
+
+BOOMPAY_CONTENT_TRANSLATIONS = {
+    "حساب Muse جاهز للاستخدام يحتوي على 30 مليار توكن.": {
+        "en": "Ready-to-use Muse account with 30 billion tokens.",
+        "fr": "Compte Muse prêt à l’emploi avec 30 milliards de jetons.",
+        "de": "Sofort nutzbares Muse-Konto mit 30 Milliarden Token.",
+        "es": "Cuenta Muse lista para usar con 30 mil millones de tokens.",
+        "tr": "30 milyar token içeren, kullanıma hazır Muse hesabı.",
+        "pt": "Conta Muse pronta para uso com 30 bilhões de tokens.",
+        "ru": "Готовый к использованию аккаунт Muse с 30 миллиардами токенов.",
+    },
+    "30 مليار توكن": {
+        "en": "30 billion tokens", "fr": "30 milliards de jetons",
+        "de": "30 Milliarden Token", "es": "30 mil millones de tokens",
+        "tr": "30 milyar token", "pt": "30 bilhões de tokens",
+        "ru": "30 миллиардов токенов",
+    },
+    "تم إنشاء الحساب يدويًا": {
+        "en": "The account was created manually.", "fr": "Le compte a été créé manuellement.",
+        "de": "Das Konto wurde manuell erstellt.", "es": "La cuenta se creó manualmente.",
+        "tr": "Hesap manuel olarak oluşturuldu.", "pt": "A conta foi criada manualmente.",
+        "ru": "Аккаунт создан вручную.",
+    },
+    "الحساب مستقر": {
+        "en": "The account is stable.", "fr": "Le compte est stable.",
+        "de": "Das Konto ist stabil.", "es": "La cuenta es estable.",
+        "tr": "Hesap kararlıdır.", "pt": "A conta é estável.",
+        "ru": "Аккаунт стабилен.",
+    },
+    "جاهز للدخول والاستخدام": {
+        "en": "Ready to log in and use.", "fr": "Prêt à se connecter et à être utilisé.",
+        "de": "Bereit zum Anmelden und Verwenden.", "es": "Listo para iniciar sesión y usar.",
+        "tr": "Giriş yapmaya ve kullanmaya hazır.", "pt": "Pronto para entrar e usar.",
+        "ru": "Готов к входу и использованию.",
+    },
+    "يتم تسليم بيانات الحساب بعد الشراء": {
+        "en": "Account credentials are delivered after purchase.",
+        "fr": "Les identifiants du compte sont remis après l’achat.",
+        "de": "Die Kontodaten werden nach dem Kauf bereitgestellt.",
+        "es": "Los datos de acceso se entregan después de la compra.",
+        "tr": "Hesap bilgileri satın alma işleminden sonra teslim edilir.",
+        "pt": "Os dados da conta são entregues após a compra.",
+        "ru": "Данные аккаунта предоставляются после покупки.",
+    },
+    "🛡 الضمان": {
+        "en": "🛡 Warranty", "fr": "🛡 Garantie", "de": "🛡 Garantie",
+        "es": "🛡 Garantía", "tr": "🛡 Garanti", "pt": "🛡 Garantia", "ru": "🛡 Гарантия",
+    },
+    "ضمان لمدة 3 أيام من وقت التسليم.": {
+        "en": "A 3-day warranty from the time of delivery.",
+        "fr": "Une garantie de 3 jours à compter de la livraison.",
+        "de": "Eine 3-tägige Garantie ab dem Zeitpunkt der Lieferung.",
+        "es": "Garantía de 3 días a partir de la entrega.",
+        "tr": "Teslimat anından itibaren 3 günlük garanti.",
+        "pt": "Garantia de 3 dias a partir da entrega.",
+        "ru": "Гарантия 3 дня с момента передачи.",
+    },
+    "الضمان يشمل عمل الحساب ووجود الرصيد المعلن خلال فترة الضمان.": {
+        "en": "The warranty covers account functionality and the advertised balance during the warranty period.",
+        "fr": "La garantie couvre le fonctionnement du compte et la présence du solde annoncé pendant la période de garantie.",
+        "de": "Die Garantie umfasst die Funktionsfähigkeit des Kontos und das Vorhandensein des angegebenen Guthabens während der Garantiezeit.",
+        "es": "La garantía cubre el funcionamiento de la cuenta y la disponibilidad del saldo anunciado durante el período de garantía.",
+        "tr": "Garanti, garanti süresi boyunca hesabın çalışmasını ve belirtilen bakiyenin mevcut olmasını kapsar.",
+        "pt": "A garantia cobre o funcionamento da conta e a existência do saldo anunciado durante o período de garantia.",
+        "ru": "Гарантия распространяется на работоспособность аккаунта и наличие заявленного баланса в течение гарантийного срока.",
+    },
+    "بعد انتهاء مدة الضمان لا يوجد استبدال أو استرجاع.": {
+        "en": "No replacement or refund is available after the warranty period ends.",
+        "fr": "Aucun remplacement ni remboursement ne sera possible après la fin de la période de garantie.",
+        "de": "Nach Ablauf der Garantiezeit sind weder Ersatz noch Rückerstattung möglich.",
+        "es": "Una vez finalizado el período de garantía, no habrá reemplazo ni reembolso.",
+        "tr": "Garanti süresi sona erdikten sonra değişim veya iade yapılmaz.",
+        "pt": "Após o término da garantia, não haverá substituição nem reembolso.",
+        "ru": "После окончания гарантийного срока замена или возврат средств не предусмотрены.",
+    },
+    "حساب Muse جاهز — 30 مليار توكن": {
+        "en": "Muse account ready — 30 billion tokens",
+        "fr": "Compte Muse prêt — 30 milliards de jetons",
+        "de": "Muse-Konto bereit — 30 Milliarden Token",
+        "es": "Cuenta Muse lista — 30 mil millones de tokens",
+        "tr": "Muse hesabı hazır — 30 milyar token",
+        "pt": "Conta Muse pronta — 30 bilhões de tokens",
+        "ru": "Аккаунт Muse готов — 30 миллиардов токенов",
+    },
+}
+
+
+def localize_boompay_content(uid, value):
+    """Translate known Arabic product text line-by-line; preserve unknown/provider text."""
+    language = telegram_language(uid)
+    if language == "ar" or not isinstance(value, str):
+        return value
+    translated = []
+    for line in value.splitlines():
+        stripped = line.strip()
+        if stripped in BOOMPAY_CONTENT_TRANSLATIONS:
+            leading = line[:len(line) - len(line.lstrip())]
+            trailing = line[len(line.rstrip()):]
+            translated.append(leading + BOOMPAY_CONTENT_TRANSLATIONS[stripped].get(language, stripped) + trailing)
+        else:
+            translated.append(localize_boompay_duration(uid, line))
+    return "\n".join(translated)
 
 def remember_telegram_language(uid, telegram_user):
     """Persist Telegram's current interface language for later localized broadcasts."""
@@ -4155,7 +4265,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         stock_text = localize_telegram_payload(uid, "غير محدد") if stock is None else str(stock)
         status_text = localize_telegram_payload(uid, "متاح الآن" if item.get("available") is True else "غير متاح حاليًا")
         detail_lines = [
-            f"💎 <b>{esc(item.get('name') or item.get('provider_id'))}</b>",
+            f"💎 <b>{esc(localize_boompay_content(uid, item.get('name') or item.get('provider_id')))}</b>",
             "━━━━━━━━━━━━━━━━━━",
             f"💵 {localize_telegram_payload(uid, 'السعر:')} <b>{esc(display_price)}</b>",
         ]
@@ -4173,7 +4283,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         # Keep the provider's original description/instructions/notes intact.
         description = item.get("description")
         if isinstance(description, str) and description.strip():
-            detail_lines.extend([f"📝 <b>{localize_telegram_payload(uid, 'الوصف')}</b>", esc(description)])
+            detail_lines.extend([f"📝 <b>{localize_telegram_payload(uid, 'الوصف')}</b>", esc(localize_boompay_content(uid, description))])
         detail_sections = [
             ("instructions", "📌 تعليمات الحصول على 2FA OTP"),
             ("delivery_instructions", "📦 تعليمات التسليم"),
@@ -4186,7 +4296,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         for field, heading in detail_sections:
             value = item.get(field)
             if isinstance(value, str) and value.strip() and value not in shown_text:
-                detail_lines.extend(["", f"<b>{heading}</b>", esc(value)])
+                detail_lines.extend(["", f"<b>{heading}</b>", esc(localize_boompay_content(uid, value))])
                 shown_text.add(value)
 
         detail_lines.extend([
@@ -8739,7 +8849,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         status_text = localize_telegram_payload(uid, "متاح الآن" if item.get("available") is True else "غير متاح حاليًا")
         display_price = boompay_display_price(item, uid)
         detail_lines = [
-            f"💎 <b>{esc(item.get('name') or item.get('provider_id'))}</b>",
+            f"💎 <b>{esc(localize_boompay_content(uid, item.get('name') or item.get('provider_id')))}</b>",
             "━━━━━━━━━━━━━━━━━━",
             f"💵 {localize_telegram_payload(uid, 'السعر:')} <b>{esc(display_price)}</b>",
         ]
@@ -8757,7 +8867,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         # Keep the provider's original description/instructions/notes intact.
         description = item.get("description")
         if isinstance(description, str) and description.strip():
-            detail_lines.extend([f"📝 <b>{localize_telegram_payload(uid, 'الوصف')}</b>", esc(description)])
+            detail_lines.extend([f"📝 <b>{localize_telegram_payload(uid, 'الوصف')}</b>", esc(localize_boompay_content(uid, description))])
         detail_sections = [
             ("instructions", "📌 تعليمات الحصول على 2FA OTP"),
             ("delivery_instructions", "📦 تعليمات التسليم"),
@@ -8770,7 +8880,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         for field, heading in detail_sections:
             value = item.get(field)
             if isinstance(value, str) and value.strip() and value not in shown_text:
-                detail_lines.extend(["", f"<b>{heading}</b>", esc(value)])
+                detail_lines.extend(["", f"<b>{heading}</b>", esc(localize_boompay_content(uid, value))])
                 shown_text.add(value)
 
         detail_lines.extend([
