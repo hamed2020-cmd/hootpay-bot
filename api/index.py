@@ -8308,10 +8308,7 @@ def admin_panel(chat_id):
         [{"text":tr("📣 إعلان منتج متاح من جديد"),"callback_data":"admin_manage"}],
         [{"text":tr("🗑 مسح كل المنتجات"),"callback_data":"admin_wipe"}],
     ]
-    if message_id is not None:
-        edit(chat_id, message_id, body, kb)
-    else:
-        screen_send(chat_id, body, kb)
+    screen_send(chat_id, body, kb)
 
 
 def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
