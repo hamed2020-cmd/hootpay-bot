@@ -3313,15 +3313,17 @@ def normalize_provider_service_text(value):
 
 
 def provider_category_name(item):
-    # A numeric ID in one field must not prevent checking another field
-    # that may contain the real provider category name.
+    # Providers may put an opaque category ID in either field. Hex IDs such as
+    # 938E9045842D are not display names; skip them and keep checking the other
+    # field for the human-readable category label.
     for value in (item.get("category_name"), item.get("category")):
         if isinstance(value, dict):
             value = value.get("name") or value.get("title") or value.get("label")
         if isinstance(value, str) and value.strip() and len(value.strip()) <= 80:
             value = value.strip()
-            if not value.isdigit():
-                return value
+            if value.isdigit() or re.fullmatch(r"[0-9a-fA-F]{8,}", value):
+                continue
+            return value
     return None
 
 def provider_category_key(name):
