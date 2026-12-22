@@ -8276,7 +8276,21 @@ def handle(upd):
             ai_support.end_session(redis, uid)
             if is_admin(uid): admin_panel(chat_id)
             else: send(chat_id, "❌ انت مش أدمن.")
-        else: handle_text(uid, chat_id, text, m.get("chat", {}).get("type", ""), m.get("message_id"))
+        else:
+            # Reply-keyboard taps are normal Telegram messages. Delete only exact
+            # current menu labels; preserve all typed workflow messages.
+            menu_labels = {
+                canonicalize_bottom_menu_text(uid, button.get("text", ""))
+                for row in (bottom_keyboard(uid) or {}).get("keyboard", [])
+                for button in row
+                if isinstance(button, dict)
+            }
+            canonical_text = canonicalize_bottom_menu_text(uid, text)
+            is_menu_tap = canonical_text in menu_labels
+            if is_menu_tap and m.get("message_id") is not None:
+                print("TELEGRAM MENU TAP DETECTED:", canonical_text)
+                telegram_delete_message(chat_id, m.get("message_id"))
+            handle_text(uid, chat_id, text, m.get("chat", {}).get("type", ""), m.get("message_id"))
 
 def boompay_admin_order_actions(order):
     """Return safe admin actions for a pending provider order."""
