@@ -1359,6 +1359,29 @@ UI_TRANSLATIONS.update({
     "المتجر": {"en":"Store","fr":"Boutique","de":"Shop","es":"Tienda","tr":"Mağaza","pt":"Loja","ru":"Магазин"},
 })
 
+
+UI_TRANSLATIONS.update({
+    "اكتب فودافون أو اتصالات:": {
+        "en":"Enter Vodafone or Etisalat:","fr":"Saisissez Vodafone ou Etisalat :",
+        "de":"Gib Vodafone oder Etisalat ein:","es":"Escribe Vodafone o Etisalat:",
+        "tr":"Vodafone veya Etisalat yazın:","pt":"Digite Vodafone ou Etisalat:",
+        "ru":"Введите Vodafone или Etisalat:"
+    },
+    "💸 <b>بيع حساب</b>": {
+        "en":"💸 <b>Sell an account</b>","fr":"💸 <b>Vendre un compte</b>",
+        "de":"💸 <b>Konto verkaufen</b>","es":"💸 <b>Vender una cuenta</b>",
+        "tr":"💸 <b>Hesap sat</b>","pt":"💸 <b>Vender uma conta</b>",
+        "ru":"💸 <b>Продать аккаунт</b>"
+    },
+    "💰 تم بيع حسابك:": {
+        "en":"💰 Your account was sold:","fr":"💰 Votre compte a été vendu :",
+        "de":"💰 Dein Konto wurde verkauft:","es":"💰 Tu cuenta se vendió:",
+        "tr":"💰 Hesabınız satıldı:","pt":"💰 Sua conta foi vendida:",
+        "ru":"💰 Ваш аккаунт продан:"
+    },
+})
+
+
 def telegram_language(uid):
     if uid is None or str(uid).strip() == "":
         return "en"
@@ -1407,7 +1430,15 @@ def localize_telegram_payload(chat_id, value):
     if isinstance(value, list):
         return [localize_telegram_payload(chat_id, item) for item in value]
     if isinstance(value, str):
-        translated = UI_TRANSLATIONS.get(value, {}).get(language, value)
+        translated = UI_TRANSLATIONS.get(value, {}).get(language)
+        if translated is None:
+            translated = value
+            # Translate known bot-owned phrases embedded in composed messages,
+            # while preserving dynamic values and custom text around them.
+            for source in sorted(UI_TRANSLATIONS, key=len, reverse=True):
+                replacement = UI_TRANSLATIONS[source].get(language)
+                if source and replacement and source in translated:
+                    translated = translated.replace(source, replacement)
         # Provider/admin/user-authored content can contain arbitrary Arabic text.
         # Keep non-Arabic content and replace every remaining Arabic-script run
         # with a localized notice rather than leaking even one Arabic character.
