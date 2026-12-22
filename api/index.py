@@ -591,7 +591,12 @@ if not raw then return 0 end
 local ok, user = pcall(cjson.decode, raw)
 if not ok or type(user) ~= 'table' then return 0 end
 if user.country_confirmed ~= true or string.upper(tostring(user.country_code or '')) ~= 'EG' then return 0 end
-if user.wallet_currency and user.wallet_currency ~= cjson.null and user.wallet_currency ~= '' then return 0 end
+local migration_required = user.wallet_currency_migration_required == true
+-- A pending migration may safely clear a stale flag when the stored currency is already EGP.
+-- Never overwrite a non-EGP currency automatically, because its balance denomination is ambiguous.
+if user.wallet_currency and user.wallet_currency ~= cjson.null and user.wallet_currency ~= '' then
+    if not (migration_required and user.wallet_currency == 'EGP') then return 0 end
+end
 -- Older confirmed Egyptian accounts may predate the migration flag entirely.
 -- Their legacy wallet was denominated in EGP; label it without changing amounts.
 local fields = {'topup', 'earnings', 'held'}
