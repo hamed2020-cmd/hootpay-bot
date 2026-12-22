@@ -896,7 +896,7 @@ UI_TRANSLATIONS = {
 "الوصف": {"en":"Description","fr":"Description","de":"Beschreibung","es":"Descripción","tr":"Açıklama","pt":"Descrição","ru":"Описание"},
 "المتجر": {"en":"Store","fr":"Boutique","de":"Shop","es":"Tienda","tr":"Mağaza","pt":"Loja","ru":"Магазин"},
 "⚠️ مهم قبل الشراء: اقرأ وصف المنتج جيدًا وتأكد أن المدة والضمان وطريقة التسليم مناسبة لك.": {"en":"⚠️ Important before purchase: Read the product description carefully and make sure the duration, warranty, and delivery method suit you.","fr":"⚠️ Important avant l’achat : lisez attentivement la description et vérifiez que la durée, la garantie et le mode de livraison vous conviennent.","de":"⚠️ Wichtig vor dem Kauf: Lies die Produktbeschreibung sorgfältig und prüfe, ob Laufzeit, Garantie und Lieferung passen.","es":"⚠️ Importante antes de comprar: Lee la descripción y asegúrate de que la duración, garantía y entrega sean adecuadas.","tr":"⚠️ Satın almadan önce: Ürün açıklamasını dikkatlice okuyun; süre, garanti ve teslimat yönteminin uygun olduğundan emin olun.","pt":"⚠️ Importante antes da compra: Leia a descrição e confirme se a duração, garantia e entrega são adequadas.","ru":"⚠️ Важно перед покупкой: внимательно прочитайте описание и убедитесь, что срок, гарантия и способ доставки вам подходят."},
-"{localize_telegram_payload(uid, "⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة.")}": {"en":"⚡ When you confirm the purchase, the amount will be deducted from your balance and your order will begin processing immediately.","fr":"⚡ À la confirmation, le montant sera déduit de votre solde et votre commande sera préparée immédiatement.","de":"⚡ Nach der Bestätigung wird der Betrag abgezogen und deine Bestellung sofort bearbeitet.","es":"⚡ Al confirmar la compra, se descontará el saldo y tu pedido comenzará a procesarse de inmediato.","tr":"⚡ Satın alımı onayladığınızda tutar bakiyenizden düşülür ve siparişiniz hemen işleme alınır.","pt":"⚡ Ao confirmar a compra, o valor será descontado e seu pedido começará a ser processado imediatamente.","ru":"⚡ После подтверждения покупки сумма будет списана с баланса, и заказ сразу начнёт обрабатываться."},
+"⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة.": {"en":"⚡ When you confirm the purchase, the amount will be deducted from your balance and your order will begin processing immediately.","fr":"⚡ À la confirmation, le montant sera déduit de votre solde et votre commande sera préparée immédiatement.","de":"⚡ Nach der Bestätigung wird der Betrag abgezogen und deine Bestellung sofort bearbeitet.","es":"⚡ Al confirmar la compra, se descontará el saldo y tu pedido comenzará a procesarse de inmediato.","tr":"⚡ Satın alımı onayladığınızda tutar bakiyenizden düşülür ve siparişiniz hemen işleme alınır.","pt":"⚡ Ao confirmar a compra, o valor será descontado e seu pedido começará a ser processado imediatamente.","ru":"⚡ После подтверждения покупки сумма будет списана с баланса, и заказ сразу начнёт обрабатываться."},
 "🛒 شراء الآن":{"en":"🛒 Buy now","fr":"🛒 Acheter","de":"🛒 Jetzt kaufen","es":"🛒 Comprar ahora","tr":"🛒 Şimdi satın al","pt":"🛒 Comprar agora","ru":"🛒 Купить"},
 "افتح 🏠 القائمة لاختيار القسم والمنتج.":{"en":"Open 🏠 Home to choose a category and product.","fr":"Ouvrez 🏠 Accueil pour choisir une catégorie et un produit.","de":"Öffne 🏠 Startseite, um eine Kategorie und ein Produkt auszuwählen.","es":"Abre 🏠 Inicio para elegir una categoría y un producto.","tr":"Kategori ve ürün seçmek için 🏠 Ana sayfayı açın.","pt":"Abra 🏠 Início para escolher uma categoria e um produto.","ru":"Откройте 🏠 Главную, чтобы выбрать категорию и товар."},
 "لا توجد منتجات متاحة في هذا القسم.":{"en":"No products are currently available in this category.","fr":"Aucun produit n’est actuellement disponible dans cette catégorie.","de":"In dieser Kategorie sind derzeit keine Produkte verfügbar.","es":"No hay productos disponibles actualmente en esta categoría.","tr":"Bu kategoride şu anda ürün bulunmuyor.","pt":"Não há produtos disponíveis nesta categoria no momento.","ru":"В этой категории сейчас нет доступных товаров."},
@@ -4169,9 +4169,9 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         detail_lines.extend([
             "",
             "━━━━━━━━━━━━━━━━",
-            "{localize_telegram_payload(uid, "⚠️ مهم قبل الشراء: اقرأ وصف المنتج جيدًا وتأكد أن المدة والضمان وطريقة التسليم مناسبة لك.")}",
+            localize_telegram_payload(uid, "⚠️ مهم قبل الشراء: اقرأ وصف المنتج جيدًا وتأكد أن المدة والضمان وطريقة التسليم مناسبة لك."),
             "",
-            "{localize_telegram_payload(uid, "⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة.")}",
+            "⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة.",
         ])
         edit(chat_id, msg_id, "\n".join(detail_lines), [
             [{"text":"🛒 شراء الآن","callback_data":f"bp_buy:{index}:{version}","style":"success"}],
@@ -8753,9 +8753,9 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         detail_lines.extend([
             "",
             "━━━━━━━━━━━━━━━━",
-            "{localize_telegram_payload(uid, "⚠️ مهم قبل الشراء: اقرأ وصف المنتج جيدًا وتأكد أن المدة والضمان وطريقة التسليم مناسبة لك.")}",
+            localize_telegram_payload(uid, "⚠️ مهم قبل الشراء: اقرأ وصف المنتج جيدًا وتأكد أن المدة والضمان وطريقة التسليم مناسبة لك."),
             "",
-            "{localize_telegram_payload(uid, "⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة.")}",
+            "⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة.",
         ])
         buy_label, back_label = localized_boompay_action_labels(uid, item, display_price)
         if not buy_label:
