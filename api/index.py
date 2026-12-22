@@ -1393,18 +1393,38 @@ def canonicalize_bottom_menu_text(uid, text):
 
 
 def localize_telegram_payload(chat_id, value):
-    """Translate known bot UI phrases only; never call an external service."""
+    """Translate known UI strings and guarantee that non-Arabic users never receive Arabic script."""
     language = telegram_language(chat_id)
     if language == "ar":
         return value
     if isinstance(value, dict):
-        return {key: localize_telegram_payload(chat_id, item) if key in {"text", "caption", "title", "description", "reply_markup", "inline_keyboard", "keyboard"} or isinstance(item, (dict, list)) else item for key, item in value.items()}
+        return {
+            key: localize_telegram_payload(chat_id, item)
+            if key in {"text", "caption", "title", "description", "reply_markup", "inline_keyboard", "keyboard"}
+            or isinstance(item, (dict, list)) else item
+            for key, item in value.items()
+        }
     if isinstance(value, list):
         return [localize_telegram_payload(chat_id, item) for item in value]
     if isinstance(value, str):
-        # Translate only complete bot-owned UI strings. Substring replacement can
-        # corrupt customer descriptions, credentials, product data, or admin-authored notices.
-        return UI_TRANSLATIONS.get(value, {}).get(language, value)
+        translated = UI_TRANSLATIONS.get(value, {}).get(language, value)
+        # Provider/admin/user-authored content can contain arbitrary Arabic text.
+        # Keep non-Arabic content and replace every remaining Arabic-script run
+        # with a localized notice rather than leaking even one Arabic character.
+        fallback = {
+            "en": "[Text unavailable in this language]",
+            "fr": "[Texte indisponible dans cette langue]",
+            "de": "[Text in dieser Sprache nicht verfügbar]",
+            "es": "[Texto no disponible en este idioma]",
+            "tr": "[Bu dilde metin mevcut değil]",
+            "pt": "[Texto indisponível neste idioma]",
+            "ru": "[Текст недоступен на этом языке]",
+        }.get(language, "[Text unavailable in this language]")
+        arabic_script = re.compile(
+            r"[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF"
+            r"\\uFB50-\\uFDFF\\uFE70-\\uFEFF\\U0001EE00-\\U0001EEFF]+"
+        )
+        return arabic_script.sub(fallback, translated)
     return value
 
 def localize_boompay_duration(uid, value):
