@@ -573,8 +573,12 @@ def save_confirmed_country(uid, country):
         print('COUNTRY CONFIRMATION SAVE FAILED'); return False
 
 def is_country_confirmed(uid):
-    try: return get_user(uid).get('country_confirmed') is True
-    except Exception: return False
+    try:
+        user = get_user(uid)
+        code = str(user.get('country_code') or '').upper()
+        return user.get('country_confirmed') is True and bool(re.fullmatch(r'[A-Z]{2}', code))
+    except Exception:
+        return False
 
 def account_currency_for_country(country_code):
     """Hoot Pay uses EGP for Egyptian accounts and USD for all other countries."""
@@ -588,7 +592,8 @@ local ok, user = pcall(cjson.decode, raw)
 if not ok or type(user) ~= 'table' then return 0 end
 if user.country_confirmed ~= true or string.upper(tostring(user.country_code or '')) ~= 'EG' then return 0 end
 if user.wallet_currency and user.wallet_currency ~= cjson.null and user.wallet_currency ~= '' then return 0 end
-if user.wallet_currency_migration_required ~= true then return 0 end
+-- Older confirmed Egyptian accounts may predate the migration flag entirely.
+-- Their legacy wallet was denominated in EGP; label it without changing amounts.
 local fields = {'topup', 'earnings', 'held'}
 for _, field in ipairs(fields) do
     local value = tonumber(user[field] or 0)
@@ -629,7 +634,7 @@ def get_user_currency(uid):
         user = get_user(uid)
         if user.get('country_confirmed') is not True:
             return None
-        if user.get('wallet_currency_migration_required') is True:
+        if (not user.get('wallet_currency')) or user.get('wallet_currency_migration_required') is True:
             migrate_legacy_egyptian_wallet_currency(uid)
             user = get_user(uid)
         expected = account_currency_for_country(user.get('country_code'))
