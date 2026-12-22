@@ -634,19 +634,30 @@ def migrate_legacy_egyptian_wallet_currency(uid):
 
 
 def get_user_currency(uid):
-    """Return the confirmed wallet currency; safely migrate confirmed Egyptian legacy balances."""
+    """Return confirmed wallet currency and log safe diagnostics for rejected legacy wallets."""
     try:
         user = get_user(uid)
-        if user.get('country_confirmed') is not True:
+        confirmed = user.get('country_confirmed') is True
+        country = str(user.get('country_code') or '').upper()
+        currency = str(user.get('wallet_currency') or '').upper()
+        migration_required = user.get('wallet_currency_migration_required') is True
+        if not confirmed:
+            print("WALLET_CURRENCY_DIAG reason=country_not_confirmed")
             return None
-        if (not user.get('wallet_currency')) or user.get('wallet_currency_migration_required') is True:
-            migrate_legacy_egyptian_wallet_currency(uid)
+        if (not currency) or migration_required:
+            migrated = migrate_legacy_egyptian_wallet_currency(uid)
             user = get_user(uid)
-        expected = account_currency_for_country(user.get('country_code'))
-        if user.get('wallet_currency') != expected or user.get('wallet_currency_migration_required'):
+            country = str(user.get('country_code') or '').upper()
+            currency = str(user.get('wallet_currency') or '').upper()
+            migration_required = user.get('wallet_currency_migration_required') is True
+            print(f"WALLET_CURRENCY_DIAG migration_attempted=1 migration_success={int(bool(migrated))} country={country or 'missing'} currency={currency or 'missing'} migration_required={int(migration_required)}")
+        expected = account_currency_for_country(country)
+        if currency != expected or migration_required:
+            print(f"WALLET_CURRENCY_DIAG reason=currency_mismatch country={country or 'missing'} currency={currency or 'missing'} expected={expected} migration_required={int(migration_required)}")
             return None
         return expected
-    except Exception:
+    except Exception as exc:
+        print(f"WALLET_CURRENCY_DIAG reason=exception error_type={type(exc).__name__}")
         return None
 
 
