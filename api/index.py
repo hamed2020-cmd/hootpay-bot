@@ -3312,16 +3312,31 @@ def normalize_provider_service_text(value):
     return unicodedata.normalize("NFKC", str(value)).translate(small_caps)
 
 
+def is_opaque_provider_identifier(value):
+    text = str(value or "").strip()
+    return bool(text and (text.isdigit() or re.fullmatch(r"[0-9a-fA-F]{8,}", text)))
+
+
+def provider_product_name(item):
+    # Never expose provider IDs as product names. Prefer explicit customer-facing
+    # name fields; if the API has none, show a neutral fallback instead of an ID.
+    for field in ("name", "title", "product_name", "display_name", "service_name", "label"):
+        value = item.get(field)
+        if isinstance(value, dict):
+            value = value.get("name") or value.get("title") or value.get("label")
+        if isinstance(value, str) and value.strip() and not is_opaque_provider_identifier(value):
+            return normalize_provider_service_text(value).strip()[:160]
+    return None
+
+
 def provider_category_name(item):
-    # Providers may put an opaque category ID in either field. Hex IDs such as
-    # 938E9045842D are not display names; skip them and keep checking the other
-    # field for the human-readable category label.
+    # Category IDs are identifiers, not labels. Only use human-readable fields.
     for value in (item.get("category_name"), item.get("category")):
         if isinstance(value, dict):
             value = value.get("name") or value.get("title") or value.get("label")
         if isinstance(value, str) and value.strip() and len(value.strip()) <= 80:
             value = value.strip()
-            if value.isdigit() or re.fullmatch(r"[0-9a-fA-F]{8,}", value):
+            if is_opaque_provider_identifier(value):
                 continue
             return value
     return None
@@ -3349,14 +3364,14 @@ def boompay_category_labels(snapshot, overrides=None):
         "provider_n8n": "N8N", "provider_miro": "Miro",
         "provider_railway": "Railway", "provider_linkedin": "LinkedIn",
         "provider_hotmail": "Hotmail", "provider_udemy": "Udemy",
-        "provider_coursera": "Coursera", "provider_picsart": "Picsart",
+        "provider_coursera": "Coursera", "provider_picsart": "Picsart", "provider_other": "Other services",
     }
     if overrides is None:
         overrides = get_boompay_category_overrides()
     for item in products:
         key = boompay_product_category(item, overrides)
         provider_name = provider_category_name(item)
-        labels[key] = provider_name or display_names.get(key) or key.removeprefix("provider_").replace("_", " ").title()
+        labels[key] = provider_name or display_names.get(key) or ("Other services" if key == "provider_other" else key.removeprefix("provider_").replace("_", " ").title())
     return labels
 
 def get_boompay_category_overrides():
@@ -3513,7 +3528,7 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None
         status = "🟢" if item.get("available") is True else "🔴"
         stock = item.get("stock")
         stock_label = f" ({stock})" if stock is not None else ""
-        kb.append([{"text":f"{status} 📦 {item.get('name') or item.get('provider_id')} — {boompay_display_price(item, viewer_uid, viewer_currency, fx_quote)}{stock_label}",
+        kb.append([{"text":f"{status} 📦 {provider_product_name(item) or 'Product name unavailable'} — {boompay_display_price(item, viewer_uid, viewer_currency, fx_quote)}{stock_label}",
                     "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}", "style":"primary"}])
     navigation = []
     if page > 0:
@@ -4399,7 +4414,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         stock_text = localize_telegram_payload(uid, "غير محدد") if stock is None else str(stock)
         status_text = localize_telegram_payload(uid, "متاح الآن" if item.get("available") is True else "غير متاح حاليًا")
         detail_lines = [
-            f"💎 <b>{esc(localize_boompay_content(uid, item.get('name') or item.get('provider_id')))}</b>",
+            f"💎 <b>{esc(localize_boompay_content(uid, provider_product_name(item) or 'Product name unavailable'))}</b>",
             "━━━━━━━━━━━━━━━━━━",
             f"💵 {localize_telegram_payload(uid, 'السعر:')} <b>{esc(display_price)}</b>",
         ]
@@ -4519,7 +4534,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         kb.append([{"text":"🔄 رجوع للتصنيف التلقائي","callback_data":f"bp_admin_set:{index}:{version}:auto","style":"primary"}])
         kb.append([{"text":"⬅ قائمة المنتجات","callback_data":"admin_boompay_categories","style":"primary"}])
         current_label = boompay_category_labels(snapshot).get(current, current)
-        edit(chat_id, msg_id, f"🛍 <b>{esc(item.get('name') or item.get('provider_id'))}</b>\\nالقسم الحالي: {esc(current_label)}\\nاختر القسم الجديد:", kb)
+        edit(chat_id, msg_id, f"🛍 <b>{esc(provider_product_name(item) or 'Product name unavailable')}</b>\\nالقسم الحالي: {esc(current_label)}\\nاختر القسم الجديد:", kb)
     elif data.startswith("bp_admin_set:"):
         snapshot = get_boompay_catalog()
         parts = data.split(":")
@@ -7632,16 +7647,31 @@ def normalize_provider_service_text(value):
     return unicodedata.normalize("NFKC", str(value)).translate(small_caps)
 
 
+def is_opaque_provider_identifier(value):
+    text = str(value or "").strip()
+    return bool(text and (text.isdigit() or re.fullmatch(r"[0-9a-fA-F]{8,}", text)))
+
+
+def provider_product_name(item):
+    # Never expose provider IDs as product names. Prefer explicit customer-facing
+    # name fields; if the API has none, show a neutral fallback instead of an ID.
+    for field in ("name", "title", "product_name", "display_name", "service_name", "label"):
+        value = item.get(field)
+        if isinstance(value, dict):
+            value = value.get("name") or value.get("title") or value.get("label")
+        if isinstance(value, str) and value.strip() and not is_opaque_provider_identifier(value):
+            return normalize_provider_service_text(value).strip()[:160]
+    return None
+
+
 def provider_category_name(item):
-    # Providers may put an opaque category ID in either field. Hex IDs such as
-    # 938E9045842D are not display names; skip them and keep checking the other
-    # field for the human-readable category label.
+    # Category IDs are identifiers, not labels. Only use human-readable fields.
     for value in (item.get("category_name"), item.get("category")):
         if isinstance(value, dict):
             value = value.get("name") or value.get("title") or value.get("label")
         if isinstance(value, str) and value.strip() and len(value.strip()) <= 80:
             value = value.strip()
-            if value.isdigit() or re.fullmatch(r"[0-9a-fA-F]{8,}", value):
+            if is_opaque_provider_identifier(value):
                 continue
             return value
     return None
@@ -7669,14 +7699,14 @@ def boompay_category_labels(snapshot, overrides=None):
         "provider_n8n": "N8N", "provider_miro": "Miro",
         "provider_railway": "Railway", "provider_linkedin": "LinkedIn",
         "provider_hotmail": "Hotmail", "provider_udemy": "Udemy",
-        "provider_coursera": "Coursera", "provider_picsart": "Picsart",
+        "provider_coursera": "Coursera", "provider_picsart": "Picsart", "provider_other": "Other services",
     }
     if overrides is None:
         overrides = get_boompay_category_overrides()
     for item in products:
         key = boompay_product_category(item, overrides)
         provider_name = provider_category_name(item)
-        labels[key] = provider_name or display_names.get(key) or key.removeprefix("provider_").replace("_", " ").title()
+        labels[key] = provider_name or display_names.get(key) or ("Other services" if key == "provider_other" else key.removeprefix("provider_").replace("_", " ").title())
     return labels
 
 def get_boompay_category_overrides():
@@ -7833,7 +7863,7 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None
         status = "🟢" if item.get("available") is True else "🔴"
         stock = item.get("stock")
         stock_label = f" ({stock})" if stock is not None else ""
-        kb.append([{"text":f"{status} 📦 {item.get('name') or item.get('provider_id')} — {boompay_display_price(item, viewer_uid, viewer_currency, fx_quote)}{stock_label}",
+        kb.append([{"text":f"{status} 📦 {provider_product_name(item) or 'Product name unavailable'} — {boompay_display_price(item, viewer_uid, viewer_currency, fx_quote)}{stock_label}",
                     "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}"}])
     navigation = []
     if page > 0:
@@ -8992,7 +9022,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         status_text = localize_telegram_payload(uid, "متاح الآن" if item.get("available") is True else "غير متاح حاليًا")
         display_price = boompay_display_price(item, uid)
         detail_lines = [
-            f"💎 <b>{esc(localize_boompay_content(uid, item.get('name') or item.get('provider_id')))}</b>",
+            f"💎 <b>{esc(localize_boompay_content(uid, provider_product_name(item) or 'Product name unavailable'))}</b>",
             "━━━━━━━━━━━━━━━━━━",
             f"💵 {localize_telegram_payload(uid, 'السعر:')} <b>{esc(display_price)}</b>",
         ]
@@ -9147,7 +9177,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         kb.append([{"text":"🔄 رجوع للتصنيف التلقائي","callback_data":f"bp_admin_set:{index}:{version}:auto","style":"primary"}])
         kb.append([{"text":"⬅ قائمة المنتجات","callback_data":"admin_boompay_categories","style":"primary"}])
         current_label = boompay_category_labels(snapshot).get(current, current)
-        edit(chat_id, msg_id, f"🛍 <b>{esc(item.get('name') or item.get('provider_id'))}</b>\\nالقسم الحالي: {esc(current_label)}\\nاختر القسم الجديد:", kb)
+        edit(chat_id, msg_id, f"🛍 <b>{esc(provider_product_name(item) or 'Product name unavailable')}</b>\\nالقسم الحالي: {esc(current_label)}\\nاختر القسم الجديد:", kb)
     elif data.startswith("bp_admin_set:"):
         snapshot = get_boompay_catalog()
         parts = data.split(":")
