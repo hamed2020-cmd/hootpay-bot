@@ -363,5 +363,41 @@ class AISupportTests(unittest.TestCase):
         self.assertNotIn("Private plan", self.bot.sent[-1][1])
 
 
+    def test_screen_send_edits_existing_screen_with_one_telegram_request(self):
+        response = Mock(ok=True, content=b'{"ok":true}', status_code=200)
+        response.json.return_value = {"ok": True, "result": {"message_id": 77}}
+        with (
+            patch.object(bot_app, "_get_screen_message_id", return_value=77),
+            patch.object(bot_app, "_remember_screen_message") as remember,
+            patch.object(bot_app, "normalize_telegram_payload", side_effect=lambda value: value),
+            patch.object(bot_app, "localize_telegram_payload", side_effect=lambda _chat, value: value),
+            patch.object(bot_app.requests, "post", return_value=response) as post,
+        ):
+            self.assertTrue(bot_app.screen_send(123, "Updated page", [[{"text": "Back", "callback_data": "back"}]]))
+        post.assert_called_once()
+        self.assertTrue(post.call_args.args[0].endswith("/editMessageText"))
+        self.assertEqual(post.call_args.kwargs["json"]["message_id"], 77)
+        remember.assert_called_once_with(123, 77)
+
+    def test_screen_send_falls_back_to_new_message_only_if_edit_fails(self):
+        failed = Mock(ok=False, content=b'{"ok":false}', status_code=400)
+        failed.json.return_value = {"ok": False, "description": "message to edit not found"}
+        sent = Mock(ok=True, content=b'{"ok":true}', status_code=200)
+        sent.json.return_value = {"ok": True, "result": {"message_id": 88}}
+        with (
+            patch.object(bot_app, "_get_screen_message_id", return_value=77),
+            patch.object(bot_app, "_remember_screen_message") as remember,
+            patch.object(bot_app, "normalize_telegram_payload", side_effect=lambda value: value),
+            patch.object(bot_app, "localize_telegram_payload", side_effect=lambda _chat, value: value),
+            patch.object(bot_app, "bottom_keyboard", return_value=[]),
+            patch.object(bot_app.requests, "post", side_effect=[failed, sent]) as post,
+        ):
+            self.assertTrue(bot_app.screen_send(123, "Replacement page"))
+        self.assertEqual(post.call_count, 2)
+        self.assertTrue(post.call_args_list[0].args[0].endswith("/editMessageText"))
+        self.assertTrue(post.call_args_list[1].args[0].endswith("/sendMessage"))
+        remember.assert_called_once_with(123, 88)
+
+
 if __name__ == "__main__":
     unittest.main()
