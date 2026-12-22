@@ -3240,7 +3240,9 @@ def _remember_screen_message(chat_id, message_id):
     try:
         MEM[key] = str(message_id)
         if redis and not REDIS_DOWN:
-            redis.set(key, str(message_id), ex=86400)
+            # Keep the active screen pointer across long idle periods so the next
+            # menu action can still edit the same message instead of starting over.
+            redis.set(key, str(message_id))
     except Exception:
         # Screen tracking is a convenience; never block a user action on it.
         pass
