@@ -277,7 +277,7 @@ class MarketplaceCurrencyTests(unittest.TestCase):
              patch.object(bot, "get_user", return_value=user), \
              patch.object(bot, "get_list", side_effect=lambda key: pending if key == "hootpay:pending_orders" else []), \
              patch.object(bot, "get_boompay_pending", return_value=[]), \
-             patch.object(bot, "send") as send_message:
+             patch.object(bot, "screen_send") as send_message:
             bot.handle_text("buyer", 123, "📋 طلباتي", "group")
         self.assertTrue(send_message.called)
         self.assertIn("المحادثة الخاصة", send_message.call_args.args[1])
@@ -454,7 +454,7 @@ class MarketplaceCurrencyTests(unittest.TestCase):
              patch.object(bot, "get_user", return_value=user), \
              patch.object(bot, "get_list", side_effect=lambda key: [order] if key == "hootpay:pending_orders" else []), \
              patch.object(bot, "get_boompay_pending", return_value=[]), \
-             patch.object(bot, "send") as send_message:
+             patch.object(bot, "screen_send") as send_message:
             bot.handle_text("buyer-1", "group-chat", "📋 طلباتي", "group")
         send_message.assert_called_once()
         message = send_message.call_args.args[1]
@@ -558,7 +558,7 @@ class MarketplaceCurrencyTests(unittest.TestCase):
                  patch.object(bot, "get_state", return_value={"step": step}), \
                  patch.object(bot, "get_user", return_value={"telegram_language_code": "ar"}), \
                  patch.object(bot, "save_state") as save_state, \
-                 patch.object(bot, "send") as send_message, \
+                 patch.object(bot, "screen_send") as send_message, \
                  patch.object(bot, "telegram_delete_message"):
                 bot.handle_text("seller-1", 123, "   ", "private", 456)
                 save_state.assert_not_called()
@@ -726,7 +726,7 @@ class UserNotificationTests(unittest.TestCase):
              patch.object(bot, "get_marketplace_commission_rate", return_value=10), \
              patch.object(bot, "get_marketplace_selling_scope", return_value="egypt_only"), \
              patch.object(bot, "get_withdrawal_scope", return_value="egypt_only"), \
-             patch.object(bot, "send") as send_message:
+             patch.object(bot, "screen_send") as send_message:
             bot.admin_panel("99999")
         admin_keyboard = send_message.call_args.args[2]
         admin_labels = [button["text"] for row in admin_keyboard for button in row]
