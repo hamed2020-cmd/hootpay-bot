@@ -739,9 +739,13 @@ class UserNotificationTests(unittest.TestCase):
     def test_admin_notification_flow_saves_then_attempts_private_delivery(self):
         state = {"step": "admin_notify_message", "target_uid": "123456"}
         sent = []
+        screen_sent = []
         def fake_send(chat_id, message, keyboard=None, bottom=False):
             sent.append((str(chat_id), message, keyboard))
             return str(chat_id) == "123456"
+        def fake_screen_send(chat_id, message, keyboard=None, bottom=False):
+            screen_sent.append((str(chat_id), message, keyboard))
+            return True
         with patch.object(bot, "is_country_confirmed", return_value=True), \
              patch.object(bot, "get_state", return_value=state), \
              patch.object(bot, "is_admin", return_value=True), \
@@ -750,12 +754,13 @@ class UserNotificationTests(unittest.TestCase):
              patch.object(bot, "get_user", return_value={"telegram_language_code": "ar"}), \
              patch.object(bot, "add_user_notification", return_value=True) as save_notification, \
              patch.object(bot, "send", side_effect=fake_send), \
+             patch.object(bot, "screen_send", side_effect=fake_screen_send), \
              patch.object(bot, "clear_state") as clear_state:
             bot.handle_text("99999", "99999", "Hello <user>", "private")
         save_notification.assert_called_once_with("123456", "Hello <user>", "99999")
         self.assertEqual(sent[0][0], "123456")
         self.assertIn("Hello &lt;user&gt;", sent[0][1])
-        self.assertIn("تم إرسالها فورًا", sent[1][1])
+        self.assertIn("تم إرسالها فورًا", screen_sent[0][1])
         clear_state.assert_called_once_with("99999")
 
     def test_notification_read_uses_atomic_redis_update(self):
