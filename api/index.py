@@ -3764,12 +3764,13 @@ def handle(upd):
             }
             canonical_text = canonicalize_bottom_menu_text(uid, text)
             is_menu_tap = canonical_text in menu_labels
+            # Render the destination screen first. Deleting the user's tap is a
+            # separate Telegram API round trip; doing it first made every menu
+            # transition visibly wait for deletion before the screen could update.
+            handle_text(uid, chat_id, text, m.get("chat", {}).get("type", ""), m.get("message_id"))
             if is_menu_tap and m.get("message_id") is not None:
-                # Delete the user's reply-keyboard tap before rendering the next screen.
-                # The original text remains available in memory for normal routing.
                 print("TELEGRAM MENU TAP DETECTED:", canonical_text)
                 telegram_delete_message(chat_id, m.get("message_id"))
-            handle_text(uid, chat_id, text, m.get("chat", {}).get("type", ""), m.get("message_id"))
 
 def boompay_admin_order_actions(order):
     """Return safe admin actions for a pending provider order."""
