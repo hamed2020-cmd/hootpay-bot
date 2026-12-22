@@ -257,5 +257,43 @@ class TelegramLocalizationTests(unittest.TestCase):
                 self.assertEqual(actual, labels)
 
 
+
+    def test_non_arabic_payloads_never_contain_arabic_script(self):
+        samples = {
+            "en": "[Text unavailable in this language]",
+            "fr": "[Texte indisponible dans cette langue]",
+            "de": "[Text in dieser Sprache nicht verfügbar]",
+            "es": "[Texto no disponible en este idioma]",
+            "tr": "[Bu dilde metin mevcut değil]",
+            "pt": "[Texto indisponível neste idioma]",
+            "ru": "[Текст недоступен на этом языке]",
+        }
+        arabic_script = re.compile(
+            r"[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF"
+            r"\\uFB50-\\uFDFF\\uFE70-\\uFEFF\\U0001EE00-\\U0001EEFF]"
+        )
+        payload = {
+            "text": "💎 Muse — 30 مليار توكن | Warranty: 3 ايام",
+            "reply_markup": {"inline_keyboard": [[
+                {"text": "متابعة الشراء", "callback_data": "purchase:123"},
+                {"text": "Buy now", "callback_data": "buy:123"},
+            ]]},
+        }
+        for language, fallback in samples.items():
+            with self.subTest(language=language), patch.object(
+                bot, "get_user", return_value={"telegram_language_code": language}
+            ):
+                localized = bot.localize_telegram_payload("123", payload)
+                rendered = json.dumps(localized, ensure_ascii=False)
+                self.assertIsNone(arabic_script.search(rendered))
+                self.assertIn(fallback, rendered)
+                self.assertIn("purchase:123", rendered)
+
+    def test_arabic_locale_keeps_arabic_payload_unchanged(self):
+        payload = {"text": "المنتجات المتاحة: 3"}
+        with patch.object(bot, "get_user", return_value={"telegram_language_code": "ar"}):
+            self.assertEqual(bot.localize_telegram_payload("123", payload), payload)
+
+
 if __name__ == "__main__":
     unittest.main()
