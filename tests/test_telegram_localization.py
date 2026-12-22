@@ -131,10 +131,14 @@ class TelegramLocalizationTests(unittest.TestCase):
         self.assertEqual(bot.localize_telegram_payload("123", custom_message), custom_message)
 
 
-    def test_customer_text_is_not_changed_by_matching_ui_words(self):
+    def test_customer_text_with_arabic_is_sanitized_without_translating_embedded_words(self):
         description = "This is a customer description containing 💰 الرصيد and مكتمل."
         with patch.object(bot, "get_user", return_value={"telegram_language_code": "en"}):
-            self.assertEqual(bot.localize_telegram_payload("123", description), description)
+            localized = bot.localize_telegram_payload("123", description)
+        self.assertNotIn("الرصيد", localized)
+        self.assertNotIn("مكتمل", localized)
+        self.assertIn("[Text unavailable in this language]", localized)
+        self.assertIn("This is a customer description containing", localized)
 
 
     def test_common_store_and_account_messages_localize_in_all_supported_languages(self):
