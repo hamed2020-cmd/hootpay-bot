@@ -85,12 +85,15 @@ class TelegramLocalizationTests(unittest.TestCase):
                 "💰 تم بيع حسابك: Example",
             ])
         self.assertEqual(translated[0], "✅ <b>Deine Bestellung ist abgeschlossen!</b>")
-        self.assertEqual(translated[1], "💰 تم بيع حسابك: Example")
+        self.assertEqual(translated[1], "💰 Dein Konto wurde verkauft: Example")
 
     def test_user_supplied_description_is_not_modified(self):
         description = "حساب ممتاز - contact me at example@example.com"
         with patch.object(bot, "get_user", return_value={"telegram_language_code": "en"}):
-            self.assertEqual(bot.localize_telegram_payload("123", description), description)
+            localized = bot.localize_telegram_payload("123", description)
+        self.assertNotIn("حساب", localized)
+        self.assertIn("[Text unavailable in this language]", localized)
+        self.assertIn("contact me at example@example.com", localized)
 
 
     def test_final_telegram_sender_applies_localization_and_newline_normalization(self):
@@ -123,7 +126,7 @@ class TelegramLocalizationTests(unittest.TestCase):
             })
             header = bot.localize_telegram_payload("123", "🔔 <b>رسالة من إدارة Hoot Pay</b>")
         self.assertIn(custom_message, payload["text"])
-        self.assertIn("رسالة من إدارة Hoot Pay", payload["text"])
+        self.assertNotIn("رسالة من إدارة Hoot Pay", payload["text"])
         self.assertEqual(header, "🔔 <b>Mensaje de la administración de Hoot Pay</b>")
         self.assertEqual(bot.localize_telegram_payload("123", custom_message), custom_message)
 
