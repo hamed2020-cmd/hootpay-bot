@@ -3741,7 +3741,22 @@ def handle(upd):
         elif text.startswith("/admin"):
             if is_admin(uid): admin_panel(chat_id)
             else: send(chat_id, "❌ انت مش أدمن.")
-        else: handle_text(uid, chat_id, text, m.get("chat", {}).get("type", ""), m.get("message_id"))
+        else:
+            # Reply-keyboard taps arrive as ordinary user messages. Remove only
+            # those menu-tap messages after processing; keep normal typed input
+            # (including payment, selling, support, and admin workflows) intact.
+            state_before = get_state(uid)
+            menu_labels = {
+                canonicalize_bottom_menu_text(uid, button.get("text", ""))
+                for row in (bottom_keyboard(uid) or {}).get("keyboard", [])
+                for button in row
+                if isinstance(button, dict)
+            }
+            canonical_text = canonicalize_bottom_menu_text(uid, text)
+            is_menu_tap = not state_before.get("step") and canonical_text in menu_labels
+            handle_text(uid, chat_id, text, m.get("chat", {}).get("type", ""), m.get("message_id"))
+            if is_menu_tap and m.get("message_id") is not None:
+                telegram_delete_message(chat_id, m.get("message_id"))
 
 def boompay_admin_order_actions(order):
     """Return safe admin actions for a pending provider order."""
