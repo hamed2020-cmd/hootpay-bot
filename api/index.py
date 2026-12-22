@@ -3212,11 +3212,17 @@ def tg(m,d):
         d = localize_telegram_payload(d.get('chat_id', d.get('user_id', '')), d)
         d = normalize_telegram_payload(d)
         response = requests.post(f"{API}/{m}", json=d, timeout=10)
-        if not response.ok:
-            return False
-        payload = response.json()
-        return isinstance(payload, dict) and payload.get("ok") is True
-    except Exception:
+        try:
+            payload = response.json()
+        except Exception:
+            payload = {}
+        ok = response.ok and isinstance(payload, dict) and payload.get("ok") is True
+        if not ok:
+            description = payload.get("description", "") if isinstance(payload, dict) else ""
+            print("TELEGRAM API ERROR:", m, "HTTP", response.status_code, str(description)[:240])
+        return ok
+    except Exception as e:
+        print("TELEGRAM REQUEST ERROR:", m, type(e).__name__)
         return False
 def bottom_keyboard(uid):
     unread = unread_user_notification_count(uid)
@@ -3268,11 +3274,12 @@ def screen_send(chat_id, text, kb=None, bottom=False):
             if response.ok and payload.get("ok") is True:
                 _remember_screen_message(chat_id, message_id)
                 return True
-            description = str(payload.get("description", "")).lower()
-            if "message is not modified" in description:
+            description = str(payload.get("description", ""))
+            print("TELEGRAM API ERROR: editMessageText HTTP", response.status_code, description[:240])
+            if "message is not modified" in description.lower():
                 return True
-        except Exception:
-            pass
+        except Exception as e:
+            print("TELEGRAM REQUEST ERROR: editMessageText", type(e).__name__)
 
     data = {"chat_id": chat_id, "text": text, "parse_mode": "HTML"}
     if kb:
@@ -3288,8 +3295,10 @@ def screen_send(chat_id, text, kb=None, bottom=False):
             if sent_message.get("message_id") is not None:
                 _remember_screen_message(chat_id, sent_message["message_id"])
             return True
-    except Exception:
-        pass
+        description = payload.get("description", "") if isinstance(payload, dict) else ""
+        print("TELEGRAM API ERROR: sendMessage HTTP", response.status_code, str(description)[:240])
+    except Exception as e:
+        print("TELEGRAM REQUEST ERROR: sendMessage", type(e).__name__)
     return False
 
 def edit(chat_id, msg_id, text, kb=None):
@@ -3686,13 +3695,15 @@ def webhook():
         if not hmac.compare_digest(got, TELEGRAM_WEBHOOK_SECRET):
             return jsonify({"ok":False}), 403
     upd=request.get_json(force=True, silent=True) or {}
-    try: handle(upd)
+    try:
+        handle(upd)
     except Exception as e:
-        print("HANDLE ERROR")
+        print("HANDLE ERROR:", type(e).__name__)
         try:
             if "message" in upd: send(upd["message"]["chat"]["id"], "حصلت مشكلة، جرب تاني")
             if "callback_query" in upd: send(upd["callback_query"]["message"]["chat"]["id"], "حصلت مشكلة، جرب تاني")
-        except: pass
+        except Exception as send_error:
+            print("HANDLE FALLBACK SEND ERROR:", type(send_error).__name__)
     return jsonify({"ok":True})
 
 def handle(upd):
@@ -7482,11 +7493,17 @@ def tg(m,d):
         d = localize_telegram_payload(d.get('chat_id', d.get('user_id', '')), d)
         d = normalize_telegram_payload(d)
         response = requests.post(f"{API}/{m}", json=d, timeout=10)
-        if not response.ok:
-            return False
-        payload = response.json()
-        return isinstance(payload, dict) and payload.get("ok") is True
-    except Exception:
+        try:
+            payload = response.json()
+        except Exception:
+            payload = {}
+        ok = response.ok and isinstance(payload, dict) and payload.get("ok") is True
+        if not ok:
+            description = payload.get("description", "") if isinstance(payload, dict) else ""
+            print("TELEGRAM API ERROR:", m, "HTTP", response.status_code, str(description)[:240])
+        return ok
+    except Exception as e:
+        print("TELEGRAM REQUEST ERROR:", m, type(e).__name__)
         return False
 
 NOTIFICATION_ADD_LUA = """
@@ -8189,13 +8206,15 @@ def webhook():
         if not hmac.compare_digest(got, TELEGRAM_WEBHOOK_SECRET):
             return jsonify({"ok":False}), 403
     upd=request.get_json(force=True, silent=True) or {}
-    try: handle(upd)
+    try:
+        handle(upd)
     except Exception as e:
-        print("HANDLE ERROR")
+        print("HANDLE ERROR:", type(e).__name__)
         try:
             if "message" in upd: send(upd["message"]["chat"]["id"], "حصلت مشكلة، جرب تاني")
             if "callback_query" in upd: send(upd["callback_query"]["message"]["chat"]["id"], "حصلت مشكلة، جرب تاني")
-        except: pass
+        except Exception as send_error:
+            print("HANDLE FALLBACK SEND ERROR:", type(send_error).__name__)
     return jsonify({"ok":True})
 
 def handle(upd):
