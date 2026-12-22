@@ -872,7 +872,7 @@ UI_TRANSLATIONS = {
 "🏠 القائمة":{"en":"🏠 Home","fr":"🏠 Accueil","de":"🏠 Startseite","es":"🏠 Inicio","tr":"🏠 Ana sayfa","pt":"🏠 Início","ru":"🏠 Главная"},
 "💰 الرصيد":{"en":"💰 Balance","fr":"💰 Solde","de":"💰 Guthaben","es":"💰 Saldo","tr":"💰 Bakiye","pt":"💰 Saldo","ru":"💰 Баланс"},
 "🔔 إشعاراتي":{"en":"🔔 Notifications","fr":"🔔 Notifications","de":"🔔 Benachrichtigungen","es":"🔔 Notificaciones","tr":"🔔 Bildirimler","pt":"🔔 Notificações","ru":"🔔 Уведомления"},
-"👤 الحسابات":{"en":"👤 Accounts","fr":"👤 Comptes","de":"👤 Konten","es":"👤 Cuentas","tr":"👤 Hesaplar","pt":"👤 Contas","ru":"👤 Аккаунты"},
+"🛍 متجر الحسابات":{"en":"🛍 Account Store","fr":"🛍 Boutique de comptes","de":"🛍 Konto-Shop","es":"🛍 Tienda de cuentas","tr":"🛍 Hesap Mağazası","pt":"🛍 Loja de contas","ru":"🛍 Магазин аккаунтов"},
 "📦 منتجاتي":{"en":"📦 My listings","fr":"📦 Mes annonces","de":"📦 Meine Angebote","es":"📦 Mis anuncios","tr":"📦 İlanlarım","pt":"📦 Meus anúncios","ru":"📦 Мои объявления"},
 "📋 طلباتي":{"en":"📋 My orders","fr":"📋 Mes commandes","de":"📋 Meine Bestellungen","es":"📋 Mis pedidos","tr":"📋 Siparişlerim","pt":"📋 Meus pedidos","ru":"📋 Мои заказы"},
 "👤 حسابي":{"en":"👤 My account","fr":"👤 Mon compte","de":"👤 Mein Konto","es":"👤 Mi cuenta","tr":"👤 Hesabım","pt":"👤 Minha conta","ru":"👤 Мой аккаунт"},
@@ -3280,7 +3280,7 @@ def bottom_keyboard(uid):
     language = telegram_language(uid)
     notification_base = "🔔 إشعاراتي" if language == "ar" else UI_TRANSLATIONS["🔔 إشعاراتي"].get(language, "🔔 Notifications")
     notification_label = f"{notification_base} ({unread})" if unread > 0 else notification_base
-    rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":notification_label}],[{"text":"👤 الحسابات"},{"text":"📦 منتجاتي"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"}]]
+    rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":notification_label}],[{"text":"🛍 متجر الحسابات"},{"text":"📦 منتجاتي"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"}]]
     rows.append([{"text":"💸 بيع"},{"text":"➕ شحن"}] if can_user_sell(uid) else [{"text":"➕ شحن"}])
     if can_access_withdrawal(uid):
         rows[-1].append({"text":"🏧 سحب"})
@@ -4921,7 +4921,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             code=str(product.get("account_code") or ("ACC-"+str(product.get("id",""))[-10:].upper()))
             keyboard.append([{"text":f"👤 {str(product.get('cat','حساب')).strip()} — {product_price_label(product,uid)} — {code}","callback_data":f"myacc_prod:{product['id']}"}])
         screen_send(chat_id,f"📦 <b>منتجاتي</b>\\nالحسابات التي عرضتها للبيع ({len(products)}):",keyboard); return
-    if text in ("👤 الحسابات","الحسابات"):
+    if text in ("🛍 متجر الحسابات","👤 الحسابات","الحسابات"):
         kb = accounts_categories_kb()
         if len(kb) == 1:
             screen_send(chat_id, "👤 <b>قسم الحسابات</b>\\nلا توجد حسابات معروضة للبيع حاليًا.", kb); return
@@ -7735,7 +7735,7 @@ def bottom_keyboard(uid):
     unread = unread_user_notification_count(uid)
     notification_base = localize_telegram_payload(uid, "🔔 إشعاراتي")
     notification_label = f"{notification_base} ({unread})" if unread > 0 else notification_base
-    rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":notification_label}],[{"text":"👤 الحسابات"},{"text":"📦 منتجاتي"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"}]]
+    rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":notification_label}],[{"text":"🛍 متجر الحسابات"},{"text":"📦 منتجاتي"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"}]]
     rows.append([{"text":"💸 بيع"},{"text":"➕ شحن"}] if can_user_sell(uid) else [{"text":"➕ شحن"}])
     if can_access_withdrawal(uid):
         rows[-1].append({"text":"🏧 سحب"})
@@ -9653,7 +9653,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             code=str(product.get("account_code") or ("ACC-"+str(product.get("id",""))[-10:].upper()))
             keyboard.append([{"text":f"👤 {str(product.get('cat','حساب')).strip()} — {product_price_label(product,uid)} — {code}","callback_data":f"myacc_prod:{product['id']}"}])
         screen_send(chat_id, localize_telegram_payload(uid, "📦 <b>منتجاتي</b>") + "\\n" + localize_telegram_payload(uid, "الحسابات التي عرضتها للبيع") + f" ({len(products)}):", keyboard); return
-    if text in ("👤 الحسابات","الحسابات"):
+    if text in ("🛍 متجر الحسابات","👤 الحسابات","الحسابات"):
         kb = accounts_categories_kb()
         if len(kb) == 1:
             screen_send(chat_id, localize_telegram_payload(uid, "👤 <b>قسم الحسابات</b>") + "\\n" + localize_telegram_payload(uid, "لا توجد حسابات معروضة للبيع حاليًا."), kb); return
