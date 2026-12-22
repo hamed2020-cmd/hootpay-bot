@@ -1350,6 +1350,13 @@ UI_TRANSLATIONS.update({
     "↩️ رد المبلغ للمشتري": {"en":"↩️ Refund the buyer","fr":"↩️ Rembourser l’acheteur","de":"↩️ Käufer erstatten","es":"↩️ Reembolsar al comprador","tr":"↩️ Alıcıya para iade et","pt":"↩️ Reembolsar o comprador","ru":"↩️ Вернуть деньги покупателю"},
     "⬅ الأقسام": {"en":"⬅ Categories","fr":"⬅ Catégories","de":"⬅ Kategorien","es":"⬅ Categorías","tr":"⬅ Kategoriler","pt":"⬅ Categorias","ru":"⬅ Категории"},
     "⬅ قائمة المنتجات": {"en":"⬅ Product list","fr":"⬅ Liste des produits","de":"⬅ Produktliste","es":"⬅ Lista de productos","tr":"⬅ Ürün listesi","pt":"⬅ Lista de produtos","ru":"⬅ Список товаров"},
+
+    "المنتجات المتاحة:": {"en":"Available products:","fr":"Produits disponibles :","de":"Verfügbare Produkte:","es":"Productos disponibles:","tr":"Mevcut ürünler:","pt":"Produtos disponíveis:","ru":"Доступные товары:"},
+    "عدد المنتجات المتاحة:": {"en":"Available products:","fr":"Produits disponibles :","de":"Verfügbare Produkte:","es":"Productos disponibles:","tr":"Mevcut ürünler:","pt":"Produtos disponíveis:","ru":"Доступные товары:"},
+    "الصفحة:": {"en":"Page:","fr":"Page :","de":"Seite:","es":"Página:","tr":"Sayfa:","pt":"Página:","ru":"Страница:"},
+    "المتاح: ": {"en":"Available: ","fr":"Disponible : ","de":"Verfügbar: ","es":"Disponible: ","tr":"Mevcut: ","pt":"Disponível: ","ru":"Доступно: "},
+    "الضمان:": {"en":"Warranty:","fr":"Garantie :","de":"Garantie:","es":"Garantía:","tr":"Garanti:","pt":"Garantia:","ru":"Гарантия:"},
+    "المتجر": {"en":"Store","fr":"Boutique","de":"Shop","es":"Tienda","tr":"Mağaza","pt":"Loja","ru":"Магазин"},
 })
 
 def telegram_language(uid):
