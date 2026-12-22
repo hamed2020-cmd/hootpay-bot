@@ -277,7 +277,7 @@ class MarketplaceCurrencyTests(unittest.TestCase):
              patch.object(bot, "get_user", return_value=user), \
              patch.object(bot, "get_list", side_effect=lambda key: pending if key == "hootpay:pending_orders" else []), \
              patch.object(bot, "get_boompay_pending", return_value=[]), \
-             patch.object(bot, "send") as send_message:
+             patch.object(bot, "screen_send") as send_message:
             bot.handle_text("buyer", 123, "📋 طلباتي", "group")
         self.assertTrue(send_message.called)
         self.assertIn("المحادثة الخاصة", send_message.call_args.args[1])
@@ -454,7 +454,7 @@ class MarketplaceCurrencyTests(unittest.TestCase):
              patch.object(bot, "get_user", return_value=user), \
              patch.object(bot, "get_list", side_effect=lambda key: [order] if key == "hootpay:pending_orders" else []), \
              patch.object(bot, "get_boompay_pending", return_value=[]), \
-             patch.object(bot, "send") as send_message:
+             patch.object(bot, "screen_send") as send_message:
             bot.handle_text("buyer-1", "group-chat", "📋 طلباتي", "group")
         send_message.assert_called_once()
         message = send_message.call_args.args[1]
@@ -558,7 +558,7 @@ class MarketplaceCurrencyTests(unittest.TestCase):
                  patch.object(bot, "get_state", return_value={"step": step}), \
                  patch.object(bot, "get_user", return_value={"telegram_language_code": "ar"}), \
                  patch.object(bot, "save_state") as save_state, \
-                 patch.object(bot, "send") as send_message, \
+                 patch.object(bot, "screen_send") as send_message, \
                  patch.object(bot, "telegram_delete_message"):
                 bot.handle_text("seller-1", 123, "   ", "private", 456)
                 save_state.assert_not_called()
@@ -726,7 +726,7 @@ class UserNotificationTests(unittest.TestCase):
              patch.object(bot, "get_marketplace_commission_rate", return_value=10), \
              patch.object(bot, "get_marketplace_selling_scope", return_value="egypt_only"), \
              patch.object(bot, "get_withdrawal_scope", return_value="egypt_only"), \
-             patch.object(bot, "send") as send_message:
+             patch.object(bot, "screen_send") as send_message:
             bot.admin_panel("99999")
         admin_keyboard = send_message.call_args.args[2]
         admin_labels = [button["text"] for row in admin_keyboard for button in row]
@@ -739,9 +739,13 @@ class UserNotificationTests(unittest.TestCase):
     def test_admin_notification_flow_saves_then_attempts_private_delivery(self):
         state = {"step": "admin_notify_message", "target_uid": "123456"}
         sent = []
+        screen_sent = []
         def fake_send(chat_id, message, keyboard=None, bottom=False):
             sent.append((str(chat_id), message, keyboard))
             return str(chat_id) == "123456"
+        def fake_screen_send(chat_id, message, keyboard=None, bottom=False):
+            screen_sent.append((str(chat_id), message, keyboard))
+            return True
         with patch.object(bot, "is_country_confirmed", return_value=True), \
              patch.object(bot, "get_state", return_value=state), \
              patch.object(bot, "is_admin", return_value=True), \
@@ -750,12 +754,13 @@ class UserNotificationTests(unittest.TestCase):
              patch.object(bot, "get_user", return_value={"telegram_language_code": "ar"}), \
              patch.object(bot, "add_user_notification", return_value=True) as save_notification, \
              patch.object(bot, "send", side_effect=fake_send), \
+             patch.object(bot, "screen_send", side_effect=fake_screen_send), \
              patch.object(bot, "clear_state") as clear_state:
             bot.handle_text("99999", "99999", "Hello <user>", "private")
         save_notification.assert_called_once_with("123456", "Hello <user>", "99999")
         self.assertEqual(sent[0][0], "123456")
         self.assertIn("Hello &lt;user&gt;", sent[0][1])
-        self.assertIn("تم إرسالها فورًا", sent[1][1])
+        self.assertIn("تم إرسالها فورًا", screen_sent[0][1])
         clear_state.assert_called_once_with("99999")
 
     def test_notification_read_uses_atomic_redis_update(self):

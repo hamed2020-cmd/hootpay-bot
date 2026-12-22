@@ -263,12 +263,15 @@ class AISupportTests(unittest.TestCase):
         self.assertFalse(any("120.00" in item["content"] for item in model_messages))
 
     def test_telegram_handlers_start_support_route_messages_and_exit_to_main_menu(self):
-        with patch.object(bot_app, "redis", self.redis), \
-             patch.object(bot_app, "REDIS_DOWN", False), \
-             patch.object(bot_app, "is_country_confirmed", return_value=True), \
-             patch.object(bot_app, "get_state", return_value={}), \
-             patch.object(bot_app, "telegram_language", return_value="en"), \
-             patch.object(bot_app, "send", return_value=True):
+        with (
+            patch.object(bot_app, "redis", self.redis),
+            patch.object(bot_app, "REDIS_DOWN", False),
+            patch.object(bot_app, "is_country_confirmed", return_value=True),
+            patch.object(bot_app, "get_state", return_value={}),
+            patch.object(bot_app, "telegram_language", return_value="en"),
+            patch.object(bot_app, "send", return_value=True),
+            patch.object(bot_app, "screen_send", return_value=True),
+        ):
             bot_app.handle_text(self.uid, self.uid, "🆘 Support", "private")
             self.assertTrue(ai_support.session_active(self.redis, self.uid))
 
@@ -276,9 +279,12 @@ class AISupportTests(unittest.TestCase):
                 bot_app.handle_text(self.uid, self.uid, "Hello, I need help", "private")
                 handle_message.assert_called_once_with(bot_app, self.uid, self.uid, "Hello, I need help", "private")
 
-            with patch.object(bot_app, "cats_kb", return_value=[]), \
-                 patch.object(bot_app, "send", return_value=True), \
-                 patch.object(ai_support, "handle_message") as handle_message:
+            with (
+                patch.object(bot_app, "cats_kb", return_value=[]),
+                patch.object(bot_app, "send", return_value=True),
+                patch.object(bot_app, "screen_send", return_value=True),
+                patch.object(ai_support, "handle_message") as handle_message,
+            ):
                 bot_app.handle_text(self.uid, self.uid, "🏠 Home", "private")
                 self.assertFalse(ai_support.session_active(self.redis, self.uid))
                 handle_message.assert_not_called()
@@ -289,7 +295,7 @@ class AISupportTests(unittest.TestCase):
                 bot_app.handle_cb(self.uid, self.uid, 77, "support:end", "private")
                 self.assertFalse(ai_support.session_active(self.redis, self.uid))
                 edit_message.assert_called_once()
-                send_message.assert_called_once()
+                send_message.assert_not_called()
 
     def test_support_session_does_not_start_in_group_chat(self):
         other_bot = BotStub(self.redis)
