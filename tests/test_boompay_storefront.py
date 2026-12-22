@@ -117,7 +117,7 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
         with patch.object(bot, "get_boompay_catalog", return_value=self.snapshot), patch.object(bot, "edit") as edit:
             bot.handle_cb("100", 100, 1, "bp_item:22:v1234567:1:provider_chatgpt")
         args = edit.call_args.args
-        self.assertIn("السعر", args[2])
+        self.assertIn("Price:", args[2])
         self.assertNotIn("سعر المزود", args[2])
         self.assertNotIn("price_usd", args[2])
         self.assertTrue(args[3][0][0]["callback_data"].startswith("bp_buy:22:v1234567"))
@@ -137,7 +137,7 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
             "instructions": "📌 تعليمات الحصول على 2FA OTP\\n1️⃣ الدخول إلى الموقع: 2FA.LIVE\\n2️⃣ انسخ سر المصادقة الثنائية.",
             "notes": "⚠️ ملاحظات المنتج\\n• اقرأ الشروط جيدًا.",
         })
-        with patch.object(bot, "get_boompay_catalog", return_value=self.snapshot), patch.object(bot, "edit") as edit:
+        with patch.object(bot, "get_user", return_value={"telegram_language_code": "ar"}), patch.object(bot, "get_boompay_catalog", return_value=self.snapshot), patch.object(bot, "edit") as edit:
             bot.handle_cb("100", 100, 1, "bp_item:22:v1234567:1:provider_chatgpt")
         message = edit.call_args.args[2]
         self.assertIn("💎 <b>Product 22</b>", message)
