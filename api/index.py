@@ -3160,11 +3160,12 @@ def boompay_categories_for_snapshot(snapshot, overrides=None):
         counts[key] = counts.get(key, 0) + 1
     return counts
 
-def boompay_display_price(item, viewer_uid=None):
+def boompay_display_price(item, viewer_uid=None, currency=None, fx_quote=None):
     base_egp = float(item.get("customer_price_egp") or 0)
-    currency = get_user_currency(viewer_uid) if viewer_uid is not None else "EGP"
+    if currency is None:
+        currency = get_user_currency(viewer_uid) if viewer_uid is not None else "EGP"
     if currency == "USD":
-        quote = get_usd_egp_rate_cached()
+        quote = fx_quote if fx_quote is not None else get_usd_egp_rate_cached()
         converted = convert_marketplace_amount(base_egp, "EGP", "USD", quote["rate"]) if quote else None
         return format_currency_amount(converted, "USD") if converted is not None else "السعر بالدولار غير متاح مؤقتًا"
     return format_currency_amount(base_egp, "EGP")
@@ -3172,6 +3173,9 @@ def boompay_display_price(item, viewer_uid=None):
 
 def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None):
     snapshot = snapshot or get_boompay_catalog()
+    # Resolve account currency and FX once per rendered page, not once per product.
+    viewer_currency = get_user_currency(viewer_uid) if viewer_uid is not None else "EGP"
+    fx_quote = get_usd_egp_rate_cached() if viewer_currency == "USD" else None
     products = snapshot.get("products", []) if snapshot else []
     if not isinstance(products, list):
         products = []
@@ -3197,7 +3201,7 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None
         status = "🟢" if item.get("available") is True else "🔴"
         stock = item.get("stock")
         stock_label = f" ({stock})" if stock is not None else ""
-        kb.append([{"text":f"{status} 📦 {item.get('name') or item.get('provider_id')} — {boompay_display_price(item, viewer_uid)}{stock_label}",
+        kb.append([{"text":f"{status} 📦 {item.get('name') or item.get('provider_id')} — {boompay_display_price(item, viewer_uid, viewer_currency, fx_quote)}{stock_label}",
                     "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}", "style":"primary"}])
     navigation = []
     if page > 0:
@@ -7465,11 +7469,12 @@ def boompay_categories_for_snapshot(snapshot, overrides=None):
         counts[key] = counts.get(key, 0) + 1
     return counts
 
-def boompay_display_price(item, viewer_uid=None):
+def boompay_display_price(item, viewer_uid=None, currency=None, fx_quote=None):
     base_egp = float(item.get("customer_price_egp") or 0)
-    currency = get_user_currency(viewer_uid) if viewer_uid is not None else "EGP"
+    if currency is None:
+        currency = get_user_currency(viewer_uid) if viewer_uid is not None else "EGP"
     if currency == "USD":
-        quote = get_usd_egp_rate_cached()
+        quote = fx_quote if fx_quote is not None else get_usd_egp_rate_cached()
         converted = convert_marketplace_amount(base_egp, "EGP", "USD", quote["rate"]) if quote else None
         return format_currency_amount(converted, "USD") if converted is not None else "السعر بالدولار غير متاح مؤقتًا"
     return format_currency_amount(base_egp, "EGP")
@@ -7477,6 +7482,9 @@ def boompay_display_price(item, viewer_uid=None):
 
 def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None):
     snapshot = snapshot or get_boompay_catalog()
+    # Resolve account currency and FX once per rendered page, not once per product.
+    viewer_currency = get_user_currency(viewer_uid) if viewer_uid is not None else "EGP"
+    fx_quote = get_usd_egp_rate_cached() if viewer_currency == "USD" else None
     products = snapshot.get("products", []) if snapshot else []
     if not isinstance(products, list):
         products = []
@@ -7502,7 +7510,7 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None
         status = "🟢" if item.get("available") is True else "🔴"
         stock = item.get("stock")
         stock_label = f" ({stock})" if stock is not None else ""
-        kb.append([{"text":f"{status} 📦 {item.get('name') or item.get('provider_id')} — {boompay_display_price(item, viewer_uid)}{stock_label}",
+        kb.append([{"text":f"{status} 📦 {item.get('name') or item.get('provider_id')} — {boompay_display_price(item, viewer_uid, viewer_currency, fx_quote)}{stock_label}",
                     "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}"}])
     navigation = []
     if page > 0:
