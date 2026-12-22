@@ -8307,8 +8307,10 @@ def handle(upd):
             if is_admin(uid): admin_panel(chat_id)
             else: send(chat_id, "❌ انت مش أدمن.")
         else:
-            # Reply-keyboard taps are normal Telegram messages. Delete only exact
-            # current menu labels; preserve all typed workflow messages.
+            # Keep Reply Keyboard tap messages visible. Start a fresh bot screen
+            # after each menu tap so the resulting menu appears directly below
+            # the user's visible button label; subsequent inline navigation edits
+            # that new screen in place.
             menu_labels = {
                 canonicalize_bottom_menu_text(uid, button.get("text", ""))
                 for row in (bottom_keyboard(uid) or {}).get("keyboard", [])
@@ -8317,9 +8319,15 @@ def handle(upd):
             }
             canonical_text = canonicalize_bottom_menu_text(uid, text)
             is_menu_tap = canonical_text in menu_labels
-            if is_menu_tap and m.get("message_id") is not None:
-                print("TELEGRAM MENU TAP DETECTED:", canonical_text)
-                telegram_delete_message(chat_id, m.get("message_id"))
+            if is_menu_tap:
+                screen_key = "hootpay:ui:screen:" + str(chat_id)
+                MEM.pop(screen_key, None)
+                try:
+                    if redis and not REDIS_DOWN:
+                        redis.delete(screen_key)
+                except Exception as e:
+                    print("SCREEN POINTER RESET ERROR:", type(e).__name__)
+                print("TELEGRAM MENU TAP KEPT VISIBLE:", canonical_text)
             handle_text(uid, chat_id, text, m.get("chat", {}).get("type", ""), m.get("message_id"))
 
 def boompay_admin_order_actions(order):
