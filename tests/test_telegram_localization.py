@@ -237,5 +237,25 @@ class TelegramLocalizationTests(unittest.TestCase):
         self.assertIn("Customer description", delivery)
 
 
+    def test_boompay_category_headers_localize_dynamic_count_and_page_labels(self):
+        expected = {
+            "en": ("Available products:", "Page:", "Available: ", "Warranty:"),
+            "fr": ("Produits disponibles :", "Page :", "Disponible : ", "Garantie :"),
+            "de": ("Verfügbare Produkte:", "Seite:", "Verfügbar: ", "Garantie:"),
+            "es": ("Productos disponibles:", "Página:", "Disponible: ", "Garantía:"),
+            "tr": ("Mevcut ürünler:", "Sayfa:", "Mevcut: ", "Garanti:"),
+            "pt": ("Produtos disponíveis:", "Página:", "Disponível: ", "Garantia:"),
+            "ru": ("Доступные товары:", "Страница:", "Доступно: ", "Гарантия:"),
+        }
+        for language, labels in expected.items():
+            with self.subTest(language=language), patch.object(
+                bot, "get_user", return_value={"telegram_language_code": language}
+            ):
+                actual = tuple(bot.localize_telegram_payload("123", value) for value in (
+                    "المنتجات المتاحة:", "الصفحة:", "المتاح: ", "الضمان:"
+                ))
+                self.assertEqual(actual, labels)
+
+
 if __name__ == "__main__":
     unittest.main()
