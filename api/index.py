@@ -3231,10 +3231,68 @@ def send(chat_id, text, kb=None, bottom=False):
     if kb: d["reply_markup"]={"inline_keyboard":kb}
     else: d["reply_markup"]=bottom_keyboard(chat_id)
     return tg("sendMessage", d)
+def _remember_screen_message(chat_id, message_id):
+    key = "hootpay:ui:screen:" + str(chat_id)
+    try:
+        MEM[key] = str(message_id)
+        if redis and not REDIS_DOWN:
+            redis.set(key, str(message_id), ex=86400)
+    except Exception:
+        # Screen tracking is a convenience; never block a user action on it.
+        pass
+
+def _get_screen_message_id(chat_id):
+    key = "hootpay:ui:screen:" + str(chat_id)
+    try:
+        value = db_get(key, None)
+        return int(value) if value is not None and str(value).isdigit() else None
+    except Exception:
+        return None
+
+def screen_send(chat_id, text, kb=None):
+    """Render a navigational screen in the existing bot message whenever possible."""
+    message_id = _get_screen_message_id(chat_id)
+    if message_id is not None:
+        data = {"chat_id": chat_id, "message_id": message_id, "text": text,
+                "parse_mode": "HTML", "reply_markup": {"inline_keyboard": kb or []}}
+        try:
+            data = normalize_telegram_payload(localize_telegram_payload(chat_id, data))
+            response = requests.post(f"{API}/editMessageText", json=data, timeout=10)
+            payload = response.json() if response.content else {}
+            if response.ok and payload.get("ok") is True:
+                _remember_screen_message(chat_id, message_id)
+                return True
+            description = str(payload.get("description", "")).lower()
+            if "message is not modified" in description:
+                return True
+        except Exception:
+            pass
+
+    data = {"chat_id": chat_id, "text": text, "parse_mode": "HTML"}
+    if kb:
+        data["reply_markup"] = {"inline_keyboard": kb}
+    else:
+        data["reply_markup"] = bottom_keyboard(chat_id)
+    try:
+        data = normalize_telegram_payload(localize_telegram_payload(chat_id, data))
+        response = requests.post(f"{API}/sendMessage", json=data, timeout=10)
+        payload = response.json() if response.content else {}
+        if response.ok and payload.get("ok") is True:
+            sent_message = payload.get("result") or {}
+            if sent_message.get("message_id") is not None:
+                _remember_screen_message(chat_id, sent_message["message_id"])
+            return True
+    except Exception:
+        pass
+    return False
+
 def edit(chat_id, msg_id, text, kb=None):
-    d={"chat_id":chat_id,"message_id":msg_id,"text":text,"parse_mode":"HTML"}
-    if kb: d["reply_markup"]={"inline_keyboard":kb}
-    tg("editMessageText", d)
+    d={"chat_id":chat_id,"message_id":msg_id,"text":text,"parse_mode":"HTML",
+       "reply_markup":{"inline_keyboard":kb or []}}
+    result = tg("editMessageText", d)
+    if result:
+        _remember_screen_message(chat_id, msg_id)
+    return result
 def seller_label(p):
     if not p.get("seller"): return "👑 أدمن"
     return f"👤 مستخدم: {esc(p.get('seller'))}"
@@ -3705,7 +3763,7 @@ def boompay_admin_order_status_label(order):
     return "بانتظار التنفيذ اليدوي"
 
 
-def admin_panel(chat_id):
+def admin_panel(chat_id, message_id=None):
     ps=get_list("hootpay:pending_sell"); pt=get_list("hootpay:pending_topup"); pw=get_list("hootpay:pending_withdraw"); po=get_list("hootpay:pending_orders"); bp=get_boompay_pending()
     account_disputes=[x for x in po if x.get("account_sale") and x.get("escrow_status")=="disputed"]
     held_accounts=[x for x in po if x.get("account_sale") and x.get("escrow_status")=="held"]
@@ -4479,7 +4537,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         label = 'المصريون فقط' if target == 'egypt_only' else 'جميع المستخدمين'
         extra = "وسائل السحب الحالية (فودافون كاش واتصالات كاش) ما زالت بالجنيه المصري فقط؛ المحافظ الدولارية لن تتمكن من إرسال طلب سحب حتى إضافة وسيلة دولارية." if target == 'all' else "لن يظهر زر السحب إلا للمصريين أصحاب الدولة المؤكدة."
         edit(chat_id, msg_id, f"✅ تم تغيير نطاق السحب إلى: <b>{label}</b>.\n\n{extra}\n\nسيتم تحديث قائمة المستخدم عند عرضها له من جديد.", [[{"text":"🔄 تغيير نطاق السحب مرة أخرى","callback_data":"admin_withdraw_scope_toggle"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
-    elif data=="admin_back": admin_panel(chat_id)
+    elif data=="admin_back": admin_panel(chat_id, msg_id)
     elif data=="menu_my_products":
         products=get_seller_account_products(uid)
         if not products:
@@ -7556,7 +7614,7 @@ def show_user_notifications(chat_id, uid, page=0, message_id=None):
     if message_id is not None:
         edit(chat_id, message_id, body, keyboard)
     else:
-        send(chat_id, body, keyboard)
+        screen_send(chat_id, body, keyboard)
 
 def show_user_notification(chat_id, uid, notification_id, page=0, message_id=None):
     item = next((value for value in get_user_notifications(uid)
@@ -8250,7 +8308,10 @@ def admin_panel(chat_id):
         [{"text":tr("📣 إعلان منتج متاح من جديد"),"callback_data":"admin_manage"}],
         [{"text":tr("🗑 مسح كل المنتجات"),"callback_data":"admin_wipe"}],
     ]
-    send(chat_id, body, kb)
+    if message_id is not None:
+        edit(chat_id, message_id, body, kb)
+    else:
+        screen_send(chat_id, body, kb)
 
 
 def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
