@@ -8212,7 +8212,7 @@ def handle(upd):
         remember_telegram_language(uid, m.get("from", {}))
         if text.startswith("/start"):
             ai_support.end_session(redis, uid)
-            send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>", bottom=True); clear_state(uid)
+            screen_send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>"); clear_state(uid)
         elif not is_country_confirmed(uid):
             send_country_prompt(chat_id)
         elif text.startswith("/wipe"):
