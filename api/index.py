@@ -1459,10 +1459,13 @@ def localize_boompay_content(uid, value):
     translated = []
     for line in value.splitlines():
         stripped = line.strip()
-        if stripped in BOOMPAY_CONTENT_TRANSLATIONS:
-            leading = line[:len(line) - len(line.lstrip())]
-            trailing = line[len(line.rstrip()):]
-            translated.append(leading + BOOMPAY_CONTENT_TRANSLATIONS[stripped].get(language, stripped) + trailing)
+        leading = line[:len(line) - len(line.lstrip())]
+        trailing = line[len(line.rstrip()):]
+        match = re.match(r"^([^\w]*)(.*)$", stripped, flags=re.UNICODE)
+        prefix, body = (match.group(1), match.group(2).strip()) if match else ("", stripped)
+        source = stripped if stripped in BOOMPAY_CONTENT_TRANSLATIONS else body
+        if source in BOOMPAY_CONTENT_TRANSLATIONS:
+            translated.append(leading + prefix + BOOMPAY_CONTENT_TRANSLATIONS[source].get(language, source) + trailing)
         else:
             translated.append(localize_boompay_duration(uid, line))
     return "\n".join(translated)
