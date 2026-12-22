@@ -268,7 +268,8 @@ class AISupportTests(unittest.TestCase):
              patch.object(bot_app, "is_country_confirmed", return_value=True), \
              patch.object(bot_app, "get_state", return_value={}), \
              patch.object(bot_app, "telegram_language", return_value="en"), \
-             patch.object(bot_app, "send", return_value=True):
+             patch.object(bot_app, "send", return_value=True), \\
+             patch.object(bot_app, "screen_send", return_value=True):
             bot_app.handle_text(self.uid, self.uid, "🆘 Support", "private")
             self.assertTrue(ai_support.session_active(self.redis, self.uid))
 
@@ -289,7 +290,7 @@ class AISupportTests(unittest.TestCase):
                 bot_app.handle_cb(self.uid, self.uid, 77, "support:end", "private")
                 self.assertFalse(ai_support.session_active(self.redis, self.uid))
                 edit_message.assert_called_once()
-                send_message.assert_called_once()
+                send_message.assert_not_called()
 
     def test_support_session_does_not_start_in_group_chat(self):
         other_bot = BotStub(self.redis)
