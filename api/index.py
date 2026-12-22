@@ -3247,11 +3247,13 @@ def send(chat_id, text, kb=None, bottom=False):
 def _remember_screen_message(chat_id, message_id):
     key = "hootpay:ui:screen:" + str(chat_id)
     try:
-        MEM[key] = str(message_id)
-        if redis and not REDIS_DOWN:
-            # Keep the active screen pointer across long idle periods so the next
-            # menu action can still edit the same message instead of starting over.
-            redis.set(key, str(message_id))
+        value = str(message_id)
+        previous = MEM.get(key)
+        MEM[key] = value
+        # Persist only when the pointer changes; repeated screen edits reuse the
+        # warm-instance cache and avoid an unnecessary Upstash round trip.
+        if previous != value and redis and not REDIS_DOWN:
+            redis.set(key, value)
     except Exception:
         # Screen tracking is a convenience; never block a user action on it.
         pass
@@ -3259,7 +3261,13 @@ def _remember_screen_message(chat_id, message_id):
 def _get_screen_message_id(chat_id):
     key = "hootpay:ui:screen:" + str(chat_id)
     try:
-        value = db_get(key, None)
+        # The active screen ID is already cached by _remember_screen_message.
+        # Fall back to Redis only on a cold serverless instance.
+        value = MEM.get(key)
+        if value is None:
+            value = db_get(key, None)
+            if value is not None:
+                MEM[key] = str(value)
         return int(value) if value is not None and str(value).isdigit() else None
     except Exception:
         return None
