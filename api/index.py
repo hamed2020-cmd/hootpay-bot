@@ -8311,14 +8311,14 @@ def admin_panel(chat_id):
     if message_id is not None:
         edit(chat_id, message_id, body, kb)
     else:
-        screen_send(chat_id, body, kb)
+        screen_screen_send(chat_id, body, kb)
 
 
 def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     if data == "support:end":
         ai_support.end_session(redis, uid)
-        edit(chat_id, msg_id, ai_support.text_for(sys.modules[__name__], uid, "ended"))
-        send(chat_id, ai_support.text_for(sys.modules[__name__], uid, "back"), bottom=True)
+        edit(chat_id, msg_id, ai_support.text_for(sys.modules[__name__], uid, "ended"),
+             [[{"text": "🏠 القائمة", "callback_data": "menu_home", "style": "primary"}]])
         return
     if ai_support.session_active(redis, uid):
         ai_support.end_session(redis, uid)
@@ -9460,10 +9460,10 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     if ai_support.session_active(redis, uid):
         if ai_support.is_end_button_text(uid, text):
             ai_support.end_session(redis, uid)
-            send(chat_id, ai_support.text_for(sys.modules[__name__], uid, "ended"), bottom=True)
+            screen_send(chat_id, ai_support.text_for(sys.modules[__name__], uid, "ended"), bottom=True)
             return
         if ai_support.is_support_button_text(uid, text, UI_TRANSLATIONS):
-            send(chat_id, ai_support.text_for(sys.modules[__name__], uid, "already"))
+            screen_send(chat_id, ai_support.text_for(sys.modules[__name__], uid, "already"))
             return
         if ai_support.is_main_menu_command(uid, text, UI_TRANSLATIONS):
             text = ai_support.canonical_main_menu_text(text, UI_TRANSLATIONS)
@@ -9478,41 +9478,41 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     if pending_step in ("admin_notify_user_id", "admin_notify_message"):
         if text.strip().lower() in ("إلغاء", "الغاء", "/cancel"):
             clear_state(uid)
-            send(chat_id, "تم إلغاء إرسال الإشعار.")
+            screen_send(chat_id, "تم إلغاء إرسال الإشعار.")
             return
         if not is_admin(uid) or chat_type != "private" or str(chat_id) != str(uid):
             clear_state(uid)
-            send(chat_id, "❌ خطوة إرسال الإشعارات متاحة للأدمن في المحادثة الخاصة فقط.")
+            screen_send(chat_id, "❌ خطوة إرسال الإشعارات متاحة للأدمن في المحادثة الخاصة فقط.")
             return
         if not redis or REDIS_DOWN:
             clear_state(uid)
-            send(chat_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم حفظ الإشعار.")
+            screen_send(chat_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم حفظ الإشعار.")
             return
         if pending_step == "admin_notify_user_id":
             target = text.strip()
             if not re.fullmatch(r"[1-9][0-9]{4,19}", target):
-                send(chat_id, "❌ ID غير صالح. ابعت رقم Telegram ID صحيحًا.")
+                screen_send(chat_id, "❌ ID غير صالح. ابعت رقم Telegram ID صحيحًا.")
                 return
             target_user = db_get(f"hootpay:user:{target}", None)
             if not isinstance(target_user, dict):
                 clear_state(uid)
-                send(chat_id, "❌ المستخدم غير موجود في Hoot Pay أو لم يؤكد حسابه بعد. لم يتم إرسال أي شيء.")
+                screen_send(chat_id, "❌ المستخدم غير موجود في Hoot Pay أو لم يؤكد حسابه بعد. لم يتم إرسال أي شيء.")
                 return
             save_state(uid, {"step": "admin_notify_message", "target_uid": target})
-            send(chat_id, f"✅ المستخدم: <code>{esc(target)}</code>\\n\\nاكتب نص الإشعار الذي تريد إرساله (حتى 700 حرف).",
+            screen_send(chat_id, f"✅ المستخدم: <code>{esc(target)}</code>\\n\\nاكتب نص الإشعار الذي تريد إرساله (حتى 700 حرف).",
                  [[{"text":"❌ إلغاء","callback_data":"admin_notify_cancel"}]])
             return
         target = str(pending_state.get("target_uid") or "")
         message = text.strip()
         if not target or not message or len(message) > 700:
-            send(chat_id, "❌ نص الإشعار مطلوب وبحد أقصى 700 حرف. ابعت الرسالة مرة أخرى.")
+            screen_send(chat_id, "❌ نص الإشعار مطلوب وبحد أقصى 700 حرف. ابعت الرسالة مرة أخرى.")
             return
         if not isinstance(db_get(f"hootpay:user:{target}", None), dict):
             clear_state(uid)
-            send(chat_id, "❌ لم يعد حساب المستخدم موجودًا. لم يتم إرسال الإشعار.")
+            screen_send(chat_id, "❌ لم يعد حساب المستخدم موجودًا. لم يتم إرسال الإشعار.")
             return
         if not add_user_notification(target, message, uid):
-            send(chat_id, "⚠️ تعذر حفظ الإشعار في صندوق المستخدم. لم يتم الإرسال.")
+            screen_send(chat_id, "⚠️ تعذر حفظ الإشعار في صندوق المستخدم. لم يتم الإرسال.")
             return
         clear_state(uid)
         delivered = send(
@@ -9521,44 +9521,44 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             "\\n\\n" + localize_telegram_payload(target, "افتح «🔔 إشعاراتي» من الأزرار بالأسفل لمتابعة رسائلك.")
         )
         status = localize_telegram_payload(uid, "وتم إرسالها فورًا إلى تيليجرام.") if delivered else localize_telegram_payload(uid, "لكن تعذر إرسال تنبيه فوري إلى تيليجرام؛ ستظل محفوظة في صندوق الإشعارات.")
-        send(chat_id, "✅ " + localize_telegram_payload(uid, "تم حفظ الإشعار للمستخدم") + f" <code>{esc(target)}</code> {status}",
+        screen_send(chat_id, "✅ " + localize_telegram_payload(uid, "تم حفظ الإشعار للمستخدم") + f" <code>{esc(target)}</code> {status}",
              [[{"text": "🔔 إرسال إشعار آخر", "callback_data": "admin_notify_user"}],
               [{"text": "⬅ لوحة الأدمن", "callback_data": "admin_back","style":"primary"}]])
         return
     if text in ("🔔 إشعاراتي", "إشعاراتي", "/notifications") or re.fullmatch(r"🔔 إشعاراتي(?: \([0-9]+\))?", text):
         if chat_type != "private":
-            send(chat_id, "🔒 صندوق الإشعارات متاح في المحادثة الخاصة فقط.")
+            screen_send(chat_id, "🔒 صندوق الإشعارات متاح في المحادثة الخاصة فقط.")
             return
         show_user_notifications(chat_id, uid)
         return
     if text in ("🏪 BoomPay","BoomPay","/boompay"):
-        send(chat_id, "افتح 🏠 القائمة لاختيار القسم والمنتج."); return
+        screen_send(chat_id, "افتح 🏠 القائمة لاختيار القسم والمنتج."); return
     if text in ("📦 منتجاتي","منتجاتي"):
         products=get_seller_account_products(uid)
         if not products:
-            send(chat_id, localize_telegram_payload(uid, "📦 <b>منتجاتي</b>") + "\\n" + localize_telegram_payload(uid, "لم تعرض أي حساب للبيع حتى الآن.")); return
+            screen_send(chat_id, localize_telegram_payload(uid, "📦 <b>منتجاتي</b>") + "\\n" + localize_telegram_payload(uid, "لم تعرض أي حساب للبيع حتى الآن.")); return
         keyboard=[]
         for product in products:
             code=str(product.get("account_code") or ("ACC-"+str(product.get("id",""))[-10:].upper()))
             keyboard.append([{"text":f"👤 {str(product.get('cat','حساب')).strip()} — {product_price_label(product,uid)} — {code}","callback_data":f"myacc_prod:{product['id']}"}])
-        send(chat_id, localize_telegram_payload(uid, "📦 <b>منتجاتي</b>") + "\\n" + localize_telegram_payload(uid, "الحسابات التي عرضتها للبيع") + f" ({len(products)}):", keyboard); return
+        screen_send(chat_id, localize_telegram_payload(uid, "📦 <b>منتجاتي</b>") + "\\n" + localize_telegram_payload(uid, "الحسابات التي عرضتها للبيع") + f" ({len(products)}):", keyboard); return
     if text in ("👤 الحسابات","الحسابات"):
         kb = accounts_categories_kb()
         if len(kb) == 1:
-            send(chat_id, localize_telegram_payload(uid, "👤 <b>قسم الحسابات</b>") + "\\n" + localize_telegram_payload(uid, "لا توجد حسابات معروضة للبيع حاليًا."), kb); return
-        send(chat_id, localize_telegram_payload(uid, "👤 <b>سوق الحسابات</b>") + "\\n" + localize_telegram_payload(uid, "اختر المنصة التي تريد تصفح حساباتها:"), kb); return
+            screen_send(chat_id, localize_telegram_payload(uid, "👤 <b>قسم الحسابات</b>") + "\\n" + localize_telegram_payload(uid, "لا توجد حسابات معروضة للبيع حاليًا."), kb); return
+        screen_send(chat_id, localize_telegram_payload(uid, "👤 <b>سوق الحسابات</b>") + "\\n" + localize_telegram_payload(uid, "اختر المنصة التي تريد تصفح حساباتها:"), kb); return
     if text in ("🏠 القائمة","القائمة"):
         kb=cats_kb()
         if not kb:
             message = "🛍 <b>كتالوج المتجر غير متاح حاليًا.</b>\\n"
             message += "على الأدمن مزامنة كتالوج BoomPay من إعدادات المزود أولًا."
             keyboard = [[{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}]] if is_admin(uid) else None
-            send(chat_id, message, keyboard); return
-        send(chat_id, "🛒 <b>المتجر - اختر قسم:</b>", kb); return
+            screen_send(chat_id, message, keyboard); return
+        screen_send(chat_id, "🛒 <b>المتجر - اختر قسم:</b>", kb); return
     if text in ("💰 الرصيد","الرصيد"):
         u=get_user(uid); currency=get_user_currency(uid) or "غير محددة"
         if currency not in ("EGP", "USD"):
-            send(chat_id, "⚠️ عملة محفظتك غير مؤكدة. تواصل مع الدعم قبل أي عملية مالية."); return
+            screen_send(chat_id, "⚠️ عملة محفظتك غير مؤكدة. تواصل مع الدعم قبل أي عملية مالية."); return
         withdrawal_scope = "لجميع المستخدمين" if get_withdrawal_scope() == "all" else "للمصريين فقط"
         balance_text = (
             localize_telegram_payload(uid, "💰 <b>رصيدك</b>") + " — "
@@ -9570,7 +9570,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             + localize_telegram_payload(uid, "🏧 السحب: ") + localize_telegram_payload(uid, withdrawal_scope) + ". "
             + localize_telegram_payload(uid, "وسائل السحب الحالية بالجنيه المصري فقط.")
         )
-        send(chat_id, balance_text); return
+        screen_send(chat_id, balance_text); return
     if text in ("📋 طلباتي","طلباتي"):
         tr = lambda phrase: localize_telegram_payload(uid, phrase)
         u=get_user(uid)
@@ -9578,7 +9578,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         bp_pending=[x for x in get_boompay_pending() if str(x.get("uid"))==str(uid)]
         bp_history=[x for x in get_list(BOOMPAY_HISTORY_KEY) if str(x.get("uid"))==str(uid)]
         if chat_type!="private" and (any(x.get("account_sale") for x in po) or any(o.get("account_sale") for o in u.get("orders",[]))):
-            send(chat_id, tr("🔒 بيانات الحسابات المشتراة لا تظهر إلا في المحادثة الخاصة مع البوت. افتح البوت بشكل خاص ثم اضغط «📋 طلباتي»."))
+            screen_send(chat_id, tr("🔒 بيانات الحسابات المشتراة لا تظهر إلا في المحادثة الخاصة مع البوت. افتح البوت بشكل خاص ثم اضغط «📋 طلباتي»."))
             return
         txt=""
         report_buttons=[]
@@ -9620,7 +9620,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
                         txt+="\\n" + tr("⚠️ لا توجد بيانات تسليم محفوظة للطلب ") + f"{esc(completed.get('oid'))}. " + tr("تواصل مع الدعم.") + "\\n"
         if not po and not bp_pending and not u["orders"] and not bp_history:
             txt=tr("📦 مفيش طلبات.")
-        send(chat_id, txt, report_buttons if report_buttons else None); return
+        screen_send(chat_id, txt, report_buttons if report_buttons else None); return
     if text in ("👤 حسابي","حسابي"):
         u=get_user(uid); currency=get_user_currency(uid) or "غير محددة"
         account_text = (
@@ -9630,91 +9630,91 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             + "\\n" + localize_telegram_payload(uid, "🟢 أرباح: ") + esc(format_currency_amount(u["earnings"], currency) if currency in ("EGP", "USD") else localize_telegram_payload(uid, "غير متاح"))
             + "\\n" + localize_telegram_payload(uid, "🔒 محجوز: ") + esc(format_currency_amount(u.get("held", 0), currency) if currency in ("EGP", "USD") else localize_telegram_payload(uid, "غير متاح"))
         )
-        send(chat_id, account_text); return
+        screen_send(chat_id, account_text); return
     if text in ("💸 بيع","بيع"):
         if not can_user_sell(uid) or not get_user_currency(uid):
             scope_message = "🇪🇬 خدمة بيع الحسابات متاحة للمصريين فقط حاليًا." if get_marketplace_selling_scope() == 'egypt_only' else "⚠️ لازم تأكد دولة حسابك قبل استخدام البيع."
-            send(chat_id, scope_message); return
+            screen_send(chat_id, scope_message); return
         if chat_type!="private":
-            send(chat_id,"🔒 بيع الحسابات متاح في المحادثة الخاصة فقط."); return
+            screen_send(chat_id,"🔒 بيع الحسابات متاح في المحادثة الخاصة فقط."); return
         if account_credentials_fernet() is None:
-            send(chat_id,"⚠️ تشفير بيانات الحساب غير مضبوط. لم نبدأ جمع بياناتك؛ تواصل مع الدعم."); return
+            screen_send(chat_id,"⚠️ تشفير بيانات الحساب غير مضبوط. لم نبدأ جمع بياناتك؛ تواصل مع الدعم."); return
         save_state(uid, {"step":"sell_platform"})
-        send(chat_id, localize_telegram_payload(uid, "💸 <b>بيع حساب</b>") + "\\n\\n"
+        screen_send(chat_id, localize_telegram_payload(uid, "💸 <b>بيع حساب</b>") + "\\n\\n"
              + localize_telegram_payload(uid, "<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>") + "\\n"
              + localize_telegram_payload(uid, "مثال: TikTok / Canva / Netflix")); return
     if text in ("➕ شحن","شحن"):
         if get_user_currency(uid) != "EGP":
-            send(chat_id, "🌍 وسائل الشحن بالدولار غير متاحة حاليًا. لن يتم عرض وسائل دفع مصرية لحسابك."); return
-        send(chat_id, "➕ <b>شحن رصيد بالجنيه المصري</b>", [[{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}]]); return
+            screen_send(chat_id, "🌍 وسائل الشحن بالدولار غير متاحة حاليًا. لن يتم عرض وسائل دفع مصرية لحسابك."); return
+        screen_send(chat_id, "➕ <b>شحن رصيد بالجنيه المصري</b>", [[{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}]]); return
     if text in ("🏧 سحب","سحب"):
-        if not can_access_withdrawal(uid): send(chat_id, "🇪🇬 السحب متاح للمصريين فقط حسب إعدادات الإدارة الحالية."); return
-        if get_user_currency(uid) != "EGP": send(chat_id, "🌍 زر السحب متاح حسب إعدادات الإدارة، لكن السحب بالدولار غير مدعوم حاليًا. وسائل السحب المتاحة حاليًا فودافون كاش واتصالات كاش بالجنيه المصري."); return
-        save_state(uid, {"step":"withdraw_amount"}); send(chat_id, "🏧 اكتب المبلغ:"); return
-    if text in ("🆘 الدعم","الدعم"): send(chat_id, localize_telegram_payload(uid, "🆘 الدعم: ") + SUPPORT); return
+        if not can_access_withdrawal(uid): screen_send(chat_id, "🇪🇬 السحب متاح للمصريين فقط حسب إعدادات الإدارة الحالية."); return
+        if get_user_currency(uid) != "EGP": screen_send(chat_id, "🌍 زر السحب متاح حسب إعدادات الإدارة، لكن السحب بالدولار غير مدعوم حاليًا. وسائل السحب المتاحة حاليًا فودافون كاش واتصالات كاش بالجنيه المصري."); return
+        save_state(uid, {"step":"withdraw_amount"}); screen_send(chat_id, "🏧 اكتب المبلغ:"); return
+    if text in ("🆘 الدعم","الدعم"): screen_send(chat_id, localize_telegram_payload(uid, "🆘 الدعم: ") + SUPPORT); return
     st=get_state(uid); step=st.get("step")
     if step in ("sell_username","sell_password","sell_recovery") and message_id:
         telegram_delete_message(chat_id,message_id)
     if step and step.startswith("sell_") and st.get("_seller_credentials_error"):
-        clear_state(uid); send(chat_id,"⚠️ تعذر استعادة بيانات البيع المشفرة. ألغينا الخطوة لحماية بياناتك؛ ابدأ من جديد بعد التأكد من إعداد التشفير."); return
+        clear_state(uid); screen_send(chat_id,"⚠️ تعذر استعادة بيانات البيع المشفرة. ألغينا الخطوة لحماية بياناتك؛ ابدأ من جديد بعد التأكد من إعداد التشفير."); return
     if step and step.startswith("sell_") and chat_type!="private":
         clear_state(uid)
         if message_id: telegram_delete_message(chat_id,message_id)
-        send(chat_id,"🔒 تم إلغاء إدخال الحساب لأن بيانات البيع لا تُرسل إلا في المحادثة الخاصة."); return
+        screen_send(chat_id,"🔒 تم إلغاء إدخال الحساب لأن بيانات البيع لا تُرسل إلا في المحادثة الخاصة."); return
     if step and step.startswith("withdraw_") and (not can_access_withdrawal(uid) or get_user_currency(uid) != "EGP"):
         clear_state(uid)
-        send(chat_id, "⚠️ لم يعد حسابك مؤهلًا للسحب أو أن وسيلة السحب بعملتك غير متاحة حاليًا.")
+        screen_send(chat_id, "⚠️ لم يعد حسابك مؤهلًا للسحب أو أن وسيلة السحب بعملتك غير متاحة حاليًا.")
         return
     if step and step.startswith("sell_") and not can_user_sell(uid):
         clear_state(uid)
-        send(chat_id, "🇪🇬 البيع متاح للمصريين فقط حاليًا، أو تأكد من دولة حسابك.")
+        screen_send(chat_id, "🇪🇬 البيع متاح للمصريين فقط حاليًا، أو تأكد من دولة حسابك.")
         return
-    if not step: send(chat_id, "استخدم القائمة بالأسفل."); return
+    if not step: screen_send(chat_id, "استخدم القائمة بالأسفل."); return
     if step=="boompay_customer_data":
         if chat_type != "private":
-            clear_state(uid); send(chat_id,"⚠️ تم إلغاء إدخال البيانات لأن البيانات الشخصية لا تُرسل إلا في المحادثة الخاصة مع البوت."); return
+            clear_state(uid); screen_send(chat_id,"⚠️ تم إلغاء إدخال البيانات لأن البيانات الشخصية لا تُرسل إلا في المحادثة الخاصة مع البوت."); return
         snapshot=get_boompay_catalog()
         fields=st.get("fields") or []
         values=decrypt_boompay_customer_value(st.get("values_enc"))
         if st.get("values_enc") and not isinstance(values,dict):
-            clear_state(uid); send(chat_id,"⚠️ تعذر استعادة بياناتك المشفرة بأمان. لم يتم حجز أي مبلغ؛ ابدأ الطلب من جديد."); return
+            clear_state(uid); screen_send(chat_id,"⚠️ تعذر استعادة بياناتك المشفرة بأمان. لم يتم حجز أي مبلغ؛ ابدأ الطلب من جديد."); return
         if not isinstance(values,dict): values={}
         try: field_index=int(st.get("field_index",0))
         except (TypeError,ValueError):
-            clear_state(uid); send(chat_id,"⚠️ انتهت جلسة إدخال البيانات. ابدأ الطلب من جديد."); return
+            clear_state(uid); screen_send(chat_id,"⚠️ انتهت جلسة إدخال البيانات. ابدأ الطلب من جديد."); return
         if not redis or REDIS_DOWN:
-            clear_state(uid); send(chat_id,"⚠️ قاعدة البيانات غير متاحة. لم يتم حجز أي مبلغ."); return
+            clear_state(uid); screen_send(chat_id,"⚠️ قاعدة البيانات غير متاحة. لم يتم حجز أي مبلغ."); return
         if not isinstance(fields,list) or field_index<0 or field_index>=len(fields):
-            clear_state(uid); send(chat_id,"⚠️ بيانات الطلب غير صالحة. ابدأ من جديد."); return
+            clear_state(uid); screen_send(chat_id,"⚠️ بيانات الطلب غير صالحة. ابدأ من جديد."); return
         value=text.strip()
         if not value or len(value)>1000:
-            send(chat_id,"❌ القيمة غير صالحة. ابعت قيمة من 1 إلى 1000 حرف."); return
+            screen_send(chat_id,"❌ القيمة غير صالحة. ابعت قيمة من 1 إلى 1000 حرف."); return
         values[str(fields[field_index])]=value; field_index+=1
         if field_index<len(fields):
             encrypted_values=encrypt_boompay_customer_data(values)
             if encrypted_values is None:
-                clear_state(uid); send(chat_id,"⚠️ تعذر تشفير البيانات بأمان. لم يتم حجز أي مبلغ."); return
+                clear_state(uid); screen_send(chat_id,"⚠️ تعذر تشفير البيانات بأمان. لم يتم حجز أي مبلغ."); return
             st.pop("values",None); st["values_enc"]=encrypted_values
             st["field_index"]=field_index; save_state(uid,st)
-            send(chat_id, localize_telegram_payload(uid, "📝 اكتب قيمة: <b>") + esc(fields[field_index]) + "</b>"); return
+            screen_send(chat_id, localize_telegram_payload(uid, "📝 اكتب قيمة: <b>") + esc(fields[field_index]) + "</b>"); return
         version=str(st.get("catalog_version","")); products=snapshot.get("products",[]) if snapshot else []
         try: product_index=int(st.get("product_index",-1))
         except (TypeError,ValueError): product_index=-1
         if version!=str(snapshot.get("version","") if snapshot else "") or product_index<0 or product_index>=len(products) or time.time()-int(snapshot.get("updated_at",0))>21600:
-            clear_state(uid); send(chat_id,"⚠️ تغير الكتالوج أو انتهت صلاحيته. لم يتم حجز أي مبلغ؛ ابدأ من جديد."); return
+            clear_state(uid); screen_send(chat_id,"⚠️ تغير الكتالوج أو انتهت صلاحيته. لم يتم حجز أي مبلغ؛ ابدأ من جديد."); return
         item=products[product_index]
         try:
             product_fields=customer_input_fields(item)
         except ValueError:
-            clear_state(uid); send(chat_id,"⚠️ بيانات المنتج غير متوافقة. لم يتم حجز أي مبلغ."); return
+            clear_state(uid); screen_send(chat_id,"⚠️ بيانات المنتج غير متوافقة. لم يتم حجز أي مبلغ."); return
         if [str(field).strip() for field in fields] != product_fields:
-            clear_state(uid); send(chat_id,"⚠️ تغيرت بيانات المنتج المطلوبة. لم يتم حجز أي مبلغ؛ ابدأ من جديد."); return
+            clear_state(uid); screen_send(chat_id,"⚠️ تغيرت بيانات المنتج المطلوبة. لم يتم حجز أي مبلغ؛ ابدأ من جديد."); return
         supplier_product=(str(item.get("delivery_type") or "").strip().lower()=="supplier"
                           or bool(str(item.get("input_key") or "").strip()))
         customer_value=values.get(product_fields[0]) if supplier_product else values
         encrypted=encrypt_boompay_customer_data(customer_value)
         if encrypted is None:
-            clear_state(uid); send(chat_id,"⚠️ تعذر تشفير بيانات الطلب بأمان. لم يتم حجز أي مبلغ."); return
+            clear_state(uid); screen_send(chat_id,"⚠️ تعذر تشفير بيانات الطلب بأمان. لم يتم حجز أي مبلغ."); return
         order_id=uuid.uuid4().hex[:16]
         order,error=reserve_boompay_order_atomic(uid,item,order_id,version,encrypted)
         if error:
@@ -9722,9 +9722,9 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             if error in ("scheduler_uncertain", "scheduler_rollback_failed"):
                 notify_boompay_qstash_admin_attention(uid, order_id, item, "rollback_failed" if error=="scheduler_rollback_failed" else "uncertain")
             messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ.","scheduler":"⚠️ تعذر تشغيل التنفيذ التلقائي، وتم إلغاء الحجز وإرجاع المبلغ.","scheduler_rollback_failed":"⚠️ تعذر تشغيل التنفيذ التلقائي أو تأكيد الاسترداد. طلبك يحتاج مراجعة الدعم؛ لا تعاود الشراء.","scheduler_uncertain":"⏳ تعذر تأكيد استجابة نظام التنفيذ. تم الاحتفاظ بالحجز لحين التحقق؛ لا تعاود الشراء."}
-            send(chat_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
+            screen_send(chat_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
         clear_state(uid)
-        send(chat_id, localize_telegram_payload(uid, "تم استلام طلبك وحجز ") + esc(format_currency_amount(order["price"], order.get("price_currency", "EGP"))) + ".\\n"
+        screen_send(chat_id, localize_telegram_payload(uid, "تم استلام طلبك وحجز ") + esc(format_currency_amount(order["price"], order.get("price_currency", "EGP"))) + ".\\n"
              + localize_telegram_payload(uid, "المنتج: ") + esc(order["name"]) + "\\n"
              + localize_telegram_payload(uid, "رقم الطلب: ") + "<code>" + esc(order["oid"]) + "</code>\\n"
              + localize_telegram_payload(uid, "الحالة: في انتظار التنفيذ اليدوي من الإدارة."))
@@ -9733,13 +9733,13 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     if step=="boompay_base_url":
         if not is_admin(uid) or str(chat_id) != str(uid):
             clear_state(uid)
-            send(chat_id, "❌ تغيير إعدادات BoomPay متاح للأدمن في المحادثة الخاصة فقط.")
+            screen_send(chat_id, "❌ تغيير إعدادات BoomPay متاح للأدمن في المحادثة الخاصة فقط.")
             return
         if not save_boompay_base_url(text.strip()):
-            send(chat_id, "❌ الرابط غير صالح. استخدم رابط HTTPS لمضيف عام بدون بيانات دخول أو query أو fragment.")
+            screen_send(chat_id, "❌ الرابط غير صالح. استخدم رابط HTTPS لمضيف عام بدون بيانات دخول أو query أو fragment.")
             return
         clear_state(uid)
-        send(chat_id, "✅ تم حفظ رابط BoomPay API. اختبر الاتصال من إعدادات BoomPay.")
+        screen_send(chat_id, "✅ تم حفظ رابط BoomPay API. اختبر الاتصال من إعدادات BoomPay.")
         return
     if step=="boompay_api_key":
         update = request.get_json(silent=True) or {}
@@ -9748,90 +9748,90 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         if message.get("chat", {}).get("type") != "private" or str(chat_id) != str(uid):
             clear_state(uid)
             telegram_delete_message(chat_id, message_id)
-            send(chat_id, "⚠️ لا ترسل مفتاح API في مجموعة. أعد العملية من المحادثة الخاصة مع البوت.")
+            screen_send(chat_id, "⚠️ لا ترسل مفتاح API في مجموعة. أعد العملية من المحادثة الخاصة مع البوت.")
             return
         if not is_admin(uid):
             clear_state(uid); telegram_delete_message(chat_id, message_id); return
         api_key = text.strip()
         telegram_delete_message(chat_id, message_id)
         if not api_key or len(api_key) > 4096 or any(ch.isspace() for ch in api_key):
-            send(chat_id, "❌ المفتاح غير صالح. ابعت قيمة API Key فقط بدون مسافات أو أسطر."); return
+            screen_send(chat_id, "❌ المفتاح غير صالح. ابعت قيمة API Key فقط بدون مسافات أو أسطر."); return
         if not save_boompay_api_key(api_key):
-            send(chat_id, "⚠️ لم يتم حفظ المفتاح. تأكد من اتصال Redis وإعداد BOOMPAY_ENCRYPTION_SECRET. لم يتم تخزينه في الذاكرة المؤقتة."); return
+            screen_send(chat_id, "⚠️ لم يتم حفظ المفتاح. تأكد من اتصال Redis وإعداد BOOMPAY_ENCRYPTION_SECRET. لم يتم تخزينه في الذاكرة المؤقتة."); return
         clear_state(uid)
-        send(chat_id, "✅ تم حفظ مفتاح BoomPay مشفّرًا. استخدم «اختبار الاتصال» للتأكد من صلاحيته.")
+        screen_send(chat_id, "✅ تم حفظ مفتاح BoomPay مشفّرًا. استخدم «اختبار الاتصال» للتأكد من صلاحيته.")
         return
     if step in ("boompay_fulfill","boompay_reject_reason"):
         if not is_admin(uid) or str(chat_id) != str(uid):
             clear_state(uid)
-            send(chat_id,"❌ معالجة طلبات BoomPay متاحة للأدمن في المحادثة الخاصة فقط.")
+            screen_send(chat_id,"❌ معالجة طلبات BoomPay متاحة للأدمن في المحادثة الخاصة فقط.")
             return
         oid=str(st.get("oid",""))
         order=next((x for x in get_boompay_pending() if str(x.get("oid"))==oid),None)
         if not order:
-            clear_state(uid); send(chat_id,"الطلب غير موجود أو اتعالج بالفعل."); return
+            clear_state(uid); screen_send(chat_id,"الطلب غير موجود أو اتعالج بالفعل."); return
         if step=="boompay_fulfill":
             if "|" not in text:
-                send(chat_id,"الصيغة غير صحيحة. ابعت: مرجع المزود | بيانات التسليم"); return
+                screen_send(chat_id,"الصيغة غير صحيحة. ابعت: مرجع المزود | بيانات التسليم"); return
             reference,delivery=[part.strip() for part in text.split("|",1)]
             if not reference or not delivery:
-                send(chat_id,"لازم تدخل مرجع المزود وبيانات التسليم معًا."); return
+                screen_send(chat_id,"لازم تدخل مرجع المزود وبيانات التسليم معًا."); return
             result=settle_boompay_order_atomic(oid,"completed",reference,delivery,manual=True)
             if result==1:
                 clear_state(uid)
                 send(str(order["uid"]),f"✅ <b>تم تنفيذ طلبك</b>\\nالمنتج: {esc(order['name'])}\\nرقم الطلب: <code>{esc(oid)}</code>\\n\\nبيانات التسليم:\\n<code>{esc(delivery)}</code>")
-                send(chat_id,f"✅ تم تسجيل التسليم للطلب {esc(oid)}.")
+                screen_send(chat_id,f"✅ تم تسجيل التسليم للطلب {esc(oid)}.")
             elif result==2:
-                clear_state(uid); send(chat_id,"الطلب اتعالج بالفعل.")
+                clear_state(uid); screen_send(chat_id,"الطلب اتعالج بالفعل.")
             elif result==-4:
-                clear_state(uid); send(chat_id,"⚠️ تم إيقاف الإجراء اليدوي لأن حالة المزود لا تسمح بالتسوية المطلوبة. راجع حالة الطلب لدى BoomPay أولًا.")
+                clear_state(uid); screen_send(chat_id,"⚠️ تم إيقاف الإجراء اليدوي لأن حالة المزود لا تسمح بالتسوية المطلوبة. راجع حالة الطلب لدى BoomPay أولًا.")
             elif result==-5:
-                send(chat_id,"⚠️ مرجع المزود لا يطابق المرجع المؤكد في الطلب. استخدم مرجع BoomPay المعروض حرفيًا ثم أعد إرسال بيانات التسليم.")
+                screen_send(chat_id,"⚠️ مرجع المزود لا يطابق المرجع المؤكد في الطلب. استخدم مرجع BoomPay المعروض حرفيًا ثم أعد إرسال بيانات التسليم.")
             else:
-                send(chat_id,"⚠️ لم تتم التسوية. لم يتم اعتماد التسليم أو تحرير المبلغ؛ راجع اتصال Redis وحالة الطلب.")
+                screen_send(chat_id,"⚠️ لم تتم التسوية. لم يتم اعتماد التسليم أو تحرير المبلغ؛ راجع اتصال Redis وحالة الطلب.")
             return
         reason=text.strip()[:300]
         if not reason:
-            send(chat_id,"اكتب سبب الرفض."); return
+            screen_send(chat_id,"اكتب سبب الرفض."); return
         result=settle_boompay_order_atomic(oid,"rejected",reason,"",manual=True)
         if result==1:
             clear_state(uid)
             send(str(order["uid"]),f"❌ تعذر تنفيذ طلبك. تم إرجاع {esc(format_currency_amount(order['price'],order.get('price_currency','EGP')))} إلى رصيدك.\\nالسبب: {esc(reason)}")
-            send(chat_id,f"✅ تم رفض الطلب وإرجاع المبلغ للعميل. رقم الطلب: {esc(oid)}")
+            screen_send(chat_id,f"✅ تم رفض الطلب وإرجاع المبلغ للعميل. رقم الطلب: {esc(oid)}")
         elif result==2:
-            clear_state(uid); send(chat_id,"الطلب اتعالج بالفعل.")
+            clear_state(uid); screen_send(chat_id,"الطلب اتعالج بالفعل.")
         elif result==-4:
-            clear_state(uid); send(chat_id,"⚠️ تم إيقاف الاسترداد اليدوي لأن المزود قد يكون استلم الطلب. راجع حالة الطلب لدى BoomPay أولًا.")
+            clear_state(uid); screen_send(chat_id,"⚠️ تم إيقاف الاسترداد اليدوي لأن المزود قد يكون استلم الطلب. راجع حالة الطلب لدى BoomPay أولًا.")
         else:
-            send(chat_id,"⚠️ تعذر الرفض والاسترجاع بأمان. لم يتم اعتماد أي تغيير.")
+            screen_send(chat_id,"⚠️ تعذر الرفض والاسترجاع بأمان. لم يتم اعتماد أي تغيير.")
         return
     if step=="market_commission":
         if not redis or REDIS_DOWN:
-            send(chat_id, "⚠️ تعذر حفظ العمولة لأن قاعدة البيانات غير متاحة. لم يتم تغيير النسبة."); return
+            screen_send(chat_id, "⚠️ تعذر حفظ العمولة لأن قاعدة البيانات غير متاحة. لم يتم تغيير النسبة."); return
         if not is_admin(uid):
-            clear_state(uid); send(chat_id, "❌ انت مش أدمن."); return
+            clear_state(uid); screen_send(chat_id, "❌ انت مش أدمن."); return
         try:
             new_rate=float(text.strip().replace(",", "."))
             if not 0 <= new_rate <= 100: raise ValueError()
         except:
-            send(chat_id, "❌ النسبة غير صحيحة. ابعت رقم من 0 إلى 100، مثال 10 أو 7.5:"); return
+            screen_send(chat_id, "❌ النسبة غير صحيحة. ابعت رقم من 0 إلى 100، مثال 10 أو 7.5:"); return
         db_set("hootpay:marketplace:commission_rate", round(new_rate, 4))
         clear_state(uid)
-        send(chat_id, f"✅ تم تحديث عمولة سوق المستخدمين إلى <b>{new_rate:g}%</b>.\nالتغيير هيطبق على الطلبات الجديدة فقط.")
+        screen_send(chat_id, f"✅ تم تحديث عمولة سوق المستخدمين إلى <b>{new_rate:g}%</b>.\nالتغيير هيطبق على الطلبات الجديدة فقط.")
         return
     if step=="cat_add_name":
         new_name=text.strip()
         if find_cat(new_name, include_hidden=True):
-            send(chat_id, "❌ القسم ده موجود اصلا. اكتب اسم تاني:"); return
+            screen_send(chat_id, "❌ القسم ده موجود اصلا. اكتب اسم تاني:"); return
         dele=get_deleted_cats()
         if new_name in dele: dele.remove(new_name); save_deleted_cats(dele)
-        st["cat_name"]=new_name; st["step"]="cat_add_emoji"; save_state(uid, st); send(chat_id, "ابعت ايموجي القسم:"); return
+        st["cat_name"]=new_name; st["step"]="cat_add_emoji"; save_state(uid, st); screen_send(chat_id, "ابعت ايموجي القسم:"); return
     if step=="cat_add_emoji":
-        cc=get_custom_cats(); cc[st.get("cat_name","قسم")]=text.strip(); save_custom_cats(cc); clear_state(uid); send(chat_id, f"✅ اتضاف قسم: {esc(text.strip())} {esc(st.get('cat_name'))}"); return
+        cc=get_custom_cats(); cc[st.get("cat_name","قسم")]=text.strip(); save_custom_cats(cc); clear_state(uid); screen_send(chat_id, f"✅ اتضاف قسم: {esc(text.strip())} {esc(st.get('cat_name'))}"); return
     if step=="cat_rename":
         old=st.get("old_cat"); new=text.strip()
         if new.lower()!=old.lower() and find_cat(new, include_hidden=True):
-            send(chat_id, "❌ القسم ده موجود اصلا. اكتب اسم تاني:"); return
+            screen_send(chat_id, "❌ القسم ده موجود اصلا. اكتب اسم تاني:"); return
         prods=get_products()
         for p in prods:
             if p["cat"]==old: p["cat"]=new
@@ -9843,7 +9843,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         dele=get_deleted_cats()
         if old not in dele: dele.append(old); save_deleted_cats(dele)
         if new in dele: dele.remove(new); save_deleted_cats(dele)
-        clear_state(uid); send(chat_id, f"✅ اتعدل القسم من {esc(old)} لـ {esc(new)}"); return
+        clear_state(uid); screen_send(chat_id, f"✅ اتعدل القسم من {esc(old)} لـ {esc(new)}"); return
     if step=="cat_emoji_edit":
         cname=st.get("cat")
         cc=get_custom_cats(); cc[cname]=text.strip(); save_custom_cats(cc)
@@ -9851,239 +9851,239 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         for p in prods:
             if p["cat"]==cname: p["emoji"]=text.strip()
         save_products(prods)
-        clear_state(uid); send(chat_id, f"✅ اتعدل الايموجي بتاع قسم {esc(cname)} لـ {esc(text.strip())}"); return
+        clear_state(uid); screen_send(chat_id, f"✅ اتعدل الايموجي بتاع قسم {esc(cname)} لـ {esc(text.strip())}"); return
     if step in ("edit_price","edit_stock","edit_name","edit_desc"):
         pid=st.get("pid")
         if step=="edit_price":
             value=money_amount(text)
-            if value is None: send(chat_id, "اكتب سعرًا صحيحًا أكبر من صفر."); return
+            if value is None: screen_send(chat_id, "اكتب سعرًا صحيحًا أكبر من صفر."); return
             field="price"
         elif step=="edit_stock":
             try:
                 value=int(text.strip())
                 if value < 0: raise ValueError()
             except:
-                send(chat_id, "اكتب رقم صحيح أكبر من أو يساوي صفر"); return
+                screen_send(chat_id, "اكتب رقم صحيح أكبر من أو يساوي صفر"); return
             field="stock"
         elif step=="edit_name":
             value=text.strip()[:80]
-            if not value: send(chat_id, "الاسم مينفعش يكون فاضي"); return
+            if not value: screen_send(chat_id, "الاسم مينفعش يكون فاضي"); return
             field="name"
         else:
             value=text.strip()[:500]
             field="desc"
         result=update_product_field_atomic(pid, field, value)
         if result is None:
-            send(chat_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم تعديل المنتج."); return
+            screen_send(chat_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم تعديل المنتج."); return
         if result == -3:
-            send(chat_id, "⚠️ لا يمكن تعديل المخزون أثناء وجود طلب شراء معلق على المنتج. عالج الطلب أولاً."); return
+            screen_send(chat_id, "⚠️ لا يمكن تعديل المخزون أثناء وجود طلب شراء معلق على المنتج. عالج الطلب أولاً."); return
         if result < 0:
-            send(chat_id, "المنتج مش موجود أو التعديل غير صالح."); clear_state(uid); return
+            screen_send(chat_id, "المنتج مش موجود أو التعديل غير صالح."); clear_state(uid); return
         clear_state(uid)
-        send(chat_id, "✅ تم تعديل المنتج وحفظ التغيير بأمان.")
+        screen_send(chat_id, "✅ تم تعديل المنتج وحفظ التغيير بأمان.")
         return
     if step=="my_account_edit_desc":
         description=text.strip()[:300]
         if not description:
-            send(chat_id,"❌ الوصف لا يمكن أن يكون فارغًا. ابعت الوصف الجديد:"); return
+            screen_send(chat_id,"❌ الوصف لا يمكن أن يكون فارغًا. ابعت الوصف الجديد:"); return
         pid=str(st.get("pid",""))
         product=next((p for p in get_seller_account_products(uid) if str(p.get("id"))==pid),None)
         if not product:
-            clear_state(uid); send(chat_id,"❌ الحساب لم يعد ضمن منتجاتك. لم يتم تعديل أي شيء."); return
+            clear_state(uid); screen_send(chat_id,"❌ الحساب لم يعد ضمن منتجاتك. لم يتم تعديل أي شيء."); return
         result=update_seller_product_description_atomic(uid,pid,description)
         if result is None:
-            send(chat_id,"⚠️ قاعدة البيانات غير متاحة. لم يتم تعديل الوصف."); return
+            screen_send(chat_id,"⚠️ قاعدة البيانات غير متاحة. لم يتم تعديل الوصف."); return
         if result == -4:
-            clear_state(uid); send(chat_id,"❌ لا تملك صلاحية تعديل هذا الحساب."); return
+            clear_state(uid); screen_send(chat_id,"❌ لا تملك صلاحية تعديل هذا الحساب."); return
         if result < 0:
-            clear_state(uid); send(chat_id,"❌ تعذر تعديل الوصف. ربما تم حذف الحساب."); return
-        clear_state(uid); send(chat_id,"✅ تم تعديل وصف حسابك بنجاح. كود الحساب لم يتغير.",[[{"text":"📦 منتجاتي","callback_data":"menu_my_products"}]]); return
+            clear_state(uid); screen_send(chat_id,"❌ تعذر تعديل الوصف. ربما تم حذف الحساب."); return
+        clear_state(uid); screen_send(chat_id,"✅ تم تعديل وصف حسابك بنجاح. كود الحساب لم يتغير.",[[{"text":"📦 منتجاتي","callback_data":"menu_my_products"}]]); return
     if step=="account_manage_lookup":
         code=text.strip().upper()
         clear_state(uid)
         product=next((p for p in get_all_account_products() if str(p.get("account_code") or ("ACC-"+str(p.get("id",""))[-10:].upper())).upper()==code),None)
         if not product:
-            send(chat_id,"❌ لم يتم العثور على حساب بهذا الكود."); return
+            screen_send(chat_id,"❌ لم يتم العثور على حساب بهذا الكود."); return
         actual_code=product.get("account_code") or ("ACC-"+str(product.get("id",""))[-10:].upper())
-        send(chat_id,f"👤 <b>الحساب المطلوب</b>\\nالكود: <code>{esc(actual_code)}</code>\\nالمنصة: {esc(str(product.get('cat','')).strip())}\\nالسعر: {esc(product_price_label(product,uid))}\\nالوصف: {esc(product.get('desc',''))}",[[{"text":"✏️ تعديل الوصف","callback_data":f"account_edit:{product['id']}"}],[{"text":"🗑 حذف الحساب","callback_data":f"account_delete_confirm:{product['id']}"}]])
+        screen_send(chat_id,f"👤 <b>الحساب المطلوب</b>\\nالكود: <code>{esc(actual_code)}</code>\\nالمنصة: {esc(str(product.get('cat','')).strip())}\\nالسعر: {esc(product_price_label(product,uid))}\\nالوصف: {esc(product.get('desc',''))}",[[{"text":"✏️ تعديل الوصف","callback_data":f"account_edit:{product['id']}"}],[{"text":"🗑 حذف الحساب","callback_data":f"account_delete_confirm:{product['id']}"}]])
         return
     if step=="account_edit_desc":
         description=text.strip()[:300]
         if not description:
-            send(chat_id,"❌ الوصف لا يمكن أن يكون فارغًا. ابعت الوصف الجديد:"); return
+            screen_send(chat_id,"❌ الوصف لا يمكن أن يكون فارغًا. ابعت الوصف الجديد:"); return
         result=update_product_field_atomic(st.get("pid"),"desc",description)
         if result is None:
-            send(chat_id,"⚠️ قاعدة البيانات غير متاحة. لم يتم تعديل الوصف."); return
+            screen_send(chat_id,"⚠️ قاعدة البيانات غير متاحة. لم يتم تعديل الوصف."); return
         if result < 0:
-            clear_state(uid); send(chat_id,"الحساب غير موجود أو تعذر تعديله."); return
-        clear_state(uid); send(chat_id,"✅ تم تعديل وصف الحساب مع الاحتفاظ بكوده الثابت."); return
+            clear_state(uid); screen_send(chat_id,"الحساب غير موجود أو تعذر تعديله."); return
+        clear_state(uid); screen_send(chat_id,"✅ تم تعديل وصف الحساب مع الاحتفاظ بكوده الثابت."); return
     if step=="search_user":
         target=text.strip(); prods=[x for x in get_products() if str(x.get("seller"))==target]
         clear_state(uid)
-        if not prods: send(chat_id, f"مفيش منتجات للمستخدم {esc(target)}"); return
-        send(chat_id, f"🔍 لقيت {len(prods)} منتج للمستخدم {esc(target)}:")
+        if not prods: screen_send(chat_id, f"مفيش منتجات للمستخدم {esc(target)}"); return
+        screen_send(chat_id, f"🔍 لقيت {len(prods)} منتج للمستخدم {esc(target)}:")
         for p in prods:
-            send(chat_id, product_card(p, show_admin=True, viewer_uid=uid), [[{"text":"🗑 حذف","callback_data":f"mdel:{p['id']}"},{"text":"✏ تعديل","callback_data":f"mprod:{p['id']}"}]])
+            screen_send(chat_id, product_card(p, show_admin=True, viewer_uid=uid), [[{"text":"🗑 حذف","callback_data":f"mdel:{p['id']}"},{"text":"✏ تعديل","callback_data":f"mprod:{p['id']}"}]])
         return
     if step=="admin_min_topup":
         if not is_admin(uid):
-            clear_state(uid); send(chat_id, "❌ انت مش أدمن."); return
+            clear_state(uid); screen_send(chat_id, "❌ انت مش أدمن."); return
         currency = str(st.get("currency") or "").upper()
         if currency not in ("EGP", "USD"):
-            clear_state(uid); send(chat_id, "⚠️ إعداد العملة غير صالح."); return
+            clear_state(uid); screen_send(chat_id, "⚠️ إعداد العملة غير صالح."); return
         if not redis or REDIS_DOWN:
-            send(chat_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم تغيير الحد الأدنى."); return
+            screen_send(chat_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم تغيير الحد الأدنى."); return
         amount = valid_amount(text.strip().replace(",", "."))
         if amount is None or not save_minimum_topup(currency, amount):
-            send(chat_id, "❌ المبلغ غير صالح أو تعذر حفظه. ابعت رقمًا أكبر من صفر، بحد أقصى 1,000,000,000."); return
+            screen_send(chat_id, "❌ المبلغ غير صالح أو تعذر حفظه. ابعت رقمًا أكبر من صفر، بحد أقصى 1,000,000,000."); return
         clear_state(uid)
-        send(chat_id, f"✅ تم تحديث الحد الأدنى للشحن إلى <b>{format_currency_amount(amount, currency)}</b>.", [[{"text":"💳 إعدادات الحد الأدنى","callback_data":"admin_topup_limits"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
+        screen_send(chat_id, f"✅ تم تحديث الحد الأدنى للشحن إلى <b>{format_currency_amount(amount, currency)}</b>.", [[{"text":"💳 إعدادات الحد الأدنى","callback_data":"admin_topup_limits"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
         return
     if step=="topup_amount":
         if get_user_currency(uid) != "EGP":
-            clear_state(uid); send(chat_id, localize_telegram_payload(uid, "⚠️ وسائل الشحن الحالية متاحة لمحافظ الجنيه المصري فقط.")); return
+            clear_state(uid); screen_send(chat_id, localize_telegram_payload(uid, "⚠️ وسائل الشحن الحالية متاحة لمحافظ الجنيه المصري فقط.")); return
         amt=valid_amount(text)
         minimum=get_minimum_topup("EGP")
         if amt is None:
-            send(chat_id, localize_telegram_payload(uid, "اكتب مبلغًا صحيحًا أكبر من صفر.")); return
+            screen_send(chat_id, localize_telegram_payload(uid, "اكتب مبلغًا صحيحًا أكبر من صفر.")); return
         if amt < minimum:
-            send(chat_id, localize_telegram_payload(uid, "❌ الحد الأدنى للشحن حاليًا ") + format_currency_amount(minimum, "EGP") + ". " + localize_telegram_payload(uid, "اكتب مبلغًا مساويًا له أو أكبر.")); return
+            screen_send(chat_id, localize_telegram_payload(uid, "❌ الحد الأدنى للشحن حاليًا ") + format_currency_amount(minimum, "EGP") + ". " + localize_telegram_payload(uid, "اكتب مبلغًا مساويًا له أو أكبر.")); return
         st["amount"]=amt; st["currency"]="EGP"; st["step"]="topup_proof"; save_state(uid, st)
         num=VOD_NUMBER if st["method"]=="فودافون كاش" else ETS_NUMBER
-        send(chat_id, localize_telegram_payload(uid, "🟣 حول ") + esc(amt) + localize_telegram_payload(uid, " ج على الرقم ده:") + "\\n" + num + "\\n\\n" + localize_telegram_payload(uid, "بعد ما تحول، هتجيلك رسالة فيها رقم العملية، انسخه وابعته هنا:"))
+        screen_send(chat_id, localize_telegram_payload(uid, "🟣 حول ") + esc(amt) + localize_telegram_payload(uid, " ج على الرقم ده:") + "\\n" + num + "\\n\\n" + localize_telegram_payload(uid, "بعد ما تحول، هتجيلك رسالة فيها رقم العملية، انسخه وابعته هنا:"))
     elif step=="topup_proof":
         if get_user_currency(uid) != "EGP":
-            clear_state(uid); send(chat_id, localize_telegram_payload(uid, "⚠️ وسائل الشحن الحالية متاحة لمحافظ الجنيه المصري فقط.")); return
+            clear_state(uid); screen_send(chat_id, localize_telegram_payload(uid, "⚠️ وسائل الشحن الحالية متاحة لمحافظ الجنيه المصري فقط.")); return
         current_minimum=get_minimum_topup("EGP")
         if float(st.get("amount") or 0) < current_minimum:
             st["step"]="topup_amount"; save_state(uid, st)
-            send(chat_id, localize_telegram_payload(uid, "⚠️ تم تحديث الحد الأدنى للشحن إلى ") + format_currency_amount(current_minimum, "EGP") + ". " + localize_telegram_payload(uid, "اكتب مبلغًا جديدًا مساويًا للحد أو أكبر."))
+            screen_send(chat_id, localize_telegram_payload(uid, "⚠️ تم تحديث الحد الأدنى للشحن إلى ") + format_currency_amount(current_minimum, "EGP") + ". " + localize_telegram_payload(uid, "اكتب مبلغًا جديدًا مساويًا للحد أو أكبر."))
             return
         item={"oid":uuid.uuid4().hex[:16],"uid":uid,"amount":st["amount"],"currency":st.get("currency","EGP"),"method":st["method"],"proof":text[:100]}
         if not submit_topup_atomic(item):
-            send(chat_id, localize_telegram_payload(uid, "⚠️ طلب الشحن ده موجود بالفعل وفي انتظار المراجعة، أو تعذر الاتصال بقاعدة البيانات. راجع طلباتك قبل إعادة الإرسال."))
+            screen_send(chat_id, localize_telegram_payload(uid, "⚠️ طلب الشحن ده موجود بالفعل وفي انتظار المراجعة، أو تعذر الاتصال بقاعدة البيانات. راجع طلباتك قبل إعادة الإرسال."))
             return
         clear_state(uid)
-        send(chat_id, localize_telegram_payload(uid, "⏳ اتبعت للأدمن وفي انتظار التأكيد.") + "\\n\\n" + localize_telegram_payload(uid, "لو مستعجل تواصل مع الدعم: ") + SUPPORT)
+        screen_send(chat_id, localize_telegram_payload(uid, "⏳ اتبعت للأدمن وفي انتظار التأكيد.") + "\\n\\n" + localize_telegram_payload(uid, "لو مستعجل تواصل مع الدعم: ") + SUPPORT)
         send(ADMIN_ID, f"💰 شحن جديد\\n🆔 <b>ID المستخدم:</b> <code>{esc(uid)}</code>\\nالمبلغ: {esc(st['amount'])} ج\\nالطريقة: {esc(st['method'])}\\nإثبات: {esc(text[:100])}")
     elif step=="sell_platform":
         found=find_cat(text, include_hidden=False)
         if not found:
             cats=[str(category).strip() for category in get_all_cats()]
-            send(chat_id, localize_telegram_payload(uid, "❌ مش لاقي قسم للمنصة دي.") + "\\n\\n"
+            screen_send(chat_id, localize_telegram_payload(uid, "❌ مش لاقي قسم للمنصة دي.") + "\\n\\n"
                  + localize_telegram_payload(uid, "اكتب اسم منصة موجودة من الأقسام المتاحة:") + " "
                  + esc(", ".join(cats)) + "\\n\\n"
                  + localize_telegram_payload(uid, "<b>1/6 - الحساب تابع لأي منصة؟</b>"))
             return
         st["platform"]=found; st["step"]="sell_username"; save_state(uid, st)
-        send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n" + localize_telegram_payload(uid, "<b>2/6 - اليوزر أو الإيميل؟</b>"))
+        screen_send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n" + localize_telegram_payload(uid, "<b>2/6 - اليوزر أو الإيميل؟</b>"))
     elif step=="sell_username":
         username=text.strip()
         if not username:
-            send(chat_id, localize_telegram_payload(uid, "❌ اسم المستخدم أو الإيميل مطلوب. ابعته مرة تانية."))
+            screen_send(chat_id, localize_telegram_payload(uid, "❌ اسم المستخدم أو الإيميل مطلوب. ابعته مرة تانية."))
             return
         st["username"]=username[:100]; st["step"]="sell_password"; save_state(uid, st)
-        send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n" + localize_telegram_payload(uid, "<b>3/6 - الباسورد؟</b>"))
+        screen_send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n" + localize_telegram_payload(uid, "<b>3/6 - الباسورد؟</b>"))
     elif step=="sell_password":
         password=text.strip()
         if not password:
-            send(chat_id, localize_telegram_payload(uid, "❌ كلمة المرور مطلوبة. ابعتها مرة تانية."))
+            screen_send(chat_id, localize_telegram_payload(uid, "❌ كلمة المرور مطلوبة. ابعتها مرة تانية."))
             return
         st["password"]=password[:100]; st["step"]="sell_recovery"; save_state(uid, st)
-        send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n"
+        screen_send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n"
              + localize_telegram_payload(uid, "<b>4/6 - إيميل الريكفري أو 2FA؟</b>") + "\\n"
              + localize_telegram_payload(uid, "لو مفيش اكتب: مفيش"))
     elif step=="sell_recovery":
         st["recovery"]=text.strip()[:100]; st["step"]="sell_price"; save_state(uid, st)
         currency_label=esc(get_user_currency(uid) or localize_telegram_payload(uid, "غير متاح"))
-        send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n"
+        screen_send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n"
              + localize_telegram_payload(uid, "<b>5/6 - السعر بعملة محفظتك؟</b>") + f" ({currency_label})")
     elif step=="sell_price":
         price=money_amount(text)
         if price is None:
-            send(chat_id, localize_telegram_payload(uid, "اكتب سعرًا صحيحًا أكبر من صفر.")); return
+            screen_send(chat_id, localize_telegram_payload(uid, "اكتب سعرًا صحيحًا أكبر من صفر.")); return
         st["price"]=price; st["step"]="sell_desc"; save_state(uid, st)
         currency_label=esc(get_user_currency(uid) or localize_telegram_payload(uid, "غير متاح"))
-        send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n"
+        screen_send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n"
              + localize_telegram_payload(uid, "السعر بعملة محفظتك: ") + currency_label + "\\n"
              + localize_telegram_payload(uid, "<b>6/6 - وصف الحساب؟</b>") + "\\n"
              + localize_telegram_payload(uid, "⚠️ اكتب وصفًا عامًا فقط، ولا تضع أي بيانات دخول أو استرداد لأنها ستظهر للمشترين."))
     elif step=="sell_desc":
         if not can_user_sell(uid) or not get_user_currency(uid):
-            clear_state(uid); send(chat_id, localize_telegram_payload(uid, "⚠️ لم يعد حسابك مؤهلًا للبيع أو تعذر تحديد عملة محفظتك.")); return
+            clear_state(uid); screen_send(chat_id, localize_telegram_payload(uid, "⚠️ لم يعد حسابك مؤهلًا للبيع أو تعذر تحديد عملة محفظتك.")); return
         st["desc"]=text.strip()[:300]
         item={"oid":uuid.uuid4().hex[:16],"uid":uid,"platform":st.get("platform",""),"username":st.get("username",""),"password":st.get("password",""),"recovery":st.get("recovery",""),"price":st.get("price",100),"price_currency":get_user_currency(uid),"desc":st.get("desc","")}
         sell_result=submit_pending_sell_atomic(item)
         if sell_result != 1:
             if sell_result == -1:
-                send(chat_id, localize_telegram_payload(uid, "⚠️ الحساب ده موجود بالفعل في طلب بيع معلق أو في المتجر. مينفعش تعرض نفس الحساب للبيع مرتين."))
+                screen_send(chat_id, localize_telegram_payload(uid, "⚠️ الحساب ده موجود بالفعل في طلب بيع معلق أو في المتجر. مينفعش تعرض نفس الحساب للبيع مرتين."))
             elif sell_result == -3:
-                send(chat_id, localize_telegram_payload(uid, "⚠️ إعداد تشفير بيانات الحساب غير جاهز. لم يتم حفظ بياناتك؛ تواصل مع الدعم."))
+                screen_send(chat_id, localize_telegram_payload(uid, "⚠️ إعداد تشفير بيانات الحساب غير جاهز. لم يتم حفظ بياناتك؛ تواصل مع الدعم."))
             else:
-                send(chat_id, localize_telegram_payload(uid, "⚠️ تعذر حفظ طلب البيع بأمان بسبب مشكلة في قاعدة البيانات. لم يتم إرسال الطلب؛ حاول مرة أخرى لاحقًا."))
+                screen_send(chat_id, localize_telegram_payload(uid, "⚠️ تعذر حفظ طلب البيع بأمان بسبب مشكلة في قاعدة البيانات. لم يتم إرسال الطلب؛ حاول مرة أخرى لاحقًا."))
             return
         clear_state(uid)
-        send(chat_id, localize_telegram_payload(uid, "⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>") + "\\n"
+        screen_send(chat_id, localize_telegram_payload(uid, "⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>") + "\\n"
              + localize_telegram_payload(uid, "⚠ غير الباسورد بعد البيع، ومتشاركش باسوردك الحقيقي في أي مكان تاني."))
         send(ADMIN_ID, f"💸 <b>طلب بيع حساب جديد في انتظار المراجعة</b>\\n🆔 <b>ID البائع:</b> <code>{esc(uid)}</code>\\nالمنصة: {esc(st.get('platform',''))}\\nالسعر: {esc(format_currency_amount(st.get('price',0),get_user_currency(uid) or 'EGP'))}\\nالبائع: {esc(uid)}\\nافتح قسم البيع المعلق من لوحة الأدمن لمراجعة البيانات المشفرة.")
     elif step=="withdraw_amount":
         raw_amount=text.strip()
         if not raw_amount.isdecimal():
-            send(chat_id, localize_telegram_payload(uid, "❌ اكتب مبلغًا صحيحًا بدون كسور، وبداية من 100 جنيه.")); return
+            screen_send(chat_id, localize_telegram_payload(uid, "❌ اكتب مبلغًا صحيحًا بدون كسور، وبداية من 100 جنيه.")); return
         amt=int(raw_amount)
         if amt < 100 or amt % 100 != 0:
-            send(chat_id, localize_telegram_payload(uid, "❌ الحد الأدنى للسحب 100 جنيه، ومبلغ السحب لازم يكون من مضاعفات 100 فقط: 100 أو 200 أو 300 وهكذا.")); return
+            screen_send(chat_id, localize_telegram_payload(uid, "❌ الحد الأدنى للسحب 100 جنيه، ومبلغ السحب لازم يكون من مضاعفات 100 فقط: 100 أو 200 أو 300 وهكذا.")); return
         if not redis or REDIS_DOWN:
-            send(chat_id, localize_telegram_payload(uid, "⚠️ السحب متوقف مؤقتًا لحماية رصيدك بسبب عدم اتصال قاعدة البيانات."))
+            screen_send(chat_id, localize_telegram_payload(uid, "⚠️ السحب متوقف مؤقتًا لحماية رصيدك بسبب عدم اتصال قاعدة البيانات."))
             return
         u=get_user(uid)
         if amt>u["earnings"]:
-            send(chat_id, localize_telegram_payload(uid, "❌ أرباحك المتاحة ") + esc(format_currency_amount(u["earnings"],get_user_currency(uid) or "EGP")) + localize_telegram_payload(uid, " بس.")); return
+            screen_send(chat_id, localize_telegram_payload(uid, "❌ أرباحك المتاحة ") + esc(format_currency_amount(u["earnings"],get_user_currency(uid) or "EGP")) + localize_telegram_payload(uid, " بس.")); return
         st["amount"]=amt; st["step"]="withdraw_method"; save_state(uid, st)
-        send(chat_id, localize_telegram_payload(uid, "اكتب فودافون أو اتصالات:"))
+        screen_send(chat_id, localize_telegram_payload(uid, "اكتب فودافون أو اتصالات:"))
     elif step=="withdraw_method":
         method=text.strip()[:20]
         if method not in ("فودافون","اتصالات","فودافون كاش","اتصالات كاش"):
-            send(chat_id, localize_telegram_payload(uid, "اكتب فودافون أو اتصالات."))
+            screen_send(chat_id, localize_telegram_payload(uid, "اكتب فودافون أو اتصالات."))
             return
         st["method"]=method; st["step"]="withdraw_number"; save_state(uid, st)
-        send(chat_id, localize_telegram_payload(uid, "ابعت رقم الكاش:"))
+        screen_send(chat_id, localize_telegram_payload(uid, "ابعت رقم الكاش:"))
     elif step=="withdraw_number":
         if not can_access_withdrawal(uid) or get_user_currency(uid) != "EGP":
-            clear_state(uid); send(chat_id, "⚠️ لم يعد حسابك مؤهلًا للسحب أو أن وسيلة السحب بعملتك غير متاحة حاليًا."); return
+            clear_state(uid); screen_send(chat_id, "⚠️ لم يعد حسابك مؤهلًا للسحب أو أن وسيلة السحب بعملتك غير متاحة حاليًا."); return
         item={"oid":uuid.uuid4().hex[:16],"uid":uid,"amount":st["amount"],"method":st["method"],"number":text.strip()[:20]}
         ok,error=submit_withdraw_atomic(item)
         if not ok:
             if error=="duplicate":
-                send(chat_id,"⏳ عندك بالفعل طلب سحب مطابق في انتظار المراجعة. لم يتم خصم أي مبلغ إضافي.")
+                screen_send(chat_id,"⏳ عندك بالفعل طلب سحب مطابق في انتظار المراجعة. لم يتم خصم أي مبلغ إضافي.")
             elif error=="scope":
-                send(chat_id,"⚠️ نطاق السحب الحالي لا يسمح لحسابك بإرسال طلب سحب.")
+                screen_send(chat_id,"⚠️ نطاق السحب الحالي لا يسمح لحسابك بإرسال طلب سحب.")
             elif error=="currency":
-                send(chat_id,"🌍 السحب بهذه العملة غير مدعوم حاليًا. لم يتم خصم أي مبلغ.")
+                screen_send(chat_id,"🌍 السحب بهذه العملة غير مدعوم حاليًا. لم يتم خصم أي مبلغ.")
             else:
-                send(chat_id,"❌ رصيد الأرباح المتاح لم يعد كافيًا، أو تعذر الاتصال بقاعدة البيانات. لم يتم إرسال طلب السحب.")
+                screen_send(chat_id,"❌ رصيد الأرباح المتاح لم يعد كافيًا، أو تعذر الاتصال بقاعدة البيانات. لم يتم إرسال طلب السحب.")
             return
         clear_state(uid)
-        send(chat_id, "⏳ اتبعت للأدمن وتم حجز المبلغ من أرباحك.")
+        screen_send(chat_id, "⏳ اتبعت للأدمن وتم حجز المبلغ من أرباحك.")
         send(ADMIN_ID, f"🏧 سحب\n🆔 <b>ID المستخدم:</b> <code>{esc(uid)}</code>\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nالرقم: {esc(text.strip()[:20])}")
-    elif step=="add_name": st["name"]=text.strip()[:80]; st["step"]="add_cat"; save_state(uid, st); send(chat_id, "ابعت اسم القسم بالانجليزي؟ مثال: TikTok"); return
+    elif step=="add_name": st["name"]=text.strip()[:80]; st["step"]="add_cat"; save_state(uid, st); screen_send(chat_id, "ابعت اسم القسم بالانجليزي؟ مثال: TikTok"); return
     elif step=="add_cat":
         found=find_cat(text, include_hidden=True)
         if not found:
-            send(chat_id, "❌ مفيش قسم اسمه كدا. اعمل القسم الاول من إدارة الأقسام في لوحة الأدمن، بعدين ارجع ضيف المنتج."); return
-        st["cat"]=found; st["step"]="add_price"; save_state(uid, st); send(chat_id, "ابعت السعر:")
+            screen_send(chat_id, "❌ مفيش قسم اسمه كدا. اعمل القسم الاول من إدارة الأقسام في لوحة الأدمن، بعدين ارجع ضيف المنتج."); return
+        st["cat"]=found; st["step"]="add_price"; save_state(uid, st); screen_send(chat_id, "ابعت السعر:")
     elif step=="add_price":
         v=money_amount(text)
-        if v is None: send(chat_id, "اكتب سعرًا صحيحًا أكبر من صفر."); return
-        st["price"]=v; st["step"]="add_stock"; save_state(uid, st); send(chat_id, "ابعت المخزون:")
+        if v is None: screen_send(chat_id, "اكتب سعرًا صحيحًا أكبر من صفر."); return
+        st["price"]=v; st["step"]="add_stock"; save_state(uid, st); screen_send(chat_id, "ابعت المخزون:")
     elif step=="add_stock":
         v=valid_amount(text)
-        if v is None: send(chat_id, "اكتب رقم أكبر من صفر"); return
-        st["stock"]=int(v); st["step"]="add_desc"; save_state(uid, st); send(chat_id, "ابعت الوصف:")
+        if v is None: screen_send(chat_id, "اكتب رقم أكبر من صفر"); return
+        st["stock"]=int(v); st["step"]="add_desc"; save_state(uid, st); screen_send(chat_id, "ابعت الوصف:")
     elif step=="add_desc":
         nid="p"+uuid.uuid4().hex[:12]; cat=find_cat(st.get("cat",""), include_hidden=True) or st.get("cat","【entity-Canva¦canonical_name=Canva】")
         product={"id":nid,"name":st["name"],"cat":cat,"price":st["price"],"price_currency":"EGP","stock":st["stock"],"desc":text.strip()[:500],"emoji":cat_emoji(cat),"seller":None}
         if not add_product_atomic(product):
-            send(chat_id, "⚠️ تعذر حفظ المنتج في قاعدة البيانات. لم تتم إضافته؛ حاول مرة أخرى.")
+            screen_send(chat_id, "⚠️ تعذر حفظ المنتج في قاعدة البيانات. لم تتم إضافته؛ حاول مرة أخرى.")
             return
-        clear_state(uid); send(chat_id, f"✅ اتحفظت: {esc(st['name'])} - {esc(st['price'])} ج في قسم {esc(cat)}")
+        clear_state(uid); screen_send(chat_id, f"✅ اتحفظت: {esc(st['name'])} - {esc(st['price'])} ج في قسم {esc(cat)}")
