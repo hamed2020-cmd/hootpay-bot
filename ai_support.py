@@ -144,7 +144,7 @@ SUPPORT_BUTTONS = {
 END_BUTTONS = {value["end"] for value in TEXTS.values()} | {"إنهاء المحادثة", "End chat", "Terminer la conversation", "Chat beenden", "Finalizar chat", "Sohbeti bitir", "Encerrar conversa", "Завершить чат"}
 
 MAIN_MENU_FALLBACKS = {
-    "🏠 القائمة", "القائمة", "💰 الرصيد", "الرصيد", "🔔 إشعاراتي", "👤 الحسابات",
+    "🏠 القائمة", "القائمة", "💰 الرصيد", "الرصيد", "🔔 إشعاراتي", "🛍 متجر الحسابات", "👤 الحسابات",
     "الحسابات", "📦 منتجاتي", "منتجاتي", "📋 طلباتي", "طلباتي", "👤 حسابي",
     "حسابي", "💸 بيع", "بيع", "➕ شحن", "شحن", "🏧 سحب", "سحب",
     "⬅ القائمة الرئيسية", "القائمة الرئيسية", "/start", "/admin", "/cancel",
