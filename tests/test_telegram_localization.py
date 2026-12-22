@@ -131,6 +131,52 @@ class TelegramLocalizationTests(unittest.TestCase):
         with patch.object(bot, "get_user", return_value={"telegram_language_code": "en"}):
             self.assertEqual(bot.localize_telegram_payload("123", description), description)
 
+
+    def test_boompay_duration_localizes_permanent_and_arabic_day_spellings(self):
+        expected = {
+            "en": ("Permanent", "3 days"),
+            "fr": ("Permanent", "3 jours"),
+            "de": ("Dauerhaft", "3 Tage"),
+            "es": ("Permanente", "3 días"),
+            "tr": ("Kalıcı", "3 gün"),
+            "pt": ("Permanente", "3 dias"),
+            "ru": ("Постоянно", "3 дней"),
+        }
+        for language, values in expected.items():
+            with self.subTest(language=language), patch.object(
+                bot, "get_user", return_value={"telegram_language_code": language}
+            ):
+                self.assertEqual(bot.localize_boompay_duration("123", "دائم"), values[0])
+                self.assertEqual(bot.localize_boompay_duration("123", "3 ايام"), values[1])
+
+    def test_muse_product_content_is_localized_line_by_line(self):
+        description = (
+            "حساب Muse جاهز للاستخدام يحتوي على 30 مليار توكن.\n"
+            "✅ 30 مليار توكن\n"
+            "✅ تم إنشاء الحساب يدويًا\n"
+            "✅ الحساب مستقر\n"
+            "✅ جاهز للدخول والاستخدام\n"
+            "✅ يتم تسليم بيانات الحساب بعد الشراء\n\n"
+            "🛡 الضمان\n\n"
+            "ضمان لمدة 3 أيام من وقت التسليم.\n"
+            "الضمان يشمل عمل الحساب ووجود الرصيد المعلن خلال فترة الضمان.\n"
+            "بعد انتهاء مدة الضمان لا يوجد استبدال أو استرجاع."
+        )
+        with patch.object(bot, "get_user", return_value={"telegram_language_code": "fr"}):
+            translated = bot.localize_boompay_content("123", description)
+            title = bot.localize_boompay_content("123", "حساب Muse جاهز — 30 مليار توكن")
+        self.assertIn("Compte Muse prêt à l’emploi", translated)
+        self.assertIn("30 milliards de jetons", translated)
+        self.assertIn("Une garantie de 3 jours", translated)
+        self.assertIn("Aucun remplacement ni remboursement", translated)
+        self.assertIn("Compte Muse prêt — 30 milliards de jetons", title)
+        self.assertNotIn("الحساب مستقر", translated)
+
+    def test_unknown_provider_description_remains_unchanged(self):
+        description = "وصف عربي غير موجود في قاموس الترجمة"
+        with patch.object(bot, "get_user", return_value={"telegram_language_code": "en"}):
+            self.assertEqual(bot.localize_boompay_content("123", description), description)
+
     def test_country_confirmation_webapp_contains_supported_locales(self):
         page = bot.country_confirmation_page()
         self.assertIn('id="pageTitle"', page)
