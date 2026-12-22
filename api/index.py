@@ -1236,7 +1236,7 @@ def canonicalize_bottom_menu_text(uid, text):
                     return canonical
     # Notification buttons append an unread count, even when a partial translation
     # map is supplied by a caller or test.
-    if re.fullmatch(r"🔔 (?:Notifications|إشعاراتي)\\s*\\([0-9]+\\)", value):
+    if re.fullmatch(r"🔔 (?:Notifications|إشعاراتي)\s*\([0-9]+\)", value):
         return "🔔 إشعاراتي"
     aliases = {
         "/menu": "🏠 القائمة", "/home": "🏠 القائمة",
