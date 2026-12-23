@@ -106,6 +106,8 @@ class BinancePayClientTests(unittest.TestCase):
             ({"currency": "BNB"}, "currency_mismatch"),
             ({"receiverInfo": {"accountId": "111"}}, "recipient_mismatch"),
             ({"status": "FAILED"}, "transaction_not_successful"),
+            ({"status": 0}, "transaction_not_successful"),
+            ({"orderStatus": "PENDING"}, "transaction_not_successful"),
             ({"transactionTime": now - 1200000}, "transaction_time_out_of_range"),
         ):
             record = dict(base)
