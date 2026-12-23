@@ -462,20 +462,36 @@ def verify_and_credit_binance_topup(uid, order_id):
 def send_binance_payment_qr(chat_id, pending):
     currency = str(pending.get("wallet_currency") or "")
     usdt = str(pending.get("expected_amount") or "")
-    fx_line = ("سعر التحويل المحفوظ: " + esc(pending.get("fx_rate", "")) + " EGP/USD\n") if currency == "EGP" else "سعر التحويل: 1 USD = 1 USDT\n"
-    caption = (
-        "TopReach:\n"
-        "🟡 <b>Binance Pay</b>\n"
-        "امسح الكود من تطبيق Binance لإتمام الدفع.\n"
-        "👤 الحساب: <code>" + esc(BINANCE_PAY_RECIPIENT_NAME) + "</code>\n"
-        "أو إرسال على\n"
-        "🔑 UID: <code>" + esc(BINANCE_PAY_RECIPIENT_ID) + "</code>\n"
-        "💱 عملة محفظتك: <b>" + esc(currency) + "</b>\n"
-        + fx_line + "\n"
-        "تأكد من بيانات الدفع والمبلغ داخل تطبيق Binance قبل التأكيد.\n\n"
-        "حوّل مبلغ <b>" + esc(usdt) + " USDT</b> بالضبط إلى حساب Binance الظاهر في صورة QR وتفاصيل الدفع بالأعلى.\n\n"
-        "بعد اكتمال التحويل، ابعت <b>Order ID</b> الظاهر في تفاصيل العملية داخل Binance."
-    )
+    if telegram_language(chat_id) == "ar":
+        fx_line = ("سعر التحويل المحفوظ: " + esc(pending.get("fx_rate", "")) + " EGP/USD\\n") if currency == "EGP" else "سعر التحويل: 1 USD = 1 USDT\\n"
+        caption = (
+            "TopReach:\\n"
+            "🟡 <b>Binance Pay</b>\\n"
+            "امسح الكود من تطبيق Binance لإتمام الدفع.\\n"
+            "👤 الحساب: <code>" + esc(BINANCE_PAY_RECIPIENT_NAME) + "</code>\\n"
+            "أو إرسال على\\n"
+            "🔑 UID: <code>" + esc(BINANCE_PAY_RECIPIENT_ID) + "</code>\\n"
+            "💱 عملة محفظتك: <b>" + esc(currency) + "</b>\\n"
+            + fx_line + "\\n"
+            "تأكد من بيانات الدفع والمبلغ داخل تطبيق Binance قبل التأكيد.\\n\\n"
+            "حوّل مبلغ <b>" + esc(usdt) + " USDT</b> بالضبط إلى حساب Binance الظاهر في صورة QR وتفاصيل الدفع بالأعلى.\\n\\n"
+            "بعد اكتمال التحويل، ابعت <b>Order ID</b> الظاهر في تفاصيل العملية داخل Binance."
+        )
+    else:
+        fx_line = ("Saved exchange rate: " + esc(pending.get("fx_rate", "")) + " EGP/USD\\n") if currency == "EGP" else "Exchange rate: 1 USD = 1 USDT\\n"
+        caption = (
+            "TopReach:\\n"
+            "🟡 <b>Binance Pay</b>\\n"
+            "Scan this QR code with the Binance app to complete payment.\\n"
+            "👤 Account: <code>" + esc(BINANCE_PAY_RECIPIENT_NAME) + "</code>\\n"
+            "Or send to\\n"
+            "🔑 UID: <code>" + esc(BINANCE_PAY_RECIPIENT_ID) + "</code>\\n"
+            "💱 Wallet currency: <b>" + esc(currency) + "</b>\\n"
+            + fx_line + "\\n"
+            "Check the payment details and amount in Binance before confirming.\\n\\n"
+            "Send exactly <b>" + esc(usdt) + " USDT</b> to the Binance account shown in the QR code above.\\n\\n"
+            "After the transfer, send the <b>Order ID</b> shown in your Binance transaction details."
+        )
     qr_url = "https://api.qrserver.com/v1/create-qr-code/?size=800x800&format=png&data=" + quote(BINANCE_PAY_DEEP_LINK, safe="")
     try:
         response = requests.post(
@@ -530,7 +546,9 @@ def handle_binance_topup_amount(uid, chat_id, text):
     save_state(uid, {"step": "binance_topup_order_id", "payment_request_id": pending["request_id"]})
     screen_send(
         chat_id,
-        localize_telegram_payload(uid, "بعد إتمام التحويل، ابعت Order ID الظاهر في تفاصيل العملية داخل Binance. لم يتم إضافة الرصيد بعد."),
+        ("بعد إتمام التحويل، ابعت Order ID الظاهر في تفاصيل العملية داخل Binance. لم يتم إضافة الرصيد بعد."
+         if telegram_language(uid) == "ar" else
+         "After payment, send the Order ID shown in your Binance transaction details. No balance is added before verification."),
     )
 
 
@@ -5917,8 +5935,13 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ إعداد Binance API غير مكتمل. لم يبدأ أي طلب دفع."); return
         wallet_currency = get_user_currency(uid)
         save_state(uid, {"step":"binance_topup_amount"})
-        prompt = "اكتب المبلغ بالجنيه المصري (EGP) الذي تريد إضافته إلى محفظتك:" if wallet_currency == "EGP" else "اكتب المبلغ بالدولار الأمريكي (USD) الذي تريد إضافته إلى محفظتك:"
-        edit(chat_id, msg_id, "🟡 <b>شحن عبر Binance</b>\n\n" + prompt)
+        if telegram_language(uid) == "ar":
+            prompt = "اكتب المبلغ بالجنيه المصري (EGP) الذي تريد إضافته إلى محفظتك:" if wallet_currency == "EGP" else "اكتب المبلغ بالدولار الأمريكي (USD) الذي تريد إضافته إلى محفظتك:"
+            title = "🟡 <b>شحن عبر Binance</b>"
+        else:
+            prompt = "Enter the amount in EGP you want to add to your wallet:" if wallet_currency == "EGP" else "Enter the amount in USD you want to add to your wallet:"
+            title = "🟡 <b>Top up via Binance</b>"
+        edit(chat_id, msg_id, title + "\n\n" + prompt)
     elif data in ("topup_vod","topup_ets"):
         if get_user_currency(uid) != "EGP":
             edit(chat_id, msg_id, "⚠️ وسائل الشحن دي متاحة لمحافظ الجنيه المصري فقط."); return
@@ -10755,8 +10778,13 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ إعداد Binance API غير مكتمل. لم يبدأ أي طلب دفع."); return
         wallet_currency = get_user_currency(uid)
         save_state(uid, {"step":"binance_topup_amount"})
-        prompt = "اكتب المبلغ بالجنيه المصري (EGP) الذي تريد إضافته إلى محفظتك:" if wallet_currency == "EGP" else "اكتب المبلغ بالدولار الأمريكي (USD) الذي تريد إضافته إلى محفظتك:"
-        edit(chat_id, msg_id, "🟡 <b>شحن عبر Binance</b>\n\n" + prompt)
+        if telegram_language(uid) == "ar":
+            prompt = "اكتب المبلغ بالجنيه المصري (EGP) الذي تريد إضافته إلى محفظتك:" if wallet_currency == "EGP" else "اكتب المبلغ بالدولار الأمريكي (USD) الذي تريد إضافته إلى محفظتك:"
+            title = "🟡 <b>شحن عبر Binance</b>"
+        else:
+            prompt = "Enter the amount in EGP you want to add to your wallet:" if wallet_currency == "EGP" else "Enter the amount in USD you want to add to your wallet:"
+            title = "🟡 <b>Top up via Binance</b>"
+        edit(chat_id, msg_id, title + "\n\n" + prompt)
     elif data in ("topup_vod","topup_ets"):
         if get_user_currency(uid) != "EGP":
             edit(chat_id, msg_id, "⚠️ وسائل الشحن دي متاحة لمحافظ الجنيه المصري فقط."); return
