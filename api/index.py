@@ -1008,7 +1008,7 @@ def sha7nawy_webhook():
         return jsonify({"ok": False, "error": "credit_failed"}), 503
     if code == 1:
         try:
-            send(pending["uid"], "✅ تم تأكيد الدفع عبر شحناوي جيت وإضافة " + format_currency_amount(expected["amount"], "EGP") + " إلى رصيدك.")
+            send(pending["uid"], "✅ تم تأكيد الدفع عبر شحناوي جيت وإضافة " + format_currency_amount(pending.get("wallet_amount", pending.get("amount", 0)), "EGP") + " إلى رصيدك.")
         except Exception:
             pass
         return jsonify({"ok": True, "credited": True}), 200
@@ -11537,6 +11537,10 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         save_state(uid, {"step":"withdraw_amount"}); screen_send(chat_id, "🏧 اكتب المبلغ:"); return
     if text in ("🆘 الدعم","الدعم"): screen_send(chat_id, localize_telegram_payload(uid, "🆘 الدعم: ") + SUPPORT); return
     st=get_state(uid); step=st.get("step")
+    if step in ("sha7nawy_amount", "sha7nawy_phone") and text.strip().lower() in ("cancel", "/cancel", "الغاء", "إلغاء"):
+        clear_state(uid)
+        screen_send(chat_id, "❌ تم إلغاء طلب الشحن. لم يتم إنشاء أي عملية دفع.")
+        return
     if step in ("sell_username","sell_password","sell_recovery") and message_id:
         telegram_delete_message(chat_id,message_id)
     if step and step.startswith("sell_") and st.get("_seller_credentials_error"):
