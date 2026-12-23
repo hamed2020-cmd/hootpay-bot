@@ -105,6 +105,21 @@ class BinancePayRedisIntegrationTests(unittest.TestCase):
         self.assertEqual(self.credit(), -4)
         self.assertEqual(json.loads(self.client.get(self.user_key))["topup"], 10.0)
 
+    def test_expired_request_cleanup_only_deletes_the_matching_request(self):
+        replacement = dict(self.pending, request_id=uuid4().hex)
+        self.client.set(self.pending_key, json.dumps(replacement))
+        self.assertEqual(self.client.eval(
+            bot.BINANCE_TOPUP_EXPIRE_LUA, 2,
+            self.pending_key, self.state_key, self.request_id,
+        ), 0)
+        self.assertIsNotNone(self.client.get(self.pending_key))
+        self.assertEqual(self.client.eval(
+            bot.BINANCE_TOPUP_EXPIRE_LUA, 2,
+            self.pending_key, self.state_key, replacement["request_id"],
+        ), 1)
+        self.assertIsNone(self.client.get(self.pending_key))
+        self.assertIsNone(self.client.get(self.state_key))
+
     def test_pending_creation_uses_atomic_set_nx(self):
         pending = json.dumps(self.pending)
         state = json.dumps({"step": "binance_topup_order_id"})
