@@ -5598,7 +5598,21 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data=="menu_topup":
         if get_user_currency(uid) != "EGP":
             edit(chat_id, msg_id, "🌍 شحن المحافظ بالدولار غير متاح حاليًا؛ لم يتم عرض وسائل شحن مصرية على حسابك."); return
-        edit(chat_id, msg_id, "➕ <b>شحن رصيد بالجنيه المصري</b>", [[{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}]])
+        topup_kb = [[{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}]]
+        if BINANCE_PAY_RECIPIENT_ID:
+            topup_kb.append([{"text":"🟡 Binance Pay","callback_data":"topup_binance"}])
+        edit(chat_id, msg_id, "➕ <b>شحن رصيد بالجنيه المصري</b>", topup_kb)
+    elif data=="topup_binance":
+        if chat_type != "private":
+            edit(chat_id, msg_id, "🔒 شحن Binance Pay متاح في المحادثة الخاصة فقط."); return
+        if get_user_currency(uid) != "EGP":
+            edit(chat_id, msg_id, "⚠️ Binance Pay متاح لمحافظ الجنيه المصري المؤكدة فقط."); return
+        if not BINANCE_PAY_RECIPIENT_ID:
+            edit(chat_id, msg_id, "⚠️ إعداد مستلم Binance Pay غير مكتمل."); return
+        if not BinancePayClient().configured:
+            edit(chat_id, msg_id, "⚠️ إعداد Binance API غير مكتمل. لم يبدأ أي طلب دفع."); return
+        save_state(uid, {"step":"binance_topup_amount"})
+        edit(chat_id, msg_id, "🟡 <b>شحن عبر Binance Pay</b>\\n\\nاكتب المبلغ بالجنيه المصري الذي تريد إضافته إلى محفظتك:")
     elif data in ("topup_vod","topup_ets"):
         if get_user_currency(uid) != "EGP":
             edit(chat_id, msg_id, "⚠️ وسائل الشحن دي متاحة لمحافظ الجنيه المصري فقط."); return
@@ -6109,6 +6123,16 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             send(chat_id, "❌ المبلغ غير صالح أو تعذر حفظه. ابعت رقمًا أكبر من صفر، بحد أقصى 1,000,000,000."); return
         clear_state(uid)
         send(chat_id, f"✅ تم تحديث الحد الأدنى للشحن إلى <b>{format_currency_amount(amount, currency)}</b>.", [[{"text":"💳 إعدادات الحد الأدنى","callback_data":"admin_topup_limits"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
+        return
+    if step=="binance_topup_amount":
+        if chat_type != "private" or get_user_currency(uid) != "EGP":
+            clear_state(uid); screen_send(chat_id, "⚠️ شحن Binance Pay متاح في المحادثة الخاصة لمحافظ الجنيه المصري فقط."); return
+        handle_binance_topup_amount(uid, chat_id, text)
+        return
+    if step=="binance_topup_order_id":
+        if chat_type != "private":
+            clear_state(uid); screen_send(chat_id, "🔒 إرسال Order ID متاح في المحادثة الخاصة فقط."); return
+        handle_binance_topup_order_id(uid, chat_id, text)
         return
     if step=="topup_amount":
         if get_user_currency(uid) != "EGP":
@@ -10633,7 +10657,10 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     if text in ("➕ شحن","شحن"):
         if get_user_currency(uid) != "EGP":
             screen_send(chat_id, "🌍 وسائل الشحن بالدولار غير متاحة حاليًا. لن يتم عرض وسائل دفع مصرية لحسابك."); return
-        screen_send(chat_id, "➕ <b>شحن رصيد بالجنيه المصري</b>", [[{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}]]); return
+        topup_kb = [[{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}]]
+        if BINANCE_PAY_RECIPIENT_ID:
+            topup_kb.append([{"text":"🟡 Binance Pay","callback_data":"topup_binance"}])
+        screen_send(chat_id, "➕ <b>شحن رصيد بالجنيه المصري</b>", topup_kb); return
     if text in ("🏧 سحب","سحب"):
         if not can_access_withdrawal(uid): screen_send(chat_id, "🇪🇬 السحب متاح للمصريين فقط حسب إعدادات الإدارة الحالية."); return
         if get_user_currency(uid) != "EGP": screen_send(chat_id, "🌍 زر السحب متاح حسب إعدادات الإدارة، لكن السحب بالدولار غير مدعوم حاليًا. وسائل السحب المتاحة حاليًا فودافون كاش واتصالات كاش بالجنيه المصري."); return
