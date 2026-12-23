@@ -863,6 +863,25 @@ def _sha7nawy_used_key(reference):
     return "hootpay:sha7nawy:used:" + hashlib.sha256(str(reference).encode("utf-8")).hexdigest()
 
 
+def get_sha7nawy_user_history(uid, limit=10):
+    if not redis or REDIS_DOWN:
+        return []
+    records = []
+    try:
+        for key in redis.scan_iter(match="hootpay:sha7nawy:pending:*", count=100):
+            raw = redis.get(key)
+            if isinstance(raw, bytes):
+                raw = raw.decode("utf-8")
+            item = json.loads(raw) if isinstance(raw, str) else raw
+            if isinstance(item, dict) and str(item.get("uid")) == str(uid):
+                records.append(item)
+        records.sort(key=lambda item: int(item.get("created_at") or 0), reverse=True)
+        return records[:max(1, min(int(limit), 20))]
+    except Exception as exc:
+        print("SHA7NAWY HISTORY READ FAILED: " + type(exc).__name__)
+        return []
+
+
 def sha7nawy_quote(wallet_amount):
     """Customer pays 2% above the requested wallet credit; only the 1% fee is itemized."""
     amount = sha7nawy_normalize_amount(wallet_amount)
@@ -11152,6 +11171,22 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         else:
             edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\\n\\n🛒 {esc(order['name'])}\\n💰 {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
             send(ADMIN_ID, f"📦 <b>طلب شراء جديد</b>\\n\\n🆔 <b>ID المشتري:</b> <code>{esc(uid)}</code>\\n🛒 {esc(order['name'])}\\n💰 المشتري: {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\\n💵 البائع: {esc(format_currency_amount(order.get('seller_gross',order['price']), order.get('seller_currency','EGP')))}\\n🆔 ID العميل: {esc(uid)}\\n📦 ID المنتج: {esc(pid)}")
+    elif data=="sha7nawy_history":
+        records = get_sha7nawy_user_history(uid, 10)
+        if not records:
+            edit(chat_id, msg_id, "📜 <b>سجل الشحن</b>\\n\\nلا توجد عمليات شحن إلكترونية مسجلة حتى الآن.")
+            return
+        lines = ["📜 <b>سجل الشحن</b>"]
+        for item in records:
+            label = "Vodafone Cash" if item.get("method") == "vf_cash" else "Etisalat Cash"
+            status = {"pending":"⏳ قيد الانتظار","completed":"✅ مكتمل","rejected":"❌ مرفوض"}.get(str(item.get("status")), "غير معروف")
+            amount = item.get("wallet_amount", item.get("amount", 0))
+            ref = str(item.get("reference") or "")
+            lines.append("\\n" + label + " — " + status + "\\n"
+                         + "قيمة الشحن: " + esc(format_currency_amount(amount, "EGP")) + "\\n"
+                         + "المبلغ المطلوب: " + esc(format_currency_amount(item.get("payable_amount", amount), "EGP")) + "\\n"
+                         + "المرجع: <code>" + esc(ref) + "</code>")
+        edit(chat_id, msg_id, "\\n".join(lines), [[{"text":"⬅️ رجوع للرصيد","callback_data":"menu_balance"}]])
     elif data=="menu_topup":
         wallet_currency = get_user_currency(uid)
         if wallet_currency not in ("EGP", "USD"):
@@ -11452,7 +11487,11 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             + localize_telegram_payload(uid, "🏧 السحب: ") + localize_telegram_payload(uid, withdrawal_scope) + ". "
             + localize_telegram_payload(uid, "وسائل السحب الحالية بالجنيه المصري فقط.")
         )
-        screen_send(chat_id, balance_text); return
+        balance_kb = [
+            [{"text":"➕ طلب شحن رصيد","callback_data":"menu_topup"}],
+            [{"text":"📜 سجل الشحن","callback_data":"sha7nawy_history"}],
+        ]
+        screen_send(chat_id, balance_text, balance_kb); return
     if text in ("📋 طلباتي","طلباتي"):
         tr = lambda phrase: localize_telegram_payload(uid, phrase)
         u=get_user(uid)
@@ -11525,13 +11564,6 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         screen_send(chat_id, localize_telegram_payload(uid, "💸 <b>بيع حساب</b>") + "\\n\\n"
              + localize_telegram_payload(uid, "<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>") + "\\n"
              + localize_telegram_payload(uid, "مثال: TikTok / Canva / Netflix")); return
-    if text in ("➕ شحن","شحن"):
-        if get_user_currency(uid) != "EGP":
-            screen_send(chat_id, "🌍 وسائل الشحن بالدولار غير متاحة حاليًا. لن يتم عرض وسائل دفع مصرية لحسابك."); return
-        topup_kb = [[{"text":"💳 محفظة إلكترونية","callback_data":"topup_wallet"}]]
-        if BINANCE_PAY_RECIPIENT_ID:
-            topup_kb.append([{"text":"🟡 Binance","callback_data":"topup_binance"}])
-        screen_send(chat_id, "➕ <b>طلب شحن الرصيد</b>", topup_kb); return
     if text in ("🏧 سحب","سحب"):
         if not can_access_withdrawal(uid): screen_send(chat_id, "🇪🇬 السحب متاح للمصريين فقط حسب إعدادات الإدارة الحالية."); return
         if get_user_currency(uid) != "EGP": screen_send(chat_id, "🌍 زر السحب متاح حسب إعدادات الإدارة، لكن السحب بالدولار غير مدعوم حاليًا. وسائل السحب المتاحة حاليًا فودافون كاش واتصالات كاش بالجنيه المصري."); return
