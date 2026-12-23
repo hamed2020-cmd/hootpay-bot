@@ -208,11 +208,13 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
         snapshot = {"version": "v1", "updated_at": int(bot.time.time()), "products": [item]}
         category = bot.boompay_product_category(item, {})
         self.assertEqual(bot.safe_boompay_category_label(snapshot, category, {}), "💎 الحسابات الإعلانية")
-        with patch.object(bot, "get_products", return_value=[]), \\
-             patch.object(bot, "get_hidden_cats", return_value=[]), \\
-             patch.object(bot, "get_custom_cats", return_value={}), \\
-             patch.object(bot, "get_boompay_catalog", return_value=snapshot), \\
-             patch.object(bot, "get_boompay_category_overrides", return_value={}):
+        with (
+            patch.object(bot, "get_products", return_value=[]),
+            patch.object(bot, "get_hidden_cats", return_value=[]),
+            patch.object(bot, "get_custom_cats", return_value={}),
+            patch.object(bot, "get_boompay_catalog", return_value=snapshot),
+            patch.object(bot, "get_boompay_category_overrides", return_value={}),
+        ):
             keyboard = bot.cats_kb()
         button_texts = [button["text"] for row in keyboard for button in row]
         self.assertTrue(any("💎 الحسابات الإعلانية" in value for value in button_texts))
