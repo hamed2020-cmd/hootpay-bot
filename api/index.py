@@ -1632,7 +1632,7 @@ def boompay_translation_unavailable_text(language, is_title=False):
     return pair[0 if is_title else 1]
 
 
-def localize_boompay_content(uid, value):
+def localize_boompay_content(uid, value, is_title=False):
     """Translate provider text; never leak untranslated Arabic to non-Arabic users."""
     language = telegram_language(uid)
     if language == "ar" or not isinstance(value, str):
@@ -1656,7 +1656,6 @@ def localize_boompay_content(uid, value):
             # A failed/disabled/limited translation must not expose Arabic to
             # a foreign-language customer. Replace the entire field once,
             # rather than corrupting every Arabic word with repeated notices.
-            is_title = len(value) <= 180 and "\n" not in value
             return boompay_translation_unavailable_text(language, is_title=is_title)
     return result
 
@@ -4517,7 +4516,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         stock_text = localize_telegram_payload(uid, "غير محدد") if stock is None else str(stock)
         status_text = localize_telegram_payload(uid, "متاح الآن" if item.get("available") is True else "غير متاح حاليًا")
         detail_lines = [
-            f"💎 <b>{esc(localize_boompay_content(uid, provider_product_name(item) or 'Product name unavailable'))}</b>",
+            f"💎 <b>{esc(localize_boompay_content(uid, provider_product_name(item) or 'Product name unavailable', is_title=True))}</b>",
             "━━━━━━━━━━━━━━━━━━",
             f"💵 {localize_telegram_payload(uid, 'السعر:')} <b>{esc(display_price)}</b>",
         ]
