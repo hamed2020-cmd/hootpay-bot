@@ -246,7 +246,7 @@ class TelegramLocalizationTests(unittest.TestCase):
             ):
                 localized = bot.localize_boompay_content("123", description)
                 self.assertEqual(localized, message)
-                self.assertNotRegex(localized, r"[\\u0600-\\u06FF]")
+                self.assertNotRegex(localized, r"[\u0600-\u06FF]")
 
     def test_country_confirmation_webapp_contains_supported_locales(self):
         page = bot.country_confirmation_page()
