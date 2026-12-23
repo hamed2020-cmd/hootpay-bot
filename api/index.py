@@ -309,7 +309,7 @@ def create_binance_topup_request(uid, wallet_amount):
             rate = Decimal(str(quote["rate"]))
             if not rate.is_finite() or rate <= 0:
                 return False, "fx_unavailable", None
-            usdt = (credit / rate).quantize(Decimal("0.01"), rounding=ROUND_UP)
+            usdt = (credit / rate).quantize(Decimal("0.00000001"), rounding=ROUND_UP)
         else:
             rate = Decimal("1")
             usdt = credit
@@ -327,7 +327,7 @@ def create_binance_topup_request(uid, wallet_amount):
         "country_code": country_code,
         "wallet_currency": currency,
         "credit_amount": format(credit, ".2f"),
-        "expected_amount": format(usdt, ".2f"),
+        "expected_amount": format(usdt, ".8f"),
         "expected_currency": "USDT",
         "recipient_id": BINANCE_PAY_RECIPIENT_ID,
         "fx_rate": format(rate, "f"),
