@@ -11184,7 +11184,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                          + "قيمة الشحن: " + esc(format_currency_amount(amount, "EGP")) + "\\n"
                          + "المبلغ المطلوب: " + esc(format_currency_amount(item.get("payable_amount", amount), "EGP")) + "\\n"
                          + "المرجع: <code>" + esc(ref) + "</code>")
-        edit(chat_id, msg_id, "\\n".join(lines), [[{"text":"⬅️ رجوع للرصيد","callback_data":"balance_back"}]])
+        edit(chat_id, msg_id, "\\n".join(lines), [[{"text":"⬅️ رجوع للرصيد","callback_data":"balance_back","style":"primary"}]])
     elif data=="balance_back":
         u = get_user(uid)
         currency = get_user_currency(uid) or "غير محددة"
@@ -11200,8 +11200,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             + "🏧 السحب: " + withdrawal_scope + ". وسائل السحب الحالية بالجنيه المصري فقط."
         )
         edit(chat_id, msg_id, balance_text, [
-            [{"text":"➕ طلب شحن رصيد","callback_data":"menu_topup"}],
-            [{"text":"📜 سجل الشحن","callback_data":"sha7nawy_history"}],
+            [{"text":"➕ طلب شحن رصيد","callback_data":"menu_topup","style":"success"}],
+            [{"text":"📜 سجل الشحن","callback_data":"sha7nawy_history","style":"primary"}],
         ])
     elif data=="menu_topup":
         wallet_currency = get_user_currency(uid)
@@ -11504,8 +11504,8 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             + localize_telegram_payload(uid, "وسائل السحب الحالية بالجنيه المصري فقط.")
         )
         balance_kb = [
-            [{"text":"➕ طلب شحن رصيد","callback_data":"menu_topup"}],
-            [{"text":"📜 سجل الشحن","callback_data":"sha7nawy_history"}],
+            [{"text":"➕ طلب شحن رصيد","callback_data":"menu_topup","style":"success"}],
+            [{"text":"📜 سجل الشحن","callback_data":"sha7nawy_history","style":"primary"}],
         ]
         screen_send(chat_id, balance_text, balance_kb); return
     if text in ("📋 طلباتي","طلباتي"):
