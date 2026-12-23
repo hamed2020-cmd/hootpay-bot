@@ -4573,7 +4573,8 @@ def bottom_keyboard(uid):
     notification_base = "🔔 إشعاراتي" if language == "ar" else UI_TRANSLATIONS["🔔 إشعاراتي"].get(language, "🔔 Notifications")
     notification_label = f"{notification_base} ({unread})" if unread > 0 else notification_base
     rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":notification_label}],[{"text":"🛍 متجر الحسابات"},{"text":"📦 منتجاتي"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"}]]
-    rows.append([{"text":"💸 بيع"},{"text":"➕ شحن"}] if can_user_sell(uid) else [{"text":"➕ شحن"}])
+    if can_user_sell(uid):
+        rows.append([{"text":"💸 بيع"}])
     if can_access_withdrawal(uid):
         rows[-1].append({"text":"🏧 سحب"})
     rows[-1].append({"text":"🆘 الدعم"})
@@ -6485,10 +6486,6 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         if account_credentials_fernet() is None:
             send(chat_id,"⚠️ تشفير بيانات الحساب غير مضبوط. لم نبدأ جمع بياناتك؛ تواصل مع الدعم."); return
         save_state(uid, {"step":"sell_platform"}); send(chat_id, "💸 <b>بيع حساب</b>\n\n<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>\nمثال: TikTok / Canva / Netflix"); return
-    if text in ("➕ شحن","شحن"):
-        if get_user_currency(uid) != "EGP":
-            send(chat_id, "🌍 وسائل الشحن بالدولار غير متاحة حاليًا. لن يتم عرض وسائل دفع مصرية لحسابك."); return
-        send(chat_id, "➕ <b>شحن رصيد بالجنيه المصري</b>", [[{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}]]); return
     if text in ("🏧 سحب","سحب"):
         if not can_access_withdrawal(uid): send(chat_id, "🇪🇬 السحب متاح للمصريين فقط حسب إعدادات الإدارة الحالية."); return
         if get_user_currency(uid) != "EGP": send(chat_id, "🌍 زر السحب متاح حسب إعدادات الإدارة، لكن السحب بالدولار غير مدعوم حاليًا. وسائل السحب المتاحة حاليًا فودافون كاش واتصالات كاش بالجنيه المصري."); return
@@ -9383,7 +9380,8 @@ def bottom_keyboard(uid):
     notification_base = localize_telegram_payload(uid, "🔔 إشعاراتي")
     notification_label = f"{notification_base} ({unread})" if unread > 0 else notification_base
     rows=[[{"text":"🏠 القائمة"},{"text":"💰 الرصيد"}],[{"text":notification_label}],[{"text":"🛍 متجر الحسابات"},{"text":"📦 منتجاتي"}],[{"text":"📋 طلباتي"},{"text":"👤 حسابي"}]]
-    rows.append([{"text":"💸 بيع"},{"text":"➕ شحن"}] if can_user_sell(uid) else [{"text":"➕ شحن"}])
+    if can_user_sell(uid):
+        rows.append([{"text":"💸 بيع"}])
     if can_access_withdrawal(uid):
         rows[-1].append({"text":"🏧 سحب"})
     rows[-1].append({"text":"🆘 الدعم"})
