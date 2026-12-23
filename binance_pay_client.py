@@ -150,7 +150,11 @@ def validate_pay_transaction(
 
     # The Pay trade-history response represents completed Pay history entries.
     # If a deployment/API variant includes a per-record status, require success.
-    explicit_status = record.get("status") or record.get("transactionStatus")
+    explicit_status = None
+    for status_field in ("status", "transactionStatus", "orderStatus"):
+        if status_field in record and record[status_field] is not None:
+            explicit_status = record[status_field]
+            break
     if explicit_status is not None:
         status = str(explicit_status).strip().upper()
         if status not in {"SUCCESS", "COMPLETED", "PAID", "FINISHED"}:
