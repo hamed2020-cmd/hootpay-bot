@@ -7,13 +7,14 @@ from flask import Flask, request, jsonify, make_response, g
 from cryptography.fernet import Fernet, InvalidToken
 from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured, BoomPayUncertainResult, BoomPayConflict, extract_product_list, normalize_product, extract_balance_usd, provider_idempotency_key, customer_input_fields, extract_order, classify_order_status, build_order_payload, fetch_usd_egp_rate
 import ai_support
-from binance_pay_client import BinancePayClient, BinancePayError, BinancePayNotConfigured
+from binance_pay_client import BinancePayClient, BinancePayError, BinancePayNotConfigured, validate_pay_transaction
 app = Flask(__name__)
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMIN_ID = os.environ.get("ADMIN_ID", "")
 UPSTASH_URL = os.environ.get("UPSTASH_REDIS_REST_URL", "")
 UPSTASH_TOKEN = os.environ.get("UPSTASH_REDIS_REST_TOKEN", "")
 TELEGRAM_WEBHOOK_SECRET = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
+BINANCE_PAY_RECIPIENT_ID = os.environ.get("BINANCE_PAY_RECIPIENT_ID", "").strip()
 BOOMPAY_ENCRYPTION_SECRET = os.environ.get("BOOMPAY_ENCRYPTION_SECRET", "")
 CRON_SECRET = os.environ.get("CRON_SECRET", "")
 QSTASH_TOKEN = os.environ.get("QSTASH_TOKEN", "")
@@ -182,6 +183,282 @@ def format_binancecheck_report():
     elif result["error"]:
         lines.append("Diagnostic: " + esc(result["error"]))
     return "\\n".join(lines)
+
+
+BINANCE_TOPUP_CREATE_LUA = """
+if redis.call('EXISTS', KEYS[1]) == 1 then return 2 end
+redis.call('SET', KEYS[1], ARGV[1], 'EX', tonumber(ARGV[3]))
+redis.call('SET', KEYS[2], ARGV[2])
+return 1
+"""
+
+BINANCE_TOPUP_CREDIT_LUA = """
+local pending_raw = redis.call('GET', KEYS[1])
+if not pending_raw then return -1 end
+local pending = cjson.decode(pending_raw)
+if tostring(pending.request_id or '') ~= ARGV[1] then return -2 end
+if redis.call('EXISTS', KEYS[2]) == 1 then return 2 end
+local user_raw = redis.call('GET', KEYS[3])
+if not user_raw then return -3 end
+local user = cjson.decode(user_raw)
+if user.country_confirmed ~= true
+    or string.upper(tostring(user.country_code or '')) ~= 'EG'
+    or tostring(user.wallet_currency or '') ~= 'EGP'
+    or user.wallet_currency_migration_required == true then return -4 end
+local credit = tonumber(pending.credit_egp) or 0
+if credit <= 0 or credit ~= credit or credit == math.huge then return -5 end
+user.topup = (tonumber(user.topup) or 0) + credit
+redis.call('SET', KEYS[3], cjson.encode(user))
+redis.call('SET', KEYS[2], ARGV[2])
+redis.call('DEL', KEYS[1])
+redis.call('DEL', KEYS[4])
+return 1
+"""
+
+
+def _binance_pending_key(uid):
+    return "hootpay:binance:pending:" + str(uid)
+
+
+def _binance_used_order_key(order_id):
+    digest = hashlib.sha256(str(order_id).encode("utf-8")).hexdigest()
+    return "hootpay:binance:used_order:" + digest
+
+
+def _read_binance_pending(uid):
+    if not redis or REDIS_DOWN:
+        return None
+    try:
+        raw = redis.get(_binance_pending_key(uid))
+        if isinstance(raw, bytes):
+            raw = raw.decode("utf-8")
+        if isinstance(raw, str):
+            value = json.loads(raw)
+        else:
+            value = raw
+        return value if isinstance(value, dict) else None
+    except Exception:
+        print("BINANCE PENDING READ FAILED")
+        return None
+
+
+def create_binance_topup_request(uid, egp_amount):
+    """Create one 24-hour USDT payment request, storing its FX snapshot atomically."""
+    if not redis or REDIS_DOWN:
+        return False, "database", None
+    if not BINANCE_PAY_RECIPIENT_ID:
+        return False, "recipient_not_configured", None
+    if not BinancePayClient().configured:
+        return False, "api_not_configured", None
+    if get_user_currency(uid) != "EGP":
+        return False, "currency", None
+    amount = money_amount(egp_amount)
+    if amount is None or amount < get_minimum_topup("EGP"):
+        return False, "amount", None
+    quote = get_usd_egp_rate_cached(max_age_seconds=300)
+    if not quote:
+        return False, "fx_unavailable", None
+    try:
+        rate = Decimal(str(quote["rate"]))
+        credit = Decimal(str(amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        usdt = (credit / rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if not rate.is_finite() or rate <= 0 or usdt <= 0:
+            return False, "fx_unavailable", None
+    except (InvalidOperation, TypeError, ValueError, OverflowError):
+        return False, "fx_unavailable", None
+    now_ms = int(time.time() * 1000)
+    request_id = uuid.uuid4().hex
+    pending = {
+        "request_id": request_id,
+        "uid": str(uid),
+        "credit_egp": format(credit, ".2f"),
+        "expected_amount": format(usdt, ".2f"),
+        "expected_currency": "USDT",
+        "recipient_id": BINANCE_PAY_RECIPIENT_ID,
+        "fx_rate": format(rate, "f"),
+        "created_at_ms": now_ms,
+        "expires_at_ms": now_ms + 86400000,
+    }
+    state = {"step": "binance_topup_order_id", "payment_request_id": request_id}
+    try:
+        result = redis.eval(
+            BINANCE_TOPUP_CREATE_LUA,
+            keys=[_binance_pending_key(uid), f"hootpay:state:{uid}"],
+            args=[
+                json.dumps(pending, ensure_ascii=False),
+                json.dumps(state, ensure_ascii=False),
+                86400,
+            ],
+        )
+        code = int(result)
+        if code == 1:
+            return True, None, pending
+        if code == 2:
+            return False, "pending_exists", None
+        return False, "database", None
+    except Exception:
+        print("BINANCE TOPUP REQUEST CREATE FAILED")
+        return False, "database", None
+
+
+def verify_and_credit_binance_topup(uid, order_id):
+    """Read-only Binance lookup followed by one atomic, idempotent wallet credit."""
+    if not redis or REDIS_DOWN:
+        return "database"
+    order_id = str(order_id or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{4,128}", order_id):
+        return "invalid_order_id"
+    pending = _read_binance_pending(uid)
+    if not pending or str(pending.get("uid")) != str(uid):
+        return "no_pending_request"
+    now_ms = int(time.time() * 1000)
+    if int(pending.get("expires_at_ms") or 0) < now_ms:
+        return "expired"
+    used_key = _binance_used_order_key(order_id)
+    try:
+        if redis.get(used_key) is not None:
+            return "already_used"
+    except Exception:
+        print("BINANCE USED ORDER CHECK FAILED")
+        return "database"
+
+    client = BinancePayClient()
+    if not client.configured:
+        return "api_not_configured"
+    try:
+        result = client.get_pay_transactions(
+            start_time=max(0, int(pending["created_at_ms"]) - 120000),
+            end_time=now_ms,
+            limit=100,
+            recv_window=5000,
+        )
+    except BinancePayError:
+        return "api_unavailable"
+
+    records = result.get("records", [])
+    if len(records) >= 100:
+        return "history_limit"
+    matches = [
+        record for record in records
+        if isinstance(record, dict) and str(record.get("orderId") or "").strip() == order_id
+    ]
+    if not matches:
+        return "not_found"
+    if len(matches) != 1:
+        return "ambiguous"
+
+    valid, reason = validate_pay_transaction(
+        matches[0],
+        order_id=order_id,
+        expected_amount=str(pending.get("expected_amount")),
+        expected_currency=str(pending.get("expected_currency") or "USDT"),
+        recipient_id=str(pending.get("recipient_id") or ""),
+        created_at_ms=int(pending["created_at_ms"]),
+        now_ms=now_ms,
+    )
+    if not valid:
+        return reason
+
+    ledger = {
+        "order_id": order_id,
+        "uid": str(uid),
+        "request_id": str(pending["request_id"]),
+        "credit_egp": str(pending["credit_egp"]),
+        "paid_amount": str(pending["expected_amount"]),
+        "paid_currency": str(pending["expected_currency"]),
+        "recipient_id": str(pending["recipient_id"]),
+        "transaction_time": int(matches[0].get("transactionTime") or matches[0].get("createTime") or 0),
+        "credited_at_ms": now_ms,
+    }
+    try:
+        result_code = int(redis.eval(
+            BINANCE_TOPUP_CREDIT_LUA,
+            keys=[
+                _binance_pending_key(uid),
+                used_key,
+                f"hootpay:user:{uid}",
+                f"hootpay:state:{uid}",
+            ],
+            args=[str(pending["request_id"]), json.dumps(ledger, ensure_ascii=False)],
+        ))
+    except Exception:
+        print("BINANCE TOPUP ATOMIC CREDIT FAILED")
+        return "database"
+    return {1: "credited", 2: "already_used", -1: "no_pending_request",
+            -2: "request_changed", -3: "user_missing", -4: "wallet_mismatch",
+            -5: "invalid_credit"}.get(result_code, "database")
+
+
+def handle_binance_topup_amount(uid, chat_id, text):
+    amount = valid_amount(text.strip().replace(",", "."))
+    if amount is None:
+        screen_send(chat_id, localize_telegram_payload(uid, "اكتب مبلغًا صحيحًا أكبر من صفر."))
+        return
+    ok, error, pending = create_binance_topup_request(uid, amount)
+    if not ok:
+        messages = {
+            "database": "⚠️ قاعدة البيانات غير متاحة. لم يتم إنشاء طلب دفع.",
+            "recipient_not_configured": "⚠️ Binance Pay غير متاح حاليًا؛ إعداد مستلم الدفع غير مكتمل.",
+            "api_not_configured": "⚠️ خدمة Binance Pay لم تُجهز بعد. حاول لاحقًا.",
+            "currency": "⚠️ Binance Pay متاح لمحافظ الجنيه المصري المؤكدة فقط.",
+            "amount": "❌ المبلغ أقل من الحد الأدنى أو غير صالح.",
+            "fx_unavailable": "⚠️ سعر تحويل USD/EGP غير متاح حاليًا. لم يتم إنشاء طلب دفع.",
+            "pending_exists": "⏳ لديك طلب Binance Pay مفتوح بالفعل. أرسل Order ID الخاص به أولًا أو انتظر انتهاء صلاحيته.",
+        }
+        screen_send(chat_id, localize_telegram_payload(uid, messages.get(error, "⚠️ تعذر إنشاء طلب الدفع.")))
+        return
+    screen_send(
+        chat_id,
+        localize_telegram_payload(uid, "💳 <b>طلب شحن Binance Pay</b>") + "\\n\\n"
+        + localize_telegram_payload(uid, "حوّل المبلغ التالي بالضبط عبر Binance Pay (USDT):") + "\\n"
+        + "<b>" + esc(pending["expected_amount"]) + " USDT</b>\\n"
+        + localize_telegram_payload(uid, "إلى Binance Pay ID:") + " <code>" + esc(pending["recipient_id"]) + "</code>\\n\\n"
+        + localize_telegram_payload(uid, "رصيد المحفظة الذي سيُضاف بعد التحقق:") + " <b>" + esc(pending["credit_egp"]) + " EGP</b>\\n"
+        + localize_telegram_payload(uid, "سعر التحويل المحفوظ للطلب:") + " " + esc(pending["fx_rate"]) + " EGP/USD\\n\\n"
+        + localize_telegram_payload(uid, "بعد إتمام التحويل، أرسل Order ID كما يظهر في سجل Binance Pay. الطلب صالح لمدة 24 ساعة. لا ترسل Transaction ID."),
+    )
+
+
+def handle_binance_topup_order_id(uid, chat_id, order_id):
+    result = verify_and_credit_binance_topup(uid, order_id)
+    messages = {
+        "database": "⚠️ قاعدة البيانات غير متاحة. لم يتم إضافة أي رصيد.",
+        "invalid_order_id": "❌ صيغة Order ID غير صحيحة. ابعت Order ID فقط كما يظهر في Binance Pay.",
+        "no_pending_request": "⚠️ لا يوجد طلب Binance Pay مفتوح. ابدأ طلب شحن جديد.",
+        "expired": "⌛ انتهت صلاحية طلب الدفع. ابدأ طلب شحن جديد.",
+        "already_used": "⛔ Order ID ده تم استخدامه قبل كده. لم يتم إضافة رصيد.",
+        "api_not_configured": "⚠️ إعداد Binance API غير مكتمل. لم يتم إضافة أي رصيد.",
+        "api_unavailable": "⚠️ تعذر الاتصال بسجل Binance Pay. لم يتم إضافة أي رصيد؛ حاول لاحقًا بنفس Order ID.",
+        "history_limit": "⚠️ سجل Binance رجّع الحد الأقصى من النتائج في الفترة المطلوبة. لم يتم إضافة رصيد؛ تواصل مع الدعم للمراجعة.",
+        "not_found": "🔎 لم يتم العثور على Order ID في سجل Binance Pay حتى الآن. تأكد من الرقم وحاول مرة أخرى بعد اكتمال التحويل.",
+        "ambiguous": "⚠️ ظهر أكثر من سجل بنفس Order ID. لم يتم إضافة أي رصيد؛ تواصل مع الدعم.",
+        "order_id_mismatch": "❌ رقم الطلب لا يطابق سجل الدفع.",
+        "transaction_not_successful": "❌ المعاملة ليست ناجحة.",
+        "transaction_time_out_of_range": "❌ المعاملة أقدم من طلب الشحن أو خارج الفترة المسموحة.",
+        "recipient_missing": "❌ تعذر التحقق من مستلم المعاملة.",
+        "recipient_mismatch": "❌ التحويل لم يصل إلى حساب Binance Pay الخاص بالمتجر.",
+        "currency_mismatch": "❌ عملة التحويل ليست USDT.",
+        "amount_invalid": "❌ مبلغ المعاملة غير صالح.",
+        "amount_mismatch": "❌ مبلغ التحويل لا يطابق المبلغ المطلوب بالضبط.",
+        "request_changed": "⚠️ طلب الشحن تغير أثناء التحقق. لم يتم إضافة رصيد.",
+        "user_missing": "⚠️ حساب المحفظة غير موجود. لم يتم إضافة رصيد.",
+        "wallet_mismatch": "⚠️ عملة أو حالة محفظتك لم تعد مؤهلة للشحن. لم يتم إضافة رصيد.",
+        "invalid_credit": "⚠️ قيمة الشحن غير صالحة. لم يتم إضافة رصيد.",
+    }
+    if result == "credited":
+        clear_state(uid)
+        pending = None
+        try:
+            pending = db_get(f"hootpay:user:{uid}", {}) or {}
+            balance = format_currency_amount(pending.get("topup", 0), "EGP")
+        except Exception:
+            balance = "updated"
+        screen_send(chat_id, localize_telegram_payload(uid, "✅ تم التحقق من Binance Pay وإضافة ") + "<b>" + esc(balance) + "</b>")
+        send(ADMIN_ID, "💳 Binance Pay top-up credited\\nUser: <code>" + esc(uid) + "</code>\\nOrder ID: <code>" + esc(order_id) + "</code>")
+        return
+    if result in ("already_used", "expired", "no_pending_request", "wallet_mismatch", "request_changed", "invalid_credit"):
+        clear_state(uid)
+    screen_send(chat_id, localize_telegram_payload(uid, messages.get(result, "⚠️ لم يتم التحقق من المعاملة. لم يتم إضافة أي رصيد.")))
 
 
 def boompay_fernet():
