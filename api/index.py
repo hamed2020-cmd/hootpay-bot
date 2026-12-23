@@ -158,7 +158,7 @@ def format_netcheck_report():
     if data["notes"]:
         lines.append("Notes: " + esc("; ".join(data["notes"])[:700]))
     lines.append("Location providers report estimates; they do not establish Binance eligibility.")
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def run_binance_readonly_check():
@@ -207,7 +207,7 @@ def format_binancecheck_report():
         lines.append("This verifies API access only; it does not verify or credit a payment.")
     elif result["error"]:
         lines.append("Diagnostic: " + esc(result["error"]))
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 BINANCE_TOPUP_CREATE_LUA = """
@@ -587,7 +587,7 @@ def handle_binance_topup_order_id(uid, chat_id, order_id):
         credited_amount = str((pending_before_check or {}).get("credit_amount") or "")
         credited_currency = str((pending_before_check or {}).get("wallet_currency") or "")
         screen_send(chat_id, localize_telegram_payload(uid, "✅ تم التحقق من Binance Pay وإضافة ") + "<b>" + esc(credited_amount) + " " + esc(credited_currency) + "</b>")
-        send(ADMIN_ID, "💳 Binance Pay top-up credited\\nUser: <code>" + esc(uid) + "</code>\\nOrder ID: <code>" + esc(order_id) + "</code>")
+        send(ADMIN_ID, "💳 Binance Pay top-up credited\nUser: <code>" + esc(uid) + "</code>\nOrder ID: <code>" + esc(order_id) + "</code>")
         return
     if result == "expired" and pending_before_check and pending_before_check.get("request_id"):
         try:
@@ -636,13 +636,13 @@ def account_delivery_text(order, viewer_uid=None):
     credentials=decrypt_account_credentials(order.get("account_delivery_enc"))
     tr = (lambda phrase: localize_telegram_payload(viewer_uid, phrase)) if viewer_uid is not None else (lambda phrase: phrase)
     if not credentials:
-        return "\\n⚠️ " + tr("تعذر فك تشفير بيانات الحساب بأمان.") + " " + tr("تواصل مع الدعم.")
-    return ("\\n🖥 " + tr("المنصة: ") + esc(order.get("account_platform", ""))
-            + "\\n📝 " + tr("الوصف: ") + esc(order.get("account_desc", ""))
-            + "\\n🔐 <b>" + tr("بيانات الحساب:") + "</b>\\n👤 " + tr("اسم المستخدم: ") + f"<code>{esc(credentials.get('username',''))}</code>"
-            + "\\n🔑 " + tr("كلمة المرور: ") + f"<code>{esc(credentials.get('password',''))}</code>"
-            + "\\n📧 " + tr("الاسترداد: ") + f"<code>{esc(credentials.get('recovery','') or tr('غير مسجل'))}</code>"
-            + "\\n\\n⚠️ " + tr("غيّر كلمة المرور وبيانات الاسترداد فور استلام الحساب."))
+        return "\n⚠️ " + tr("تعذر فك تشفير بيانات الحساب بأمان.") + " " + tr("تواصل مع الدعم.")
+    return ("\n🖥 " + tr("المنصة: ") + esc(order.get("account_platform", ""))
+            + "\n📝 " + tr("الوصف: ") + esc(order.get("account_desc", ""))
+            + "\n🔐 <b>" + tr("بيانات الحساب:") + "</b>\n👤 " + tr("اسم المستخدم: ") + f"<code>{esc(credentials.get('username',''))}</code>"
+            + "\n🔑 " + tr("كلمة المرور: ") + f"<code>{esc(credentials.get('password',''))}</code>"
+            + "\n📧 " + tr("الاسترداد: ") + f"<code>{esc(credentials.get('recovery','') or tr('غير مسجل'))}</code>"
+            + "\n\n⚠️ " + tr("غيّر كلمة المرور وبيانات الاسترداد فور استلام الحساب."))
 
 
 def save_boompay_api_key(api_key):
@@ -1009,10 +1009,10 @@ def sha7nawy_webhook():
         try:
             reason = pending["rejection_reason"]
             send(pending["uid"],
-                 "مزود المحفظة رفض العملية. لم يتم إضافة أي\\n\\n"
-                 + "رصيد.\\n\\n"
-                 + "سبب الرفض: " + esc(reason) + "\\n\\n"
-                 + "تواصل مع الدعم لو أنت متأكد إنك دفعت.\\n\\n"
+                 "مزود المحفظة رفض العملية. لم يتم إضافة أي\n\n"
+                 + "رصيد.\n\n"
+                 + "سبب الرفض: " + esc(reason) + "\n\n"
+                 + "تواصل مع الدعم لو أنت متأكد إنك دفعت.\n\n"
                  + "<code>" + esc(reference) + "</code> :المرجع")
         except Exception:
             pass
@@ -1759,9 +1759,9 @@ def send_country_prompt(chat_id):
     url = os.getenv('COUNTRY_WEBAPP_URL', '').strip() or ((request.host_url or '').rstrip('/') + '/country-confirmation')
     parsed = urlsplit(url)
     if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
-        send(chat_id, localize_telegram_payload(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>') + "\\n\\n" + localize_telegram_payload(chat_id, 'رابط صفحة التأكيد غير مضبوط. يرجى التواصل مع الدعم.'))
+        send(chat_id, localize_telegram_payload(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>') + "\n\n" + localize_telegram_payload(chat_id, 'رابط صفحة التأكيد غير مضبوط. يرجى التواصل مع الدعم.'))
         return
-    prompt = (localize_telegram_payload(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>') + "\\n\\n"
+    prompt = (localize_telegram_payload(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>') + "\n\n"
               + localize_telegram_payload(chat_id, 'تأكيد الدولة مطلوب مرة واحدة فقط. اضغط الزر لفتح صفحة التأكيد، وبعد نجاح الحفظ ستتمكن من استخدام البوت بشكل طبيعي.'))
     button = localize_telegram_payload(chat_id, '🌍 تأكيد الدولة والمتابعة')
     send(chat_id, prompt, [[{'text':button,'web_app':{'url':url}}]])
@@ -2931,7 +2931,7 @@ def process_marketplace_account_escrow_order(order_id, now=None):
     currency=str(order.get("seller_currency") or "EGP")
     rate=float(order.get("commission_rate",10)); fee=round(gross*rate/100,2); net=round(gross-fee,2)
     send(str(order["uid"]), localize_telegram_payload(order["uid"], "انتهت مدة ضمان حساب ") + esc(order.get("name")) + localize_telegram_payload(order["uid"], " بنجاح، وتم اعتماد الطلب."))
-    send(str(order["seller"]), localize_telegram_payload(order["seller"], "💰 انتهى ضمان بيع ") + esc(order.get("name")) + "\\n" + localize_telegram_payload(order["seller"], "السعر: ") + esc(format_currency_amount(gross,currency)) + "\\n" + localize_telegram_payload(order["seller"], "العمولة (") + f"{rate:g}%): " + esc(format_currency_amount(fee,currency)) + "\\n" + localize_telegram_payload(order["seller"], "صافي أرباحك المضافة: ") + esc(format_currency_amount(net,currency)))
+    send(str(order["seller"]), localize_telegram_payload(order["seller"], "💰 انتهى ضمان بيع ") + esc(order.get("name")) + "\n" + localize_telegram_payload(order["seller"], "السعر: ") + esc(format_currency_amount(gross,currency)) + "\n" + localize_telegram_payload(order["seller"], "العمولة (") + f"{rate:g}%): " + esc(format_currency_amount(fee,currency)) + "\n" + localize_telegram_payload(order["seller"], "صافي أرباحك المضافة: ") + esc(format_currency_amount(net,currency)))
     return {"ok":True,"status":"released","seller_net":net}
 
 
@@ -4550,8 +4550,8 @@ def normalize_telegram_payload(value, key=None):
     if isinstance(value, list):
         return [normalize_telegram_payload(item) for item in value]
     if isinstance(value, str) and key in {"text", "caption", "title", "description"}:
-        return (value.replace("\\r\\n", "\n")
-                     .replace("\\n", "\n")
+        return (value.replace("\\r\n", "\n")
+                     .replace("\n", "\n")
                      .replace("\\r", "\n"))
     return value
 
@@ -4717,10 +4717,10 @@ def account_product_card(product, viewer_uid):
     category = str(product.get("cat", "حساب")).strip()
     description = str(product.get("desc", ""))[:300]
     code = str(product.get("account_code") or ("ACC-" + str(product.get("id", ""))[-10:].upper()))
-    return (f"👤 <b>حساب {esc(category)}</b>\\n"
-            f"🆔 <b>كود الحساب:</b> <code>{esc(code)}</code>\\n\\n"
-            f"💰 <b>السعر:</b> {esc(product_price_label(product, viewer_uid))}\\n\\n"
-            f"📝 <b>وصف الحساب:</b>\\n{esc(description)}\\n\\n"
+    return (f"👤 <b>حساب {esc(category)}</b>\n"
+            f"🆔 <b>كود الحساب:</b> <code>{esc(code)}</code>\n\n"
+            f"💰 <b>السعر:</b> {esc(product_price_label(product, viewer_uid))}\n\n"
+            f"📝 <b>وصف الحساب:</b>\n{esc(description)}\n\n"
             "🔒 بيانات الدخول وكلمات المرور وبيانات الاسترداد غير معروضة للمشترين.")
 
 
@@ -5067,7 +5067,7 @@ def country_confirmation_route():
     }
     if not save_confirmed_country(uid, country):
         return jsonify({'ok':False,'message':'save_failed'}), 503
-    send(int(uid), '✅ <b>تم تأكيد دولتك وحفظها بنجاح!</b>\\n\\nالدولة: ' + esc(str(country['country_name'])) + '\\nعملة محفظة Hoot Pay: <b>' + esc(get_user_currency(uid) or 'غير متاحة') + '</b>\\n\\nتقدر تستخدم Hoot Pay دلوقتي، ومش هنطلب منك تأكيد الدولة مرة تانية.', bottom=True)
+    send(int(uid), '✅ <b>تم تأكيد دولتك وحفظها بنجاح!</b>\n\nالدولة: ' + esc(str(country['country_name'])) + '\nعملة محفظة Hoot Pay: <b>' + esc(get_user_currency(uid) or 'غير متاحة') + '</b>\n\nتقدر تستخدم Hoot Pay دلوقتي، ومش هنطلب منك تأكيد الدولة مرة تانية.', bottom=True)
     return jsonify({'ok':True})
 
 
@@ -5217,20 +5217,20 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         report = get_platform_profit_report()
         body = (
-            "💰 <b>أرباح منصة Hoot Pay</b>\\n\\n"
-            "<b>صافي الربح المسجل:</b>\\n"
-            f"🇪🇬 {format_currency_amount(report['totals']['EGP'], 'EGP')}\\n"
-            f"🌍 {format_currency_amount(report['totals']['USD'], 'USD')}\\n\\n"
-            "<b>تفصيل مصادر الربح:</b>\\n"
-            f"• عمولات سوق المستخدمين والحسابات: {format_currency_amount(report['commissions']['EGP'], 'EGP')} + {format_currency_amount(report['commissions']['USD'], 'USD')}\\n"
-            f"• عمولة منتجات المنصة بنفس نسبة البائعين: {format_currency_amount(report['platform_product_commissions']['EGP'], 'EGP')} + {format_currency_amount(report['platform_product_commissions']['USD'], 'USD')}\\n"
-            f"• هامش طلبات BoomPay المكتملة: {format_currency_amount(report['boompay']['EGP'], 'EGP')} + {format_currency_amount(report['boompay']['USD'], 'USD')}\\n"
-            f"• طلبات BoomPay المحسوبة: {report['boompay_orders']}\\n\\n"
-            "<b>مبيعات منتجات المتجر:</b>\\n"
-            f"• إجمالي المبيعات المسجل: {format_currency_amount(report['product_sales']['EGP'], 'EGP')} + {format_currency_amount(report['product_sales']['USD'], 'USD')}\\n"
-            "عمولة منتجات المنصة تُحسب بنفس نسبة عمولة البائعين وقت إتمام الطلب، وتُضاف لصافي الربح؛ إجمالي المبيعات معروض منفصلًا.\\n"
-            "إيداعات العملاء وأرصدتهم المحجوزة والسحوبات ليست أرباحًا للمنصة.\\n"
-            + (f"\\n⚠️ توجد {report['unclassified_boompay_orders']} طلبات BoomPay مكتملة قديمة تعذر حساب هامشها لغياب بيانات تكلفة أو سعر صرف كافٍ." if report['unclassified_boompay_orders'] else "")
+            "💰 <b>أرباح منصة Hoot Pay</b>\n\n"
+            "<b>صافي الربح المسجل:</b>\n"
+            f"🇪🇬 {format_currency_amount(report['totals']['EGP'], 'EGP')}\n"
+            f"🌍 {format_currency_amount(report['totals']['USD'], 'USD')}\n\n"
+            "<b>تفصيل مصادر الربح:</b>\n"
+            f"• عمولات سوق المستخدمين والحسابات: {format_currency_amount(report['commissions']['EGP'], 'EGP')} + {format_currency_amount(report['commissions']['USD'], 'USD')}\n"
+            f"• عمولة منتجات المنصة بنفس نسبة البائعين: {format_currency_amount(report['platform_product_commissions']['EGP'], 'EGP')} + {format_currency_amount(report['platform_product_commissions']['USD'], 'USD')}\n"
+            f"• هامش طلبات BoomPay المكتملة: {format_currency_amount(report['boompay']['EGP'], 'EGP')} + {format_currency_amount(report['boompay']['USD'], 'USD')}\n"
+            f"• طلبات BoomPay المحسوبة: {report['boompay_orders']}\n\n"
+            "<b>مبيعات منتجات المتجر:</b>\n"
+            f"• إجمالي المبيعات المسجل: {format_currency_amount(report['product_sales']['EGP'], 'EGP')} + {format_currency_amount(report['product_sales']['USD'], 'USD')}\n"
+            "عمولة منتجات المنصة تُحسب بنفس نسبة عمولة البائعين وقت إتمام الطلب، وتُضاف لصافي الربح؛ إجمالي المبيعات معروض منفصلًا.\n"
+            "إيداعات العملاء وأرصدتهم المحجوزة والسحوبات ليست أرباحًا للمنصة.\n"
+            + (f"\n⚠️ توجد {report['unclassified_boompay_orders']} طلبات BoomPay مكتملة قديمة تعذر حساب هامشها لغياب بيانات تكلفة أو سعر صرف كافٍ." if report['unclassified_boompay_orders'] else "")
         )
         edit(chat_id, msg_id, body, [[{"text":"🔄 تحديث الأرباح","callback_data":"admin_profit"}],[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
     elif data=="admin_wipe":
@@ -5246,11 +5246,11 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         secret_status = "🔐 محفوظ ومشفّر" if stored_secret else ("⚪ غير محفوظ" if not secret_value else "⚠️ مضبوط من متغير بيئة قديم")
         encryption_ready = binance_fernet() is not None
         edit(chat_id, msg_id,
-             "🔐 <b>إعدادات Binance Pay</b>\\n\\n"
-             + "API Key: " + key_status + "\\n"
-             + "API Secret: " + secret_status + "\\n"
-             + "التشفير: " + ("جاهز" if encryption_ready else "غير جاهز — راجع BOOMPAY_ENCRYPTION_SECRET") + "\\n"
-             + "معرّف المستلم: " + ("مضبوط" if BINANCE_PAY_RECIPIENT_ID else "غير مضبوط في إعدادات التشغيل") + "\\n\\n"
+             "🔐 <b>إعدادات Binance Pay</b>\n\n"
+             + "API Key: " + key_status + "\n"
+             + "API Secret: " + secret_status + "\n"
+             + "التشفير: " + ("جاهز" if encryption_ready else "غير جاهز — راجع BOOMPAY_ENCRYPTION_SECRET") + "\n"
+             + "معرّف المستلم: " + ("مضبوط" if BINANCE_PAY_RECIPIENT_ID else "غير مضبوط في إعدادات التشغيل") + "\n\n"
              + "لن يتم عرض أي مفتاح بعد حفظه. أرسل كل قيمة في رسالة خاصة منفصلة، وسيحاول البوت حذف رسالة الإدخال فور قراءتها.",
              [
                  [{"text":"➕ إضافة / تغيير API Key","callback_data":"admin_binance_set_key"}],
@@ -5269,7 +5269,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         step = "binance_api_key" if data == "admin_binance_set_key" else "binance_api_secret"
         save_state(uid, {"step":step})
         prompt = "API Key" if step == "binance_api_key" else "API Secret"
-        edit(chat_id, msg_id, "🔑 ابعت " + prompt + " في الرسالة التالية فقط.\\nسيتم تشفيره في Redis ومحاولة حذف رسالة الإدخال فورًا، ولن يظهر مرة أخرى.")
+        edit(chat_id, msg_id, "🔑 ابعت " + prompt + " في الرسالة التالية فقط.\nسيتم تشفيره في Redis ومحاولة حذف رسالة الإدخال فورًا، ولن يظهر مرة أخرى.")
     elif data=="admin_binance_test":
         if chat_type != "private" or str(chat_id) != str(uid):
             edit(chat_id, msg_id, "🔒 اختبار Binance متاح للأدمن في المحادثة الخاصة فقط."); return
@@ -5295,11 +5295,11 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         secret_status = "🔐 محفوظ ومشفّر" if stored_secret else ("⚪ غير محفوظ" if not secret_value else "⚠️ مضبوط من متغير بيئة قديم")
         encryption_ready = binance_fernet() is not None
         edit(chat_id, msg_id,
-             "🔐 <b>إعدادات Binance Pay</b>\\n\\n"
-             + "API Key: " + key_status + "\\n"
-             + "API Secret: " + secret_status + "\\n"
-             + "التشفير: " + ("جاهز" if encryption_ready else "غير جاهز — راجع BOOMPAY_ENCRYPTION_SECRET") + "\\n"
-             + "معرّف المستلم: " + ("مضبوط" if BINANCE_PAY_RECIPIENT_ID else "غير مضبوط في إعدادات التشغيل") + "\\n\\n"
+             "🔐 <b>إعدادات Binance Pay</b>\n\n"
+             + "API Key: " + key_status + "\n"
+             + "API Secret: " + secret_status + "\n"
+             + "التشفير: " + ("جاهز" if encryption_ready else "غير جاهز — راجع BOOMPAY_ENCRYPTION_SECRET") + "\n"
+             + "معرّف المستلم: " + ("مضبوط" if BINANCE_PAY_RECIPIENT_ID else "غير مضبوط في إعدادات التشغيل") + "\n\n"
              + "لن يتم عرض أي مفتاح بعد حفظه. أرسل كل قيمة في رسالة خاصة منفصلة، وسيحاول البوت حذف رسالة الإدخال فور قراءتها.",
              [
                  [{"text":"➕ إضافة / تغيير API Key","callback_data":"admin_binance_set_key"}],
@@ -5318,7 +5318,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         step = "binance_api_key" if data == "admin_binance_set_key" else "binance_api_secret"
         save_state(uid, {"step":step})
         prompt = "API Key" if step == "binance_api_key" else "API Secret"
-        edit(chat_id, msg_id, "🔑 ابعت " + prompt + " في الرسالة التالية فقط.\\nسيتم تشفيره في Redis ومحاولة حذف رسالة الإدخال فورًا، ولن يظهر مرة أخرى.")
+        edit(chat_id, msg_id, "🔑 ابعت " + prompt + " في الرسالة التالية فقط.\nسيتم تشفيره في Redis ومحاولة حذف رسالة الإدخال فورًا، ولن يظهر مرة أخرى.")
     elif data=="admin_binance_test":
         if chat_type != "private" or str(chat_id) != str(uid):
             edit(chat_id, msg_id, "🔒 اختبار Binance متاح للأدمن في المحادثة الخاصة فقط."); return
@@ -5339,12 +5339,12 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "🔒 إعدادات شحناوي متاحة للأدمن في المحادثة الخاصة فقط."); return
         public_key, secret_key = load_sha7nawy_credentials()
         edit(chat_id, msg_id,
-             "💳 <b>إعدادات شحناوي جيت — بوابة واحدة</b>\\n\\n"
-             + "Public Key: " + ("🔐 محفوظ ومشفّر" if public_key else "⚪ غير محفوظ") + "\\n"
-             + "Secret Key: " + ("🔐 محفوظ ومشفّر" if secret_key else "⚪ غير محفوظ") + "\\n"
-             + "وسائل الدفع داخل نفس البوابة: فودافون كاش + اتصالات كاش\\n"
-             + "API: https://gate.sha7nawy.com/api/v2\\n"
-             + "التشفير: " + ("جاهز" if sha7nawy_fernet() else "غير جاهز — راجع BOOMPAY_ENCRYPTION_SECRET") + "\\n\\n"
+             "💳 <b>إعدادات شحناوي جيت — بوابة واحدة</b>\n\n"
+             + "Public Key: " + ("🔐 محفوظ ومشفّر" if public_key else "⚪ غير محفوظ") + "\n"
+             + "Secret Key: " + ("🔐 محفوظ ومشفّر" if secret_key else "⚪ غير محفوظ") + "\n"
+             + "وسائل الدفع داخل نفس البوابة: فودافون كاش + اتصالات كاش\n"
+             + "API: https://gate.sha7nawy.com/api/v2\n"
+             + "التشفير: " + ("جاهز" if sha7nawy_fernet() else "غير جاهز — راجع BOOMPAY_ENCRYPTION_SECRET") + "\n\n"
              + "لن يتم عرض المفاتيح بعد حفظها. أرسل كل مفتاح في رسالة خاصة منفصلة.",
              [
                  [{"text":"➕ إضافة / تغيير Public Key","callback_data":"admin_sha7nawy_set_public"}],
@@ -5371,7 +5371,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         status = "🔐 مفتاح محفوظ ومشفّر" if configured else "⚪ لم يتم ضبط المفتاح"
         mode = get_boompay_fulfillment_mode()
         mode_label = "يدوي — نشط" if mode == "manual" else "تلقائي"
-        edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\\n\\nالحالة: {status}\\nوضع التنفيذ العام: <b>{mode_label}</b>\\nالتلقائي مقفول لحين اكتمال الإرسال الآمن والمتابعة والاسترجاع.\\nالمصادقة: {esc(get_boompay_auth_scheme())}\\nرابط API: {esc(get_boompay_base_url())}\\nالمفتاح لا يظهر بعد الحفظ.\\n\\nاختر الإجراء:", [
+        edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\n\nالحالة: {status}\nوضع التنفيذ العام: <b>{mode_label}</b>\nالتلقائي مقفول لحين اكتمال الإرسال الآمن والمتابعة والاسترجاع.\nالمصادقة: {esc(get_boompay_auth_scheme())}\nرابط API: {esc(get_boompay_base_url())}\nالمفتاح لا يظهر بعد الحفظ.\n\nاختر الإجراء:", [
             [{"text":"⚙️ وضع التنفيذ: يدوي (التلقائي مقفول)","callback_data":"admin_boompay_mode_auto"}],
             [{"text":"➕ إضافة / تغيير مفتاح API","callback_data":"admin_boompay_set"}],
             [{"text":"🔎 اختبار الاتصال","callback_data":"admin_boompay_test"}],
@@ -5392,7 +5392,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data=="admin_boompay_mode_auto":
         # Never allow a UI/configuration toggle to activate a partially
         # implemented provider submission path.
-        edit(chat_id, msg_id, "🔒 <b>التنفيذ التلقائي غير متاح حاليًا</b>\\n\\nالوضع الحالي: يدوي. لم يتم تغيير أي إعداد.\\nلن يتم فتح التلقائي إلا بعد اكتمال واختبار إرسال الطلب بمفتاح ثابت، واستعادة حالات timeout، ومتابعة حالة المزود، وتسليم البيانات، والاسترجاع مرة واحدة.")
+        edit(chat_id, msg_id, "🔒 <b>التنفيذ التلقائي غير متاح حاليًا</b>\n\nالوضع الحالي: يدوي. لم يتم تغيير أي إعداد.\nلن يتم فتح التلقائي إلا بعد اكتمال واختبار إرسال الطلب بمفتاح ثابت، واستعادة حالات timeout، ومتابعة حالة المزود، وتسليم البيانات، والاسترجاع مرة واحدة.")
     elif data=="admin_boompay_set":
         if chat_type != "private":
             edit(chat_id, msg_id, "⚠️ لأمان المفتاح، افتح البوت في محادثة خاصة مع الأدمن لإضافته."); return
@@ -5401,7 +5401,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if boompay_fernet() is None:
             edit(chat_id, msg_id, "⚠️ إعداد BOOMPAY_ENCRYPTION_SECRET غير مكتمل. يلزم سر عشوائي قوي (32 حرفًا على الأقل) لتشفير المفتاح قبل حفظه."); return
         save_state(uid, {"step":"boompay_api_key"})
-        edit(chat_id, msg_id, "🔑 ابعت مفتاح BoomPay API في الرسالة التالية.\\n\\nسيتم تشفيره وحفظه في Redis، ومحاولة حذف رسالتك فور استلامها. لن أعرض المفتاح مرة أخرى.")
+        edit(chat_id, msg_id, "🔑 ابعت مفتاح BoomPay API في الرسالة التالية.\n\nسيتم تشفيره وحفظه في Redis، ومحاولة حذف رسالتك فور استلامها. لن أعرض المفتاح مرة أخرى.")
 
     elif data=="admin_boompay_sync":
         try:
@@ -5413,11 +5413,11 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             # BoomPayError messages are sanitized by the provider adapter.
             diagnostic = str(exc)[:300]
             print("BOOMPAY CATALOG SYNC FAILED: " + diagnostic)
-            edit(chat_id,msg_id,"❌ تعذرت المزامنة. لم يتم تغيير الكتالوج الحالي.\\n\\nالسبب: " + esc(diagnostic))
+            edit(chat_id,msg_id,"❌ تعذرت المزامنة. لم يتم تغيير الكتالوج الحالي.\n\nالسبب: " + esc(diagnostic))
         except Exception as exc:
             # Do not log arbitrary exception text: it may contain sensitive config.
             print("BOOMPAY CATALOG SYNC INTERNAL ERROR: " + type(exc).__name__)
-            edit(chat_id,msg_id,"❌ تعذرت المزامنة أو حفظ الكتالوج بأمان. لم يتم تغيير الكتالوج الحالي.\\n\\nكود التشخيص: " + esc(type(exc).__name__))
+            edit(chat_id,msg_id,"❌ تعذرت المزامنة أو حفظ الكتالوج بأمان. لم يتم تغيير الكتالوج الحالي.\n\nكود التشخيص: " + esc(type(exc).__name__))
     elif data=="admin_boompay_orders":
         if not redis or REDIS_DOWN:
             edit(chat_id,msg_id,"⚠️ قاعدة البيانات غير متاحة."); return
@@ -5467,7 +5467,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id,msg_id,"⚠️ تعذر فك تشفير بيانات العميل. لا تكمل تنفيذ الطلب؛ راجع BOOMPAY_ENCRYPTION_SECRET وإعدادات التشفير أولًا.")
             return
         if isinstance(customer_data,dict):
-            customer_lines="\\n".join("• "+esc(k)+": "+esc(v) for k,v in customer_data.items())
+            customer_lines="\n".join("• "+esc(k)+": "+esc(v) for k,v in customer_data.items())
         elif isinstance(customer_data,str):
             customer_lines=esc(customer_data)
         else:
@@ -5475,11 +5475,11 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         provider_ref_hint = ""
         if submission_state == "accepted":
             provider_ref_hint = (
-                "\\n\\nمرجع BoomPay المؤكد: <code>"
+                "\n\nمرجع BoomPay المؤكد: <code>"
                 + esc(order.get("provider_order_code") or "")
-                + "</code>\\nلازم تستخدم نفس المرجع حرفيًا."
+                + "</code>\nلازم تستخدم نفس المرجع حرفيًا."
             )
-        edit(chat_id,msg_id,"📋 <b>بيانات العميل للطلب</b>\\n"+(customer_lines or "لا توجد بيانات إضافية.")+provider_ref_hint+"\\n\\nابعت: مرجع الطلب عند المزود ثم | ثم بيانات التسليم للعميل.\\nمثال: BP-123 | كود التفعيل")
+        edit(chat_id,msg_id,"📋 <b>بيانات العميل للطلب</b>\n"+(customer_lines or "لا توجد بيانات إضافية.")+provider_ref_hint+"\n\nابعت: مرجع الطلب عند المزود ثم | ثم بيانات التسليم للعميل.\nمثال: BP-123 | كود التفعيل")
     elif data.startswith("bp_admin_no:"):
         if chat_type != "private":
             edit(chat_id,msg_id,"⚠️ معالجة طلبات BoomPay متاحة في المحادثة الخاصة مع البوت فقط."); return
@@ -5516,7 +5516,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ الصفحة المطلوبة لم تعد متاحة.")
             return
         edit(chat_id, msg_id,
-             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}",
+             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}",
              boompay_store_keyboard(snapshot, page, category, uid))
     elif data.startswith("bp_cat:"):
         snapshot = get_boompay_catalog()
@@ -5532,7 +5532,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         page_count = max(1, (count + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
         edit(chat_id, msg_id,
-             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\\n{localize_telegram_payload(uid, 'الصفحة:')} 1 / {page_count}",
+             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} 1 / {page_count}",
              boompay_store_keyboard(snapshot, 0, category, uid))
     elif data.startswith("bp_page:"):
         snapshot = get_boompay_catalog()
@@ -5635,7 +5635,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id,msg_id,"⚠️ بيانات المنتج غير مكتملة أو غير متوافقة. لم يتم حجز أي مبلغ."); return
         if required_fields:
             save_state(uid,{"step":"boompay_customer_data","product_index":index,"catalog_version":version,"fields":required_fields,"values":{},"field_index":0})
-            edit(chat_id,msg_id,f"📝 المنتج يحتاج بيانات قبل تأكيد الحجز.\\nاكتب قيمة: <b>{esc(required_fields[0])}</b>\\nلن يتم خصم أي مبلغ إلا بعد استكمال البيانات.")
+            edit(chat_id,msg_id,f"📝 المنتج يحتاج بيانات قبل تأكيد الحجز.\nاكتب قيمة: <b>{esc(required_fields[0])}</b>\nلن يتم خصم أي مبلغ إلا بعد استكمال البيانات.")
             return
         order_id=uuid.uuid4().hex[:16]
         order,error=reserve_boompay_order_atomic(uid,item,order_id,version)
@@ -5670,7 +5670,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             name = str(item.get("name") or item.get("provider_id") or "منتج")[:34]
             kb.append([{"text":f"{name} — {label}", "callback_data":f"bp_admin_product:{index}:{version}"}])
         kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}])
-        edit(chat_id, msg_id, "🗂 <b>تصنيف منتجات المتجر</b>\\nالتصنيف تلقائي حسب اسم المنتج، ويمكنك تغييره يدويًا لكل منتج:", kb)
+        edit(chat_id, msg_id, "🗂 <b>تصنيف منتجات المتجر</b>\nالتصنيف تلقائي حسب اسم المنتج، ويمكنك تغييره يدويًا لكل منتج:", kb)
     elif data.startswith("bp_admin_product:"):
         snapshot = get_boompay_catalog()
         parts = data.split(":")
@@ -5690,7 +5690,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         kb.append([{"text":"🔄 رجوع للتصنيف التلقائي","callback_data":f"bp_admin_set:{index}:{version}:auto","style":"primary"}])
         kb.append([{"text":"⬅ قائمة المنتجات","callback_data":"admin_boompay_categories","style":"primary"}])
         current_label = boompay_category_labels(snapshot).get(current, current)
-        edit(chat_id, msg_id, f"🛍 <b>{esc(provider_product_name(item) or 'Product name unavailable')}</b>\\nالقسم الحالي: {esc(current_label)}\\nاختر القسم الجديد:", kb)
+        edit(chat_id, msg_id, f"🛍 <b>{esc(provider_product_name(item) or 'Product name unavailable')}</b>\nالقسم الحالي: {esc(current_label)}\nاختر القسم الجديد:", kb)
     elif data.startswith("bp_admin_set:"):
         snapshot = get_boompay_catalog()
         parts = data.split(":")
@@ -5766,7 +5766,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             if balance_usd is not None:
                 checks.append("💵 رصيد محفظة المزوّد: <b>$" + esc(format(balance_usd, '.2f')) + " USD</b>")
             checks.append("هذا فحص قراءة فقط؛ لم يتم إنشاء أي طلب أو خصم رصيد.")
-            edit(chat_id, msg_id, "🔎 <b>نتيجة فحص BoomPay:</b>\\n\\n" + "\\n".join(checks))
+            edit(chat_id, msg_id, "🔎 <b>نتيجة فحص BoomPay:</b>\n\n" + "\n".join(checks))
     elif data=="admin_boompay_clear":
         if delete_boompay_api_key():
             edit(chat_id, msg_id, "✅ تم حذف مفتاح BoomPay المحفوظ.")
@@ -5776,10 +5776,10 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         egp_min = get_minimum_topup("EGP")
         usd_min = get_minimum_topup("USD")
         edit(chat_id, msg_id,
-             "💳 <b>الحد الأدنى للشحن</b>\\n\\n"
-             f"🇪🇬 المصريون: <b>{format_currency_amount(egp_min, 'EGP')}</b>\\n"
-             f"🌍 غير المصريين: <b>{format_currency_amount(usd_min, 'USD')}</b>\\n\\n"
-             "ملحوظة: وسائل الشحن المتاحة حاليًا بالجنيه المصري فقط؛ حد الدولار محفوظ وجاهز لتطبيقه عند إضافة وسيلة شحن بالدولار.\\n\\n"
+             "💳 <b>الحد الأدنى للشحن</b>\n\n"
+             f"🇪🇬 المصريون: <b>{format_currency_amount(egp_min, 'EGP')}</b>\n"
+             f"🌍 غير المصريين: <b>{format_currency_amount(usd_min, 'USD')}</b>\n\n"
+             "ملحوظة: وسائل الشحن المتاحة حاليًا بالجنيه المصري فقط؛ حد الدولار محفوظ وجاهز لتطبيقه عند إضافة وسيلة شحن بالدولار.\n\n"
              "اختر العملة التي تريد تغيير حدها الأدنى:",
              [[{"text":"✏ تغيير حد المصريين (EGP)","callback_data":"admin_topup_min_egp"}],
               [{"text":"✏ تغيير حد غير المصريين (USD)","callback_data":"admin_topup_min_usd"}],
@@ -5788,8 +5788,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         currency = "EGP" if data.endswith("_egp") else "USD"
         save_state(uid, {"step": "admin_min_topup", "currency": currency})
         edit(chat_id, msg_id,
-             f"ابعت الحد الأدنى الجديد للشحن بعملة {currency}.\\n"
-             f"الحد الحالي: {format_currency_amount(get_minimum_topup(currency), currency)}\\n"
+             f"ابعت الحد الأدنى الجديد للشحن بعملة {currency}.\n"
+             f"الحد الحالي: {format_currency_amount(get_minimum_topup(currency), currency)}\n"
              "لازم يكون رقم أكبر من صفر، ويمكنك استخدام الكسور.",
              [[{"text":"⬅ إعدادات الحد الأدنى","callback_data":"admin_topup_limits","style":"primary"}]])
     elif data=="admin_commission":
@@ -5921,7 +5921,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             rate=float(x.get("commission_rate", 10))
             fee=round(gross*rate/100,2)
             seller_net=round(gross-fee,2)
-            send(str(x["seller"]), localize_telegram_payload(x["seller"], "💰 تم بيع حسابك: ") + esc(x["name"]) + "\\n" + localize_telegram_payload(x["seller"], "سعر البيع: ") + esc(format_currency_amount(gross,currency)) + "\\n" + localize_telegram_payload(x["seller"], "العمولة (") + f"{rate:g}%): " + esc(format_currency_amount(fee,currency)) + "\\n" + localize_telegram_payload(x["seller"], "صافي أرباحك: ") + esc(format_currency_amount(seller_net,currency)))
+            send(str(x["seller"]), localize_telegram_payload(x["seller"], "💰 تم بيع حسابك: ") + esc(x["name"]) + "\n" + localize_telegram_payload(x["seller"], "سعر البيع: ") + esc(format_currency_amount(gross,currency)) + "\n" + localize_telegram_payload(x["seller"], "العمولة (") + f"{rate:g}%): " + esc(format_currency_amount(fee,currency)) + "\n" + localize_telegram_payload(x["seller"], "صافي أرباحك: ") + esc(format_currency_amount(seller_net,currency)))
         else:
             settled=settle_regular_order_atomic(x, "done")
             if settled == 2:
@@ -5929,7 +5929,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             if settled != 1:
                 edit(chat_id, msg_id, "⚠️ لم يتم تأكيد الطلب. تعذر تحديث الرصيد والطلب بأمان؛ لم يتم اعتماد أي تغيير."); return
         buyer_currency=str(x.get("buyer_currency") or "EGP")
-        send(str(x["uid"]), localize_telegram_payload(x["uid"], "✅ <b>تم اكتمال طلبك!</b>") + "\\n\\n🛒 " + esc(x["name"]) + "\\n💰 " + esc(format_currency_amount(x["price"],buyer_currency)) + " " + localize_telegram_payload(x["uid"], "اتخصمت من رصيدك") + "\\n\\n" + localize_telegram_payload(x["uid"], "للاستلام تواصل مع الدعم: ") + SUPPORT)
+        send(str(x["uid"]), localize_telegram_payload(x["uid"], "✅ <b>تم اكتمال طلبك!</b>") + "\n\n🛒 " + esc(x["name"]) + "\n💰 " + esc(format_currency_amount(x["price"],buyer_currency)) + " " + localize_telegram_payload(x["uid"], "اتخصمت من رصيدك") + "\n\n" + localize_telegram_payload(x["uid"], "للاستلام تواصل مع الدعم: ") + SUPPORT)
         edit(chat_id, msg_id, f"✅ تم تأكيد الطلب وخصم {esc(format_currency_amount(x['price'],buyer_currency))} من العميل {esc(x['uid'])}.")
     elif data.startswith("ao_no:"):
         order_ref=data[6:]; lst=get_list("hootpay:pending_orders")
@@ -5953,7 +5953,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 edit(chat_id, msg_id, "الطلب اتعالج بالفعل."); return
             if settled != 1:
                 edit(chat_id, msg_id, "⚠️ تعذر رفض الطلب واسترجاع المبلغ بأمان. لم يتم اعتماد أي تغيير؛ راجع اتصال Upstash وحالة الطلب."); return
-        send(str(x["uid"]), localize_telegram_payload(x["uid"], "❌ <b>تم رفض طلبك</b>") + "\\n\\n🛒 " + esc(x["name"]) + "\\n💰 " + esc(format_currency_amount(x["price"],x.get("buyer_currency","EGP"))) + " " + localize_telegram_payload(x["uid"], "رجعت لرصيدك") + "\\n\\n" + localize_telegram_payload(x["uid"], "تواصل مع الدعم لمعرفة السبب: ") + SUPPORT)
+        send(str(x["uid"]), localize_telegram_payload(x["uid"], "❌ <b>تم رفض طلبك</b>") + "\n\n🛒 " + esc(x["name"]) + "\n💰 " + esc(format_currency_amount(x["price"],x.get("buyer_currency","EGP"))) + " " + localize_telegram_payload(x["uid"], "رجعت لرصيدك") + "\n\n" + localize_telegram_payload(x["uid"], "تواصل مع الدعم لمعرفة السبب: ") + SUPPORT)
         edit(chat_id, msg_id, f"❌ تم رفض الطلب ورجعت الفلوس للعميل {esc(x['uid'])}.")
     elif data.startswith("acc_report:"):
         if chat_type!="private":
@@ -6053,7 +6053,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         product=next((p for p in get_all_account_products() if str(p.get("id"))==pid),None)
         if not product: edit(chat_id,msg_id,"الحساب غير موجود أو لم يعد متاحًا."); return
         save_state(uid,{"step":"account_edit_desc","pid":pid})
-        edit(chat_id,msg_id,f"📝 الوصف الحالي:\\n{esc(product.get('desc',''))}\\n\\nابعت الوصف الجديد (حتى 300 حرف). لا تضع اسم المستخدم أو كلمة المرور أو بيانات الاسترداد؛ الوصف ظاهر للمشترين:")
+        edit(chat_id,msg_id,f"📝 الوصف الحالي:\n{esc(product.get('desc',''))}\n\nابعت الوصف الجديد (حتى 300 حرف). لا تضع اسم المستخدم أو كلمة المرور أو بيانات الاسترداد؛ الوصف ظاهر للمشترين:")
     elif data.startswith("account_delete_confirm:"):
         pid=data.split(":",1)[1]
         product=next((p for p in get_all_account_products() if str(p.get("id"))==pid),None)
@@ -6088,13 +6088,13 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data=="menu_my_products":
         products=get_seller_account_products(uid)
         if not products:
-            edit(chat_id,msg_id,"📦 <b>منتجاتي</b>\\nلم تعرض أي حساب للبيع حتى الآن.",[[{"text":"⬅ القائمة الرئيسية","callback_data":"menu_home","style":"primary"}]]); return
+            edit(chat_id,msg_id,"📦 <b>منتجاتي</b>\nلم تعرض أي حساب للبيع حتى الآن.",[[{"text":"⬅ القائمة الرئيسية","callback_data":"menu_home","style":"primary"}]]); return
         keyboard=[]
         for product in products:
             code=str(product.get("account_code") or ("ACC-"+str(product.get("id",""))[-10:].upper()))
             keyboard.append([{"text":f"👤 {str(product.get('cat','حساب')).strip()} — {product_price_label(product,uid)} — {code}","callback_data":f"myacc_prod:{product['id']}"}])
         keyboard.append([{"text":"⬅ القائمة الرئيسية","callback_data":"menu_home","style":"primary"}])
-        edit(chat_id,msg_id,f"📦 <b>منتجاتي</b>\\nالحسابات التي عرضتها للبيع ({len(products)}):",keyboard)
+        edit(chat_id,msg_id,f"📦 <b>منتجاتي</b>\nالحسابات التي عرضتها للبيع ({len(products)}):",keyboard)
     elif data.startswith("myacc_prod:"):
         pid=data.split(":",1)[1]
         product=next((p for p in get_seller_account_products(uid) if str(p.get("id"))==pid),None)
@@ -6111,7 +6111,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not product:
             edit(chat_id,msg_id,"لا يمكنك تعديل هذا الحساب أو أنه لم يعد متاحًا."); return
         save_state(uid,{"step":"my_account_edit_desc","pid":pid})
-        edit(chat_id,msg_id,f"📝 <b>تعديل وصف الحساب</b>\\nالكود: <code>{esc(product.get('account_code') or ('ACC-'+str(pid)[-10:].upper()))}</code>\\nالوصف الحالي:\\n{esc(product.get('desc',''))}\\n\\nابعت الوصف الجديد (حتى 300 حرف). لا تضع اسم المستخدم أو كلمة المرور أو بيانات الاسترداد؛ الوصف ظاهر للمشترين:")
+        edit(chat_id,msg_id,f"📝 <b>تعديل وصف الحساب</b>\nالكود: <code>{esc(product.get('account_code') or ('ACC-'+str(pid)[-10:].upper()))}</code>\nالوصف الحالي:\n{esc(product.get('desc',''))}\n\nابعت الوصف الجديد (حتى 300 حرف). لا تضع اسم المستخدم أو كلمة المرور أو بيانات الاسترداد؛ الوصف ظاهر للمشترين:")
     elif data.startswith("myacc_delete_confirm:"):
         pid=data.split(":",1)[1]
         product=next((p for p in get_seller_account_products(uid) if str(p.get("id"))==pid),None)
@@ -6138,8 +6138,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data=="menu_accounts":
         kb = accounts_categories_kb()
         if len(kb) == 1:
-            edit(chat_id, msg_id, "👤 <b>قسم الحسابات</b>\\nلا توجد حسابات معروضة للبيع حاليًا.", kb); return
-        edit(chat_id, msg_id, "👤 <b>سوق الحسابات</b>\\nاختر المنصة التي تريد تصفح حساباتها:", kb)
+            edit(chat_id, msg_id, "👤 <b>قسم الحسابات</b>\nلا توجد حسابات معروضة للبيع حاليًا.", kb); return
+        edit(chat_id, msg_id, "👤 <b>سوق الحسابات</b>\nاختر المنصة التي تريد تصفح حساباتها:", kb)
     elif data.startswith("acc_cat:"):
         category = data.split(":", 1)[1]
         products = get_account_products(category)
@@ -6149,7 +6149,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         for product in products:
             keyboard.append([{"text": f"👤 {category} — {product_price_label(product, uid)}", "callback_data": f"acc_prod:{product['id']}", "style":"primary"}])
         keyboard.append([{"text":"⬅ أقسام الحسابات","callback_data":"menu_accounts","style":"primary"}])
-        edit(chat_id, msg_id, f"👤 <b>حسابات {esc(category)}</b>\\nاختر حسابًا لعرض وصفه وسعره:", keyboard)
+        edit(chat_id, msg_id, f"👤 <b>حسابات {esc(category)}</b>\nاختر حسابًا لعرض وصفه وسعره:", keyboard)
     elif data.startswith("acc_prod:"):
         pid = data.split(":", 1)[1]
         product = next((p for p in get_account_products() if str(p.get("id")) == pid), None)
@@ -6160,7 +6160,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             [{"text":"⬅ رجوع للقسم","callback_data":f"acc_cat:{product['cat']}","style":"primary"}],
         ])
     elif data=="menu_home":
-        edit(chat_id, msg_id, "🏠 <b>القائمة الرئيسية</b>\\nاستخدم الأزرار بالأسفل لاختيار الخدمة.")
+        edit(chat_id, msg_id, "🏠 <b>القائمة الرئيسية</b>\nاستخدم الأزرار بالأسفل لاختيار الخدمة.")
     elif data=="menu_shop":
         kb=cats_kb(uid)
         if not kb:
@@ -6216,15 +6216,15 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 if rollback==1:
                     edit(chat_id,msg_id,"⚠️ تعذر جدولة ضمان الـ24 ساعة. تم إلغاء الشراء وإرجاع المبلغ بالكامل؛ لم يتم تسليم الحساب.")
                     return
-                send(ADMIN_ID,f"🚨 تعذر جدولة ضمان الحساب {esc(order.get('oid'))} وفشل الإلغاء الآمن.\\n🆔 <b>ID المشتري:</b> <code>{esc(order.get('uid','غير متاح'))}</code>\\n🆔 <b>ID البائع:</b> <code>{esc(order.get('seller','غير متاح'))}</code>\\nراجع الطلب فورًا.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
+                send(ADMIN_ID,f"🚨 تعذر جدولة ضمان الحساب {esc(order.get('oid'))} وفشل الإلغاء الآمن.\n🆔 <b>ID المشتري:</b> <code>{esc(order.get('uid','غير متاح'))}</code>\n🆔 <b>ID البائع:</b> <code>{esc(order.get('seller','غير متاح'))}</code>\nراجع الطلب فورًا.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
             elif scheduled=="uncertain":
-                send(ADMIN_ID,f"⚠️ نتيجة جدولة ضمان الحساب {esc(order.get('oid'))} غير مؤكدة.\\n🆔 <b>ID المشتري:</b> <code>{esc(order.get('uid','غير متاح'))}</code>\\n🆔 <b>ID البائع:</b> <code>{esc(order.get('seller','غير متاح'))}</code>\\nاضغط لإعادة الجدولة الآمنة أو تحقق من QStash.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
+                send(ADMIN_ID,f"⚠️ نتيجة جدولة ضمان الحساب {esc(order.get('oid'))} غير مؤكدة.\n🆔 <b>ID المشتري:</b> <code>{esc(order.get('uid','غير متاح'))}</code>\n🆔 <b>ID البائع:</b> <code>{esc(order.get('seller','غير متاح'))}</code>\nاضغط لإعادة الجدولة الآمنة أو تحقق من QStash.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
             edit(chat_id,msg_id,"✅ <b>تم شراء الحساب وحجز المبلغ في الضمان لمدة 24 ساعة.</b>\n\nبيانات الحساب أصبحت متاحة في «📋 طلباتي». يمكنك الإبلاغ عن مشكلة خلال مدة الضمان.")
             send(str(order["seller"]), localize_telegram_payload(order["seller"], "💰 تم بيع حسابك ") + esc(order["name"]) + ". " + localize_telegram_payload(order["seller"], "مستحقاتك محجوزة لمدة 24 ساعة حتى انتهاء الضمان، والعمولة 10%."))
             send(ADMIN_ID,f"🔐 <b>بيع حساب بضمان 24 ساعة</b>\nالحساب: {esc(order['name'])}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالمبلغ: {esc(format_currency_amount(order['price'],order.get('buyer_currency','EGP')))}\nينتهي الضمان: {esc(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime(order['escrow_until'])))}\nالطلب: <code>{esc(order['oid'])}</code>")
         else:
-            edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\\n\\n🛒 {esc(order['name'])}\\n💰 {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
-            send(ADMIN_ID, f"📦 <b>طلب شراء جديد</b>\\n\\n🆔 <b>ID المشتري:</b> <code>{esc(uid)}</code>\\n🛒 {esc(order['name'])}\\n💰 المشتري: {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\\n💵 البائع: {esc(format_currency_amount(order.get('seller_gross',order['price']), order.get('seller_currency','EGP')))}\\n🆔 ID العميل: {esc(uid)}\\n📦 ID المنتج: {esc(pid)}")
+            edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\n\n🛒 {esc(order['name'])}\n💰 {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
+            send(ADMIN_ID, f"📦 <b>طلب شراء جديد</b>\n\n🆔 <b>ID المشتري:</b> <code>{esc(uid)}</code>\n🛒 {esc(order['name'])}\n💰 المشتري: {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\n💵 البائع: {esc(format_currency_amount(order.get('seller_gross',order['price']), order.get('seller_currency','EGP')))}\n🆔 ID العميل: {esc(uid)}\n📦 ID المنتج: {esc(pid)}")
     elif data=="menu_topup":
         wallet_currency = get_user_currency(uid)
         if wallet_currency not in ("EGP", "USD"):
@@ -6239,7 +6239,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data=="topup_wallet":
         if chat_type != "private" or get_user_currency(uid) != "EGP":
             edit(chat_id, msg_id, "⚠️ شحن المحفظة الإلكترونية متاح لمحافظ الجنيه المصري في المحادثة الخاصة فقط."); return
-        edit(chat_id, msg_id, "💳 <b>اختر المحفظة الإلكترونية</b>\\nاختر المحفظة اللي هتحوّل منها:", [
+        edit(chat_id, msg_id, "💳 <b>اختر المحفظة الإلكترونية</b>\nاختر المحفظة اللي هتحوّل منها:", [
             [{"text":"📱 Vodafone Cash","callback_data":"topup_vod","style":"danger"}],
             [{"text":"📱 Etisalat Cash","callback_data":"topup_ets","style":"success"}],
             [{"text":"❌ إلغاء","callback_data":"sha7nawy_cancel","style":"danger"}],
@@ -6273,7 +6273,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         method = "vf_cash" if data == "topup_vod" else "et_cash"
         label = "فودافون كاش" if method == "vf_cash" else "اتصالات كاش"
         save_state(uid, {"step":"sha7nawy_amount", "method":method})
-        edit(chat_id, msg_id, "💳 <b>شحن عبر " + label + "</b>\\n\\nاكتب قيمة الرصيد اللي عاوز تضيفه بالجنيه المصري (من 5 إلى 10,000 جنيه).\\n\\nاكتب cancel للإلغاء.", [[{"text":"❌ إلغاء","callback_data":"sha7nawy_cancel","style":"danger"}]])
+        edit(chat_id, msg_id, "💳 <b>شحن عبر " + label + "</b>\n\nاكتب قيمة الرصيد اللي عاوز تضيفه بالجنيه المصري (من 5 إلى 10,000 جنيه).\n\nاكتب cancel للإلغاء.", [[{"text":"❌ إلغاء","callback_data":"sha7nawy_cancel","style":"danger"}]])
     elif data=="menu_sell":
         if not can_user_sell(uid) or not get_user_currency(uid):
             scope_message = "🇪🇬 خدمة بيع الحسابات متاحة للمصريين فقط حاليًا." if get_marketplace_selling_scope() == 'egypt_only' else "⚠️ لازم تأكد دولة حسابك قبل استخدام البيع."
@@ -6412,21 +6412,21 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     if text in ("📦 منتجاتي","منتجاتي"):
         products=get_seller_account_products(uid)
         if not products:
-            screen_send(chat_id, localize_telegram_payload(uid, "📦 <b>منتجاتي</b>") + "\\n" + localize_telegram_payload(uid, "لم تعرض أي حساب للبيع حتى الآن.")); return
+            screen_send(chat_id, localize_telegram_payload(uid, "📦 <b>منتجاتي</b>") + "\n" + localize_telegram_payload(uid, "لم تعرض أي حساب للبيع حتى الآن.")); return
         keyboard=[]
         for product in products:
             code=str(product.get("account_code") or ("ACC-"+str(product.get("id",""))[-10:].upper()))
             keyboard.append([{"text":f"👤 {str(product.get('cat','حساب')).strip()} — {product_price_label(product,uid)} — {code}","callback_data":f"myacc_prod:{product['id']}"}])
-        screen_send(chat_id,f"📦 <b>منتجاتي</b>\\nالحسابات التي عرضتها للبيع ({len(products)}):",keyboard); return
+        screen_send(chat_id,f"📦 <b>منتجاتي</b>\nالحسابات التي عرضتها للبيع ({len(products)}):",keyboard); return
     if text in ("🛍 متجر الحسابات","👤 الحسابات","الحسابات"):
         kb = accounts_categories_kb()
         if len(kb) == 1:
-            screen_send(chat_id, "👤 <b>قسم الحسابات</b>\\nلا توجد حسابات معروضة للبيع حاليًا.", kb); return
-        screen_send(chat_id, "👤 <b>سوق الحسابات</b>\\nاختر المنصة التي تريد تصفح حساباتها:", kb); return
+            screen_send(chat_id, "👤 <b>قسم الحسابات</b>\nلا توجد حسابات معروضة للبيع حاليًا.", kb); return
+        screen_send(chat_id, "👤 <b>سوق الحسابات</b>\nاختر المنصة التي تريد تصفح حساباتها:", kb); return
     if text in ("🏠 القائمة","القائمة"):
         kb=cats_kb(uid)
         if not kb:
-            message = "🛍 <b>كتالوج المتجر غير متاح حاليًا.</b>\\n"
+            message = "🛍 <b>كتالوج المتجر غير متاح حاليًا.</b>\n"
             message += "على الأدمن مزامنة كتالوج BoomPay من إعدادات المزود أولًا."
             keyboard = [[{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}]] if is_admin(uid) else None
             screen_send(chat_id, message, keyboard); return
@@ -6572,8 +6572,8 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ.","scheduler":"⚠️ تعذر تشغيل التنفيذ التلقائي، وتم إلغاء الحجز وإرجاع المبلغ.","scheduler_rollback_failed":"⚠️ تعذر تشغيل التنفيذ التلقائي أو تأكيد الاسترداد. طلبك يحتاج مراجعة الدعم؛ لا تعاود الشراء.","scheduler_uncertain":"⏳ تعذر تأكيد استجابة نظام التنفيذ. تم الاحتفاظ بالحجز لحين التحقق؛ لا تعاود الشراء."}
             send(chat_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
         clear_state(uid)
-        send(chat_id,"✅ تم استلام طلبك وحجز "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+".\\nالمنتج: "+esc(order["name"])+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.")
-        send(ADMIN_ID,"📦 <b>طلب BoomPay يدوي جديد</b>\\nالمنتج: "+esc(order["name"])+"\\nسعر العميل: "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+"\\nالعميل: "+esc(uid)+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nتكلفة المزود: $"+esc(order["provider_usd"])+"\\nمرجع تحويل محفظة العميل: "+esc(order.get("wallet_fx_rate",1))+" بتاريخ "+esc(order.get("wallet_fx_date",""))+"\\nبيانات العميل محفوظة مشفرة.")
+        send(chat_id,"✅ تم استلام طلبك وحجز "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+".\nالمنتج: "+esc(order["name"])+"\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.")
+        send(ADMIN_ID,"📦 <b>طلب BoomPay يدوي جديد</b>\nالمنتج: "+esc(order["name"])+"\nسعر العميل: "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+"\nالعميل: "+esc(uid)+"\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\nتكلفة المزود: $"+esc(order["provider_usd"])+"\nمرجع تحويل محفظة العميل: "+esc(order.get("wallet_fx_rate",1))+" بتاريخ "+esc(order.get("wallet_fx_date",""))+"\nبيانات العميل محفوظة مشفرة.")
         return
     if step in ("binance_api_key", "binance_api_secret"):
         update = request.get_json(silent=True) or {}
@@ -6693,7 +6693,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             result=settle_boompay_order_atomic(oid,"completed",reference,delivery,manual=True)
             if result==1:
                 clear_state(uid)
-                send(str(order["uid"]),f"✅ <b>تم تنفيذ طلبك</b>\\nالمنتج: {esc(order['name'])}\\nرقم الطلب: <code>{esc(oid)}</code>\\n\\nبيانات التسليم:\\n<code>{esc(delivery)}</code>")
+                send(str(order["uid"]),f"✅ <b>تم تنفيذ طلبك</b>\nالمنتج: {esc(order['name'])}\nرقم الطلب: <code>{esc(oid)}</code>\n\nبيانات التسليم:\n<code>{esc(delivery)}</code>")
                 send(chat_id,f"✅ تم تسجيل التسليم للطلب {esc(oid)}.")
             elif result==2:
                 clear_state(uid); send(chat_id,"الطلب اتعالج بالفعل.")
@@ -6710,7 +6710,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         result=settle_boompay_order_atomic(oid,"rejected",reason,"",manual=True)
         if result==1:
             clear_state(uid)
-            send(str(order["uid"]),f"❌ تعذر تنفيذ طلبك. تم إرجاع {esc(format_currency_amount(order['price'],order.get('price_currency','EGP')))} إلى رصيدك.\\nالسبب: {esc(reason)}")
+            send(str(order["uid"]),f"❌ تعذر تنفيذ طلبك. تم إرجاع {esc(format_currency_amount(order['price'],order.get('price_currency','EGP')))} إلى رصيدك.\nالسبب: {esc(reason)}")
             send(chat_id,f"✅ تم رفض الطلب وإرجاع المبلغ للعميل. رقم الطلب: {esc(oid)}")
         elif result==2:
             clear_state(uid); send(chat_id,"الطلب اتعالج بالفعل.")
@@ -6819,7 +6819,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         if not product:
             send(chat_id,"❌ لم يتم العثور على حساب بهذا الكود."); return
         actual_code=product.get("account_code") or ("ACC-"+str(product.get("id",""))[-10:].upper())
-        send(chat_id,f"👤 <b>الحساب المطلوب</b>\\nالكود: <code>{esc(actual_code)}</code>\\nالمنصة: {esc(str(product.get('cat','')).strip())}\\nالسعر: {esc(product_price_label(product,uid))}\\nالوصف: {esc(product.get('desc',''))}",[[{"text":"✏️ تعديل الوصف","callback_data":f"account_edit:{product['id']}"}],[{"text":"🗑 حذف الحساب","callback_data":f"account_delete_confirm:{product['id']}"}]])
+        send(chat_id,f"👤 <b>الحساب المطلوب</b>\nالكود: <code>{esc(actual_code)}</code>\nالمنصة: {esc(str(product.get('cat','')).strip())}\nالسعر: {esc(product_price_label(product,uid))}\nالوصف: {esc(product.get('desc',''))}",[[{"text":"✏️ تعديل الوصف","callback_data":f"account_edit:{product['id']}"}],[{"text":"🗑 حذف الحساب","callback_data":f"account_delete_confirm:{product['id']}"}]])
         return
     if step=="account_edit_desc":
         description=text.strip()[:300]
@@ -6881,12 +6881,12 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         clear_state(uid)
         label = "فودافون كاش" if pending["method"] == "vf_cash" else "اتصالات كاش"
         screen_send(chat_id,
-            "💳 <b>طلب دفع شحناوي اتعمل بنجاح</b>\\n\\n"
-            + "الوسيلة: " + label + "\\n"
-            + "رقم المحفظة: <code>" + esc(pending["number"]) + "</code>\\n"
-            + "المبلغ: <b>" + esc(format_currency_amount(pending["amount"], "EGP")) + "</b>\\n"
-            + "رقم الطلب: <code>" + esc(pending["order_id"]) + "</code>\\n"
-            + "مرجع البوابة: <code>" + esc(pending["reference"]) + "</code>\\n\\n"
+            "💳 <b>طلب دفع شحناوي اتعمل بنجاح</b>\n\n"
+            + "الوسيلة: " + label + "\n"
+            + "رقم المحفظة: <code>" + esc(pending["number"]) + "</code>\n"
+            + "المبلغ: <b>" + esc(format_currency_amount(pending["amount"], "EGP")) + "</b>\n"
+            + "رقم الطلب: <code>" + esc(pending["order_id"]) + "</code>\n"
+            + "مرجع البوابة: <code>" + esc(pending["reference"]) + "</code>\n\n"
             + "افتح إشعار المحفظة واتبع تعليمات التأكيد. الرصيد هيتضاف تلقائيًا بعد تأكيد البوابة.")
         return
     if step=="binance_topup_amount":
@@ -6947,7 +6947,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     elif step=="sell_price":
         price=money_amount(text)
         if price is None: send(chat_id, "اكتب سعرًا صحيحًا أكبر من صفر."); return
-        st["price"]=price; st["step"]="sell_desc"; save_state(uid, st); send(chat_id, f"✅ تمام.\n\nالسعر بعملة محفظتك: {esc(get_user_currency(uid) or 'غير متاحة')}\n<b>6/6 - وصف الحساب؟</b>\\n⚠️ اكتب وصفًا عامًا فقط، ولا تضع أي بيانات دخول أو استرداد لأنها ستظهر للمشترين.")
+        st["price"]=price; st["step"]="sell_desc"; save_state(uid, st); send(chat_id, f"✅ تمام.\n\nالسعر بعملة محفظتك: {esc(get_user_currency(uid) or 'غير متاحة')}\n<b>6/6 - وصف الحساب؟</b>\n⚠️ اكتب وصفًا عامًا فقط، ولا تضع أي بيانات دخول أو استرداد لأنها ستظهر للمشترين.")
     elif step=="sell_desc":
         if not can_user_sell(uid) or not get_user_currency(uid):
             clear_state(uid); send(chat_id, "⚠️ لم يعد حسابك مؤهلًا للبيع أو تعذر تحديد عملة محفظتك."); return
@@ -7166,9 +7166,9 @@ def send_country_prompt(chat_id):
     url = os.getenv('COUNTRY_WEBAPP_URL', '').strip() or ((request.host_url or '').rstrip('/') + '/country-confirmation')
     parsed = urlsplit(url)
     if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
-        send(chat_id, localize_telegram_payload(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>') + "\\n\\n" + localize_telegram_payload(chat_id, 'رابط صفحة التأكيد غير مضبوط. يرجى التواصل مع الدعم.'))
+        send(chat_id, localize_telegram_payload(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>') + "\n\n" + localize_telegram_payload(chat_id, 'رابط صفحة التأكيد غير مضبوط. يرجى التواصل مع الدعم.'))
         return
-    prompt = (localize_telegram_payload(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>') + "\\n\\n"
+    prompt = (localize_telegram_payload(chat_id, '🌍 <b>تأكيد الدولة مطلوب</b>') + "\n\n"
               + localize_telegram_payload(chat_id, 'تأكيد الدولة مطلوب مرة واحدة فقط. اضغط الزر لفتح صفحة التأكيد، وبعد نجاح الحفظ ستتمكن من استخدام البوت بشكل طبيعي.'))
     button = localize_telegram_payload(chat_id, '🌍 تأكيد الدولة والمتابعة')
     send(chat_id, prompt, [[{'text':button,'web_app':{'url':url}}]])
@@ -7525,7 +7525,7 @@ def process_marketplace_account_escrow_order(order_id, now=None):
     currency=str(order.get("seller_currency") or "EGP")
     rate=float(order.get("commission_rate",10)); fee=round(gross*rate/100,2); net=round(gross-fee,2)
     send(str(order["uid"]), localize_telegram_payload(order["uid"], "انتهت مدة ضمان حساب ") + esc(order.get("name")) + localize_telegram_payload(order["uid"], " بنجاح، وتم اعتماد الطلب."))
-    send(str(order["seller"]), localize_telegram_payload(order["seller"], "💰 انتهى ضمان بيع ") + esc(order.get("name")) + "\\n" + localize_telegram_payload(order["seller"], "السعر: ") + esc(format_currency_amount(gross,currency)) + "\\n" + localize_telegram_payload(order["seller"], "العمولة (") + f"{rate:g}%): " + esc(format_currency_amount(fee,currency)) + "\\n" + localize_telegram_payload(order["seller"], "صافي أرباحك المضافة: ") + esc(format_currency_amount(net,currency)))
+    send(str(order["seller"]), localize_telegram_payload(order["seller"], "💰 انتهى ضمان بيع ") + esc(order.get("name")) + "\n" + localize_telegram_payload(order["seller"], "السعر: ") + esc(format_currency_amount(gross,currency)) + "\n" + localize_telegram_payload(order["seller"], "العمولة (") + f"{rate:g}%): " + esc(format_currency_amount(fee,currency)) + "\n" + localize_telegram_payload(order["seller"], "صافي أرباحك المضافة: ") + esc(format_currency_amount(net,currency)))
     return {"ok":True,"status":"released","seller_net":net}
 
 
@@ -9324,13 +9324,13 @@ def show_user_notifications(chat_id, uid, page=0, message_id=None):
     visible = notifications[start:start + page_size]
     if not visible:
         body = (localize_telegram_payload(uid, "🔔 <b>صندوق الإشعارات</b>")
-                + "\\n\\n" + localize_telegram_payload(uid, "لا توجد إشعارات حتى الآن."))
+                + "\n\n" + localize_telegram_payload(uid, "لا توجد إشعارات حتى الآن."))
         keyboard = [[{"text": "⬅ لوحة الأدمن" if is_admin(uid) else "🏠 القائمة", "callback_data": "admin_back" if is_admin(uid) else "notifications_close"}]]
     else:
         unread = unread_user_notification_count(uid)
         body = (localize_telegram_payload(uid, "🔔 <b>إشعاراتك</b>") + " — "
                 + localize_telegram_payload(uid, "غير المقروء: ") + str(unread)
-                + "\\n" + localize_telegram_payload(uid, "اختر إشعارًا لعرضه:"))
+                + "\n" + localize_telegram_payload(uid, "اختر إشعارًا لعرضه:"))
         keyboard = []
         for item in visible:
             if not isinstance(item, dict):
@@ -9371,7 +9371,7 @@ def show_user_notification(chat_id, uid, notification_id, page=0, message_id=Non
     stamp = int(item.get("created_at") or 0)
     date_label = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(stamp)) if stamp > 0 else "وقت غير محدد"
     body = (localize_telegram_payload(uid, "🔔 <b>رسالة من إدارة Hoot Pay</b>")
-            + "\\n" + esc(date_label) + "\\n\\n" + esc(item.get("message", "")))
+            + "\n" + esc(date_label) + "\n\n" + esc(item.get("message", "")))
     keyboard = [[{"text": "⬅️ رجوع للإشعارات", "callback_data": f"notifications_page:{page}","style":"primary"}]]
     if message_id is not None:
         edit(chat_id, message_id, body, keyboard)
@@ -9457,10 +9457,10 @@ def account_product_card(product, viewer_uid):
     category = str(product.get("cat", "حساب")).strip()
     description = str(product.get("desc", ""))[:300]
     code = str(product.get("account_code") or ("ACC-" + str(product.get("id", ""))[-10:].upper()))
-    return (tr("👤 <b>حساب") + " " + esc(category) + "</b>\\n"
-            + tr("🆔 <b>كود الحساب:</b>") + f" <code>{esc(code)}</code>\\n\\n"
-            + tr("💰 <b>السعر:</b>") + f" {esc(product_price_label(product, viewer_uid))}\\n\\n"
-            + tr("📝 <b>وصف الحساب:</b>") + f"\\n{esc(description)}\\n\\n"
+    return (tr("👤 <b>حساب") + " " + esc(category) + "</b>\n"
+            + tr("🆔 <b>كود الحساب:</b>") + f" <code>{esc(code)}</code>\n\n"
+            + tr("💰 <b>السعر:</b>") + f" {esc(product_price_label(product, viewer_uid))}\n\n"
+            + tr("📝 <b>وصف الحساب:</b>") + f"\n{esc(description)}\n\n"
             + tr("🔒 بيانات الدخول وكلمات المرور وبيانات الاسترداد غير معروضة للمشترين."))
 
 
@@ -9496,15 +9496,15 @@ def cats_kb(viewer_uid=None):
 def product_card(p, show_admin=False, viewer_uid=None):
     tr = lambda phrase: localize_telegram_payload(viewer_uid, phrase) if viewer_uid is not None else phrase
     status=tr("🟢 متوفر") if p["stock"]>0 else tr("🔴 نفذ")
-    admin_info = ("\\n🆔 " + tr("<b>ID المنتج:</b>") + f" {esc(p['id'])}\\n👤 "
+    admin_info = ("\n🆔 " + tr("<b>ID المنتج:</b>") + f" {esc(p['id'])}\n👤 "
                   + tr("<b>صاحبه:</b>") + f" {seller_label(p)}") if show_admin else ""
     price_label = product_price_label(p, viewer_uid)
-    return ("━━━━━━━━━━━━━━\\n" + esc(p["emoji"]) + " <b>" + esc(p["name"]) + "</b>\\n━━━━━━━━━━━━━━\\n\\n"
-            + tr("💰 <b>السعر:</b>") + f" {esc(price_label)}\\n"
-            + tr("📦 <b>المخزون:</b>") + f" {esc(p['stock'])}  |  {status}\\n"
-            + tr("📂 <b>القسم:</b>") + f" {esc(p['cat'])}{admin_info}\\n\\n"
-            + tr("📝 <b>الوصف:</b>") + f"\\n{esc(p['desc'])}\\n\\n"
-            + tr("⚠ <b>تنبيه:</b>") + "\\n" + tr("تأكد قبل الشراء، والاستلام عن طريق الدعم ") + SUPPORT)
+    return ("━━━━━━━━━━━━━━\n" + esc(p["emoji"]) + " <b>" + esc(p["name"]) + "</b>\n━━━━━━━━━━━━━━\n\n"
+            + tr("💰 <b>السعر:</b>") + f" {esc(price_label)}\n"
+            + tr("📦 <b>المخزون:</b>") + f" {esc(p['stock'])}  |  {status}\n"
+            + tr("📂 <b>القسم:</b>") + f" {esc(p['cat'])}{admin_info}\n\n"
+            + tr("📝 <b>الوصف:</b>") + f"\n{esc(p['desc'])}\n\n"
+            + tr("⚠ <b>تنبيه:</b>") + "\n" + tr("تأكد قبل الشراء، والاستلام عن طريق الدعم ") + SUPPORT)
 
 
 def _qstash_configuration_ready():
@@ -9695,7 +9695,7 @@ def _broadcast_product_text(product, language):
         "ru": ("✅ <b>Снова в наличии!</b>", "Нажмите ниже, чтобы посмотреть товар.", "📦 Посмотреть товар"),
     }
     title, instruction, button = translations.get(language, translations["en"])
-    return title + "\\n\\n📦 " + name + "\\n\\n" + instruction, button
+    return title + "\n\n📦 " + name + "\n\n" + instruction, button
 
 
 def start_product_restock_broadcast(product_id, admin_uid):
@@ -9914,7 +9914,7 @@ def country_confirmation_route():
     }
     if not save_confirmed_country(uid, country):
         return jsonify({'ok':False,'message':'save_failed'}), 503
-    send(int(uid), '✅ <b>تم تأكيد دولتك وحفظها بنجاح!</b>\\n\\nالدولة: ' + esc(str(country['country_name'])) + '\\nعملة محفظة Hoot Pay: <b>' + esc(get_user_currency(uid) or 'غير متاحة') + '</b>\\n\\nتقدر تستخدم Hoot Pay دلوقتي، ومش هنطلب منك تأكيد الدولة مرة تانية.', bottom=True)
+    send(int(uid), '✅ <b>تم تأكيد دولتك وحفظها بنجاح!</b>\n\nالدولة: ' + esc(str(country['country_name'])) + '\nعملة محفظة Hoot Pay: <b>' + esc(get_user_currency(uid) or 'غير متاحة') + '</b>\n\nتقدر تستخدم Hoot Pay دلوقتي، ومش هنطلب منك تأكيد الدولة مرة تانية.', bottom=True)
     return jsonify({'ok':True})
 
 
@@ -10057,14 +10057,14 @@ def admin_panel(chat_id):
     ps=get_list("hootpay:pending_sell"); pt=get_list("hootpay:pending_topup"); pw=get_list("hootpay:pending_withdraw"); po=get_list("hootpay:pending_orders"); bp=get_boompay_pending()
     account_disputes=[x for x in po if x.get("account_sale") and x.get("escrow_status")=="disputed"]
     held_accounts=[x for x in po if x.get("account_sale") and x.get("escrow_status")=="held"]
-    body=(tr("🛠 <b>لوحة الأدمن</b>")+"\\n\\n"
-          +tr("📦 طلبات شراء معلقة: ")+str(len(po))+"\\n"
-          +tr("🔐 حسابات تحت ضمان 24 ساعة: ")+str(len(held_accounts))+"\\n"
-          +tr("🚨 بلاغات الحسابات: ")+str(len(account_disputes))+"\\n"
-          +tr("🛍 طلبات BoomPay معلقة: ")+str(len(bp))+"\\n"
-          +tr("⏳ بيع معلق: ")+str(len(ps))+"\\n"
-          +tr("⏳ شحن معلق: ")+str(len(pt))+"\\n"
-          +tr("⏳ سحب معلق: ")+str(len(pw))+"\\n"
+    body=(tr("🛠 <b>لوحة الأدمن</b>")+"\n\n"
+          +tr("📦 طلبات شراء معلقة: ")+str(len(po))+"\n"
+          +tr("🔐 حسابات تحت ضمان 24 ساعة: ")+str(len(held_accounts))+"\n"
+          +tr("🚨 بلاغات الحسابات: ")+str(len(account_disputes))+"\n"
+          +tr("🛍 طلبات BoomPay معلقة: ")+str(len(bp))+"\n"
+          +tr("⏳ بيع معلق: ")+str(len(ps))+"\n"
+          +tr("⏳ شحن معلق: ")+str(len(pt))+"\n"
+          +tr("⏳ سحب معلق: ")+str(len(pw))+"\n"
           +tr("📦 إجمالي المنتجات: ")+str(len(get_products())))
     selling_scope=tr("لجميع الدول") if get_marketplace_selling_scope()=="all" else tr("للمصريين فقط")
     withdrawal_scope=tr("لجميع المستخدمين") if get_withdrawal_scope()=="all" else tr("للمصريين فقط")
@@ -10117,7 +10117,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يبدأ إرسال أي إشعار.")
             return
         save_state(uid, {"step": "admin_notify_user_id"})
-        edit(chat_id, msg_id, "🔔 <b>إرسال إشعار لمستخدم</b>\\n\\nابعت ID المستخدم المستهدف. تقدر تجيبه من «حسابي» عند المستخدم.",
+        edit(chat_id, msg_id, "🔔 <b>إرسال إشعار لمستخدم</b>\n\nابعت ID المستخدم المستهدف. تقدر تجيبه من «حسابي» عند المستخدم.",
              [[{"text":"❌ إلغاء","callback_data":"admin_notify_cancel","style":"danger"}]])
     elif data=="notifications_list" or data.startswith("notifications_page:"):
         if chat_type != "private":
@@ -10141,20 +10141,20 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         report = get_platform_profit_report()
         body = (
-            "💰 <b>أرباح منصة Hoot Pay</b>\\n\\n"
-            "<b>صافي الربح المسجل:</b>\\n"
-            f"🇪🇬 {format_currency_amount(report['totals']['EGP'], 'EGP')}\\n"
-            f"🌍 {format_currency_amount(report['totals']['USD'], 'USD')}\\n\\n"
-            "<b>تفصيل مصادر الربح:</b>\\n"
-            f"• عمولات سوق المستخدمين والحسابات: {format_currency_amount(report['commissions']['EGP'], 'EGP')} + {format_currency_amount(report['commissions']['USD'], 'USD')}\\n"
-            f"• عمولة منتجات المنصة بنفس نسبة البائعين: {format_currency_amount(report['platform_product_commissions']['EGP'], 'EGP')} + {format_currency_amount(report['platform_product_commissions']['USD'], 'USD')}\\n"
-            f"• هامش طلبات BoomPay المكتملة: {format_currency_amount(report['boompay']['EGP'], 'EGP')} + {format_currency_amount(report['boompay']['USD'], 'USD')}\\n"
-            f"• طلبات BoomPay المحسوبة: {report['boompay_orders']}\\n\\n"
-            "<b>مبيعات منتجات المتجر:</b>\\n"
-            f"• إجمالي المبيعات المسجل: {format_currency_amount(report['product_sales']['EGP'], 'EGP')} + {format_currency_amount(report['product_sales']['USD'], 'USD')}\\n"
-            "عمولة منتجات المنصة تُحسب بنفس نسبة عمولة البائعين وقت إتمام الطلب، وتُضاف لصافي الربح؛ إجمالي المبيعات معروض منفصلًا.\\n"
-            "إيداعات العملاء وأرصدتهم المحجوزة والسحوبات ليست أرباحًا للمنصة.\\n"
-            + (f"\\n⚠️ توجد {report['unclassified_boompay_orders']} طلبات BoomPay مكتملة قديمة تعذر حساب هامشها لغياب بيانات تكلفة أو سعر صرف كافٍ." if report['unclassified_boompay_orders'] else "")
+            "💰 <b>أرباح منصة Hoot Pay</b>\n\n"
+            "<b>صافي الربح المسجل:</b>\n"
+            f"🇪🇬 {format_currency_amount(report['totals']['EGP'], 'EGP')}\n"
+            f"🌍 {format_currency_amount(report['totals']['USD'], 'USD')}\n\n"
+            "<b>تفصيل مصادر الربح:</b>\n"
+            f"• عمولات سوق المستخدمين والحسابات: {format_currency_amount(report['commissions']['EGP'], 'EGP')} + {format_currency_amount(report['commissions']['USD'], 'USD')}\n"
+            f"• عمولة منتجات المنصة بنفس نسبة البائعين: {format_currency_amount(report['platform_product_commissions']['EGP'], 'EGP')} + {format_currency_amount(report['platform_product_commissions']['USD'], 'USD')}\n"
+            f"• هامش طلبات BoomPay المكتملة: {format_currency_amount(report['boompay']['EGP'], 'EGP')} + {format_currency_amount(report['boompay']['USD'], 'USD')}\n"
+            f"• طلبات BoomPay المحسوبة: {report['boompay_orders']}\n\n"
+            "<b>مبيعات منتجات المتجر:</b>\n"
+            f"• إجمالي المبيعات المسجل: {format_currency_amount(report['product_sales']['EGP'], 'EGP')} + {format_currency_amount(report['product_sales']['USD'], 'USD')}\n"
+            "عمولة منتجات المنصة تُحسب بنفس نسبة عمولة البائعين وقت إتمام الطلب، وتُضاف لصافي الربح؛ إجمالي المبيعات معروض منفصلًا.\n"
+            "إيداعات العملاء وأرصدتهم المحجوزة والسحوبات ليست أرباحًا للمنصة.\n"
+            + (f"\n⚠️ توجد {report['unclassified_boompay_orders']} طلبات BoomPay مكتملة قديمة تعذر حساب هامشها لغياب بيانات تكلفة أو سعر صرف كافٍ." if report['unclassified_boompay_orders'] else "")
         )
         edit(chat_id, msg_id, body, [[{"text":"🔄 تحديث الأرباح","callback_data":"admin_profit"}],[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
     elif data=="admin_wipe":
@@ -10170,11 +10170,11 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         secret_status = "🔐 محفوظ ومشفّر" if stored_secret else ("⚪ غير محفوظ" if not secret_value else "⚠️ مضبوط من متغير بيئة قديم")
         encryption_ready = binance_fernet() is not None
         edit(chat_id, msg_id,
-             "🔐 <b>إعدادات Binance Pay</b>\\n\\n"
-             + "API Key: " + key_status + "\\n"
-             + "API Secret: " + secret_status + "\\n"
-             + "التشفير: " + ("جاهز" if encryption_ready else "غير جاهز — راجع BOOMPAY_ENCRYPTION_SECRET") + "\\n"
-             + "معرّف المستلم: " + ("مضبوط" if BINANCE_PAY_RECIPIENT_ID else "غير مضبوط في إعدادات التشغيل") + "\\n\\n"
+             "🔐 <b>إعدادات Binance Pay</b>\n\n"
+             + "API Key: " + key_status + "\n"
+             + "API Secret: " + secret_status + "\n"
+             + "التشفير: " + ("جاهز" if encryption_ready else "غير جاهز — راجع BOOMPAY_ENCRYPTION_SECRET") + "\n"
+             + "معرّف المستلم: " + ("مضبوط" if BINANCE_PAY_RECIPIENT_ID else "غير مضبوط في إعدادات التشغيل") + "\n\n"
              + "لن يتم عرض أي مفتاح بعد حفظه. أرسل كل قيمة في رسالة خاصة منفصلة، وسيحاول البوت حذف رسالة الإدخال فور قراءتها.",
              [
                  [{"text":"➕ إضافة / تغيير API Key","callback_data":"admin_binance_set_key"}],
@@ -10193,7 +10193,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         step = "binance_api_key" if data == "admin_binance_set_key" else "binance_api_secret"
         save_state(uid, {"step":step})
         prompt = "API Key" if step == "binance_api_key" else "API Secret"
-        edit(chat_id, msg_id, "🔑 ابعت " + prompt + " في الرسالة التالية فقط.\\nسيتم تشفيره في Redis ومحاولة حذف رسالة الإدخال فورًا، ولن يظهر مرة أخرى.")
+        edit(chat_id, msg_id, "🔑 ابعت " + prompt + " في الرسالة التالية فقط.\nسيتم تشفيره في Redis ومحاولة حذف رسالة الإدخال فورًا، ولن يظهر مرة أخرى.")
     elif data=="admin_binance_test":
         if chat_type != "private" or str(chat_id) != str(uid):
             edit(chat_id, msg_id, "🔒 اختبار Binance متاح للأدمن في المحادثة الخاصة فقط."); return
@@ -10214,12 +10214,12 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "🔒 إعدادات شحناوي متاحة للأدمن في المحادثة الخاصة فقط."); return
         public_key, secret_key = load_sha7nawy_credentials()
         edit(chat_id, msg_id,
-             "💳 <b>إعدادات شحناوي جيت — بوابة واحدة</b>\\n\\n"
-             + "Public Key: " + ("🔐 محفوظ ومشفّر" if public_key else "⚪ غير محفوظ") + "\\n"
-             + "Secret Key: " + ("🔐 محفوظ ومشفّر" if secret_key else "⚪ غير محفوظ") + "\\n"
-             + "وسائل الدفع داخل نفس البوابة: فودافون كاش + اتصالات كاش\\n"
-             + "API: https://gate.sha7nawy.com/api/v2\\n"
-             + "التشفير: " + ("جاهز" if sha7nawy_fernet() else "غير جاهز — راجع BOOMPAY_ENCRYPTION_SECRET") + "\\n\\n"
+             "💳 <b>إعدادات شحناوي جيت — بوابة واحدة</b>\n\n"
+             + "Public Key: " + ("🔐 محفوظ ومشفّر" if public_key else "⚪ غير محفوظ") + "\n"
+             + "Secret Key: " + ("🔐 محفوظ ومشفّر" if secret_key else "⚪ غير محفوظ") + "\n"
+             + "وسائل الدفع داخل نفس البوابة: فودافون كاش + اتصالات كاش\n"
+             + "API: https://gate.sha7nawy.com/api/v2\n"
+             + "التشفير: " + ("جاهز" if sha7nawy_fernet() else "غير جاهز — راجع BOOMPAY_ENCRYPTION_SECRET") + "\n\n"
              + "لن يتم عرض المفاتيح بعد حفظها. أرسل كل مفتاح في رسالة خاصة منفصلة.",
              [
                  [{"text":"➕ إضافة / تغيير Public Key","callback_data":"admin_sha7nawy_set_public"}],
@@ -10246,7 +10246,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         status = "🔐 مفتاح محفوظ ومشفّر" if configured else "⚪ لم يتم ضبط المفتاح"
         mode = get_boompay_fulfillment_mode()
         mode_label = "يدوي — نشط" if mode == "manual" else "تلقائي"
-        edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\\n\\nالحالة: {status}\\nوضع التنفيذ العام: <b>{mode_label}</b>\\nالتلقائي مقفول لحين اكتمال الإرسال الآمن والمتابعة والاسترجاع.\\nالمصادقة: {esc(get_boompay_auth_scheme())}\\nرابط API: {esc(get_boompay_base_url())}\\nالمفتاح لا يظهر بعد الحفظ.\\n\\nاختر الإجراء:", [
+        edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\n\nالحالة: {status}\nوضع التنفيذ العام: <b>{mode_label}</b>\nالتلقائي مقفول لحين اكتمال الإرسال الآمن والمتابعة والاسترجاع.\nالمصادقة: {esc(get_boompay_auth_scheme())}\nرابط API: {esc(get_boompay_base_url())}\nالمفتاح لا يظهر بعد الحفظ.\n\nاختر الإجراء:", [
             [{"text":"⚙️ وضع التنفيذ: يدوي (التلقائي مقفول)","callback_data":"admin_boompay_mode_auto"}],
             [{"text":"➕ إضافة / تغيير مفتاح API","callback_data":"admin_boompay_set"}],
             [{"text":"🔎 اختبار الاتصال","callback_data":"admin_boompay_test"}],
@@ -10267,7 +10267,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data=="admin_boompay_mode_auto":
         # Never allow a UI/configuration toggle to activate a partially
         # implemented provider submission path.
-        edit(chat_id, msg_id, "🔒 <b>التنفيذ التلقائي غير متاح حاليًا</b>\\n\\nالوضع الحالي: يدوي. لم يتم تغيير أي إعداد.\\nلن يتم فتح التلقائي إلا بعد اكتمال واختبار إرسال الطلب بمفتاح ثابت، واستعادة حالات timeout، ومتابعة حالة المزود، وتسليم البيانات، والاسترجاع مرة واحدة.")
+        edit(chat_id, msg_id, "🔒 <b>التنفيذ التلقائي غير متاح حاليًا</b>\n\nالوضع الحالي: يدوي. لم يتم تغيير أي إعداد.\nلن يتم فتح التلقائي إلا بعد اكتمال واختبار إرسال الطلب بمفتاح ثابت، واستعادة حالات timeout، ومتابعة حالة المزود، وتسليم البيانات، والاسترجاع مرة واحدة.")
     elif data=="admin_boompay_set":
         if chat_type != "private":
             edit(chat_id, msg_id, "⚠️ لأمان المفتاح، افتح البوت في محادثة خاصة مع الأدمن لإضافته."); return
@@ -10276,7 +10276,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if boompay_fernet() is None:
             edit(chat_id, msg_id, "⚠️ إعداد BOOMPAY_ENCRYPTION_SECRET غير مكتمل. يلزم سر عشوائي قوي (32 حرفًا على الأقل) لتشفير المفتاح قبل حفظه."); return
         save_state(uid, {"step":"boompay_api_key"})
-        edit(chat_id, msg_id, "🔑 ابعت مفتاح BoomPay API في الرسالة التالية.\\n\\nسيتم تشفيره وحفظه في Redis، ومحاولة حذف رسالتك فور استلامها. لن أعرض المفتاح مرة أخرى.")
+        edit(chat_id, msg_id, "🔑 ابعت مفتاح BoomPay API في الرسالة التالية.\n\nسيتم تشفيره وحفظه في Redis، ومحاولة حذف رسالتك فور استلامها. لن أعرض المفتاح مرة أخرى.")
 
     elif data=="admin_boompay_sync":
         try:
@@ -10288,11 +10288,11 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             # BoomPayError messages are sanitized by the provider adapter.
             diagnostic = str(exc)[:300]
             print("BOOMPAY CATALOG SYNC FAILED: " + diagnostic)
-            edit(chat_id,msg_id,"❌ تعذرت المزامنة. لم يتم تغيير الكتالوج الحالي.\\n\\nالسبب: " + esc(diagnostic))
+            edit(chat_id,msg_id,"❌ تعذرت المزامنة. لم يتم تغيير الكتالوج الحالي.\n\nالسبب: " + esc(diagnostic))
         except Exception as exc:
             # Do not log arbitrary exception text: it may contain sensitive config.
             print("BOOMPAY CATALOG SYNC INTERNAL ERROR: " + type(exc).__name__)
-            edit(chat_id,msg_id,"❌ تعذرت المزامنة أو حفظ الكتالوج بأمان. لم يتم تغيير الكتالوج الحالي.\\n\\nكود التشخيص: " + esc(type(exc).__name__))
+            edit(chat_id,msg_id,"❌ تعذرت المزامنة أو حفظ الكتالوج بأمان. لم يتم تغيير الكتالوج الحالي.\n\nكود التشخيص: " + esc(type(exc).__name__))
     elif data=="admin_boompay_orders":
         if not redis or REDIS_DOWN:
             edit(chat_id,msg_id,"⚠️ قاعدة البيانات غير متاحة."); return
@@ -10342,7 +10342,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id,msg_id,"⚠️ تعذر فك تشفير بيانات العميل. لا تكمل تنفيذ الطلب؛ راجع BOOMPAY_ENCRYPTION_SECRET وإعدادات التشفير أولًا.")
             return
         if isinstance(customer_data,dict):
-            customer_lines="\\n".join("• "+esc(k)+": "+esc(v) for k,v in customer_data.items())
+            customer_lines="\n".join("• "+esc(k)+": "+esc(v) for k,v in customer_data.items())
         elif isinstance(customer_data,str):
             customer_lines=esc(customer_data)
         else:
@@ -10350,11 +10350,11 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         provider_ref_hint = ""
         if submission_state == "accepted":
             provider_ref_hint = (
-                "\\n\\nمرجع BoomPay المؤكد: <code>"
+                "\n\nمرجع BoomPay المؤكد: <code>"
                 + esc(order.get("provider_order_code") or "")
-                + "</code>\\nلازم تستخدم نفس المرجع حرفيًا."
+                + "</code>\nلازم تستخدم نفس المرجع حرفيًا."
             )
-        edit(chat_id,msg_id,"📋 <b>بيانات العميل للطلب</b>\\n"+(customer_lines or "لا توجد بيانات إضافية.")+provider_ref_hint+"\\n\\nابعت: مرجع الطلب عند المزود ثم | ثم بيانات التسليم للعميل.\\nمثال: BP-123 | كود التفعيل")
+        edit(chat_id,msg_id,"📋 <b>بيانات العميل للطلب</b>\n"+(customer_lines or "لا توجد بيانات إضافية.")+provider_ref_hint+"\n\nابعت: مرجع الطلب عند المزود ثم | ثم بيانات التسليم للعميل.\nمثال: BP-123 | كود التفعيل")
     elif data.startswith("bp_admin_no:"):
         if chat_type != "private":
             edit(chat_id,msg_id,"⚠️ معالجة طلبات BoomPay متاحة في المحادثة الخاصة مع البوت فقط."); return
@@ -10391,7 +10391,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ الصفحة المطلوبة لم تعد متاحة.")
             return
         edit(chat_id, msg_id,
-             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}",
+             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}",
              boompay_store_keyboard(snapshot, page, category, uid))
     elif data.startswith("bp_cat:"):
         snapshot = get_boompay_catalog()
@@ -10407,7 +10407,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         page_count = max(1, (count + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
         edit(chat_id, msg_id,
-             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\\n{localize_telegram_payload(uid, 'الصفحة:')} 1 / {page_count}",
+             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} 1 / {page_count}",
              boompay_store_keyboard(snapshot, 0, category, uid))
     elif data.startswith("bp_page:"):
         snapshot = get_boompay_catalog()
@@ -10509,8 +10509,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ المنتج غير متاح أو الكتالوج تغيّر. لم يبدأ الإعلان.")
             return
         edit(chat_id, msg_id,
-             "📣 <b>تأكيد إعلان منتج BoomPay</b>\\n\\n" + esc(products[index].get("name") or products[index].get("provider_id"))
-             + "\\n\\nسيصل الإعلان لكل مستخدمي Hoot Pay، بلغة تيليجرام المسجلة لكل مستخدم وبسعر عملة محفظته. هل تريد المتابعة؟",
+             "📣 <b>تأكيد إعلان منتج BoomPay</b>\n\n" + esc(products[index].get("name") or products[index].get("provider_id"))
+             + "\n\nسيصل الإعلان لكل مستخدمي Hoot Pay، بلغة تيليجرام المسجلة لكل مستخدم وبسعر عملة محفظته. هل تريد المتابعة؟",
              [[{"text": "✅ إرسال للجميع", "callback_data": f"bp_restock_confirm:{index}:{version}"}],
               [{"text": "❌ إلغاء", "callback_data": f"bp_item:{index}:{version}:0:all"}]])
     elif data.startswith("bp_restock_confirm:"):
@@ -10522,7 +10522,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not ok:
             edit(chat_id, msg_id, result, [[{"text": "⬅ رجوع للمنتج", "callback_data": f"bp_item:{index}:{version}:0:all","style":"primary"}]])
             return
-        edit(chat_id, msg_id, "✅ <b>تمت جدولة إعلان BoomPay الجماعي.</b>\\n\\nرقم المهمة: <code>" + esc(result) + "</code>",
+        edit(chat_id, msg_id, "✅ <b>تمت جدولة إعلان BoomPay الجماعي.</b>\n\nرقم المهمة: <code>" + esc(result) + "</code>",
              [[{"text": "📊 متابعة الإعلان", "callback_data": f"mrestock_status:{result}"}],
               [{"text": "⬅ لوحة الأدمن", "callback_data": "admin_back","style":"primary"}]])
     elif data.startswith("bp_buy:"):
@@ -10545,7 +10545,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id,msg_id,"⚠️ بيانات المنتج غير مكتملة أو غير متوافقة. لم يتم حجز أي مبلغ."); return
         if required_fields:
             save_state(uid,{"step":"boompay_customer_data","product_index":index,"catalog_version":version,"fields":required_fields,"values":{},"field_index":0})
-            edit(chat_id,msg_id,f"📝 المنتج يحتاج بيانات قبل تأكيد الحجز.\\nاكتب قيمة: <b>{esc(required_fields[0])}</b>\\nلن يتم خصم أي مبلغ إلا بعد استكمال البيانات.")
+            edit(chat_id,msg_id,f"📝 المنتج يحتاج بيانات قبل تأكيد الحجز.\nاكتب قيمة: <b>{esc(required_fields[0])}</b>\nلن يتم خصم أي مبلغ إلا بعد استكمال البيانات.")
             return
         order_id=uuid.uuid4().hex[:16]
         order,error=reserve_boompay_order_atomic(uid,item,order_id,version)
@@ -10580,7 +10580,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             name = str(item.get("name") or item.get("provider_id") or "منتج")[:34]
             kb.append([{"text":f"{name} — {label}", "callback_data":f"bp_admin_product:{index}:{version}"}])
         kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}])
-        edit(chat_id, msg_id, "🗂 <b>تصنيف منتجات المتجر</b>\\nالتصنيف تلقائي حسب اسم المنتج، ويمكنك تغييره يدويًا لكل منتج:", kb)
+        edit(chat_id, msg_id, "🗂 <b>تصنيف منتجات المتجر</b>\nالتصنيف تلقائي حسب اسم المنتج، ويمكنك تغييره يدويًا لكل منتج:", kb)
     elif data.startswith("bp_admin_product:"):
         snapshot = get_boompay_catalog()
         parts = data.split(":")
@@ -10600,7 +10600,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         kb.append([{"text":"🔄 رجوع للتصنيف التلقائي","callback_data":f"bp_admin_set:{index}:{version}:auto","style":"primary"}])
         kb.append([{"text":"⬅ قائمة المنتجات","callback_data":"admin_boompay_categories","style":"primary"}])
         current_label = boompay_category_labels(snapshot).get(current, current)
-        edit(chat_id, msg_id, f"🛍 <b>{esc(provider_product_name(item) or 'Product name unavailable')}</b>\\nالقسم الحالي: {esc(current_label)}\\nاختر القسم الجديد:", kb)
+        edit(chat_id, msg_id, f"🛍 <b>{esc(provider_product_name(item) or 'Product name unavailable')}</b>\nالقسم الحالي: {esc(current_label)}\nاختر القسم الجديد:", kb)
     elif data.startswith("bp_admin_set:"):
         snapshot = get_boompay_catalog()
         parts = data.split(":")
@@ -10676,7 +10676,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             if balance_usd is not None:
                 checks.append("💵 رصيد محفظة المزوّد: <b>$" + esc(format(balance_usd, '.2f')) + " USD</b>")
             checks.append("هذا فحص قراءة فقط؛ لم يتم إنشاء أي طلب أو خصم رصيد.")
-            edit(chat_id, msg_id, "🔎 <b>نتيجة فحص BoomPay:</b>\\n\\n" + "\\n".join(checks))
+            edit(chat_id, msg_id, "🔎 <b>نتيجة فحص BoomPay:</b>\n\n" + "\n".join(checks))
     elif data=="admin_boompay_clear":
         if delete_boompay_api_key():
             edit(chat_id, msg_id, "✅ تم حذف مفتاح BoomPay المحفوظ.")
@@ -10686,10 +10686,10 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         egp_min = get_minimum_topup("EGP")
         usd_min = get_minimum_topup("USD")
         edit(chat_id, msg_id,
-             "💳 <b>الحد الأدنى للشحن</b>\\n\\n"
-             f"🇪🇬 المصريون: <b>{format_currency_amount(egp_min, 'EGP')}</b>\\n"
-             f"🌍 غير المصريين: <b>{format_currency_amount(usd_min, 'USD')}</b>\\n\\n"
-             "ملحوظة: وسائل الشحن المتاحة حاليًا بالجنيه المصري فقط؛ حد الدولار محفوظ وجاهز لتطبيقه عند إضافة وسيلة شحن بالدولار.\\n\\n"
+             "💳 <b>الحد الأدنى للشحن</b>\n\n"
+             f"🇪🇬 المصريون: <b>{format_currency_amount(egp_min, 'EGP')}</b>\n"
+             f"🌍 غير المصريين: <b>{format_currency_amount(usd_min, 'USD')}</b>\n\n"
+             "ملحوظة: وسائل الشحن المتاحة حاليًا بالجنيه المصري فقط؛ حد الدولار محفوظ وجاهز لتطبيقه عند إضافة وسيلة شحن بالدولار.\n\n"
              "اختر العملة التي تريد تغيير حدها الأدنى:",
              [[{"text":"✏ تغيير حد المصريين (EGP)","callback_data":"admin_topup_min_egp"}],
               [{"text":"✏ تغيير حد غير المصريين (USD)","callback_data":"admin_topup_min_usd"}],
@@ -10698,8 +10698,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         currency = "EGP" if data.endswith("_egp") else "USD"
         save_state(uid, {"step": "admin_min_topup", "currency": currency})
         edit(chat_id, msg_id,
-             f"ابعت الحد الأدنى الجديد للشحن بعملة {currency}.\\n"
-             f"الحد الحالي: {format_currency_amount(get_minimum_topup(currency), currency)}\\n"
+             f"ابعت الحد الأدنى الجديد للشحن بعملة {currency}.\n"
+             f"الحد الحالي: {format_currency_amount(get_minimum_topup(currency), currency)}\n"
              "لازم يكون رقم أكبر من صفر، ويمكنك استخدام الكسور.",
              [[{"text":"⬅ إعدادات الحد الأدنى","callback_data":"admin_topup_limits","style":"primary"}]])
     elif data=="admin_commission":
@@ -10831,7 +10831,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             rate=float(x.get("commission_rate", 10))
             fee=round(gross*rate/100,2)
             seller_net=round(gross-fee,2)
-            send(str(x["seller"]), localize_telegram_payload(x["seller"], "💰 تم بيع حسابك: ") + esc(x["name"]) + "\\n" + localize_telegram_payload(x["seller"], "سعر البيع: ") + esc(format_currency_amount(gross,currency)) + "\\n" + localize_telegram_payload(x["seller"], "العمولة (") + f"{rate:g}%): " + esc(format_currency_amount(fee,currency)) + "\\n" + localize_telegram_payload(x["seller"], "صافي أرباحك: ") + esc(format_currency_amount(seller_net,currency)))
+            send(str(x["seller"]), localize_telegram_payload(x["seller"], "💰 تم بيع حسابك: ") + esc(x["name"]) + "\n" + localize_telegram_payload(x["seller"], "سعر البيع: ") + esc(format_currency_amount(gross,currency)) + "\n" + localize_telegram_payload(x["seller"], "العمولة (") + f"{rate:g}%): " + esc(format_currency_amount(fee,currency)) + "\n" + localize_telegram_payload(x["seller"], "صافي أرباحك: ") + esc(format_currency_amount(seller_net,currency)))
         else:
             settled=settle_regular_order_atomic(x, "done")
             if settled == 2:
@@ -10839,7 +10839,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             if settled != 1:
                 edit(chat_id, msg_id, "⚠️ لم يتم تأكيد الطلب. تعذر تحديث الرصيد والطلب بأمان؛ لم يتم اعتماد أي تغيير."); return
         buyer_currency=str(x.get("buyer_currency") or "EGP")
-        send(str(x["uid"]), localize_telegram_payload(x["uid"], "✅ <b>تم اكتمال طلبك!</b>") + "\\n\\n🛒 " + esc(x["name"]) + "\\n💰 " + esc(format_currency_amount(x["price"],buyer_currency)) + " " + localize_telegram_payload(x["uid"], "اتخصمت من رصيدك") + "\\n\\n" + localize_telegram_payload(x["uid"], "للاستلام تواصل مع الدعم: ") + SUPPORT)
+        send(str(x["uid"]), localize_telegram_payload(x["uid"], "✅ <b>تم اكتمال طلبك!</b>") + "\n\n🛒 " + esc(x["name"]) + "\n💰 " + esc(format_currency_amount(x["price"],buyer_currency)) + " " + localize_telegram_payload(x["uid"], "اتخصمت من رصيدك") + "\n\n" + localize_telegram_payload(x["uid"], "للاستلام تواصل مع الدعم: ") + SUPPORT)
         edit(chat_id, msg_id, f"✅ تم تأكيد الطلب وخصم {esc(format_currency_amount(x['price'],buyer_currency))} من العميل {esc(x['uid'])}.")
     elif data.startswith("ao_no:"):
         order_ref=data[6:]; lst=get_list("hootpay:pending_orders")
@@ -10863,7 +10863,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 edit(chat_id, msg_id, "الطلب اتعالج بالفعل."); return
             if settled != 1:
                 edit(chat_id, msg_id, "⚠️ تعذر رفض الطلب واسترجاع المبلغ بأمان. لم يتم اعتماد أي تغيير؛ راجع اتصال Upstash وحالة الطلب."); return
-        send(str(x["uid"]), localize_telegram_payload(x["uid"], "❌ <b>تم رفض طلبك</b>") + "\\n\\n🛒 " + esc(x["name"]) + "\\n💰 " + esc(format_currency_amount(x["price"],x.get("buyer_currency","EGP"))) + " " + localize_telegram_payload(x["uid"], "رجعت لرصيدك") + "\\n\\n" + localize_telegram_payload(x["uid"], "تواصل مع الدعم لمعرفة السبب: ") + SUPPORT)
+        send(str(x["uid"]), localize_telegram_payload(x["uid"], "❌ <b>تم رفض طلبك</b>") + "\n\n🛒 " + esc(x["name"]) + "\n💰 " + esc(format_currency_amount(x["price"],x.get("buyer_currency","EGP"))) + " " + localize_telegram_payload(x["uid"], "رجعت لرصيدك") + "\n\n" + localize_telegram_payload(x["uid"], "تواصل مع الدعم لمعرفة السبب: ") + SUPPORT)
         edit(chat_id, msg_id, f"❌ تم رفض الطلب ورجعت الفلوس للعميل {esc(x['uid'])}.")
     elif data.startswith("acc_report:"):
         if chat_type!="private":
@@ -10937,9 +10937,9 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ المنتج غير متاح أو مخزونه صفر. لم يبدأ الإعلان.")
             return
         edit(chat_id, msg_id,
-             "📣 <b>تأكيد إعلان عودة المنتج</b>\\n\\n"
+             "📣 <b>تأكيد إعلان عودة المنتج</b>\n\n"
              + esc(product.get("name", ""))
-             + "\\n\\nسيتم إرسال الإعلان لكل المستخدمين الذين لديهم حساب مؤكد، بلغة تيليجرام المحفوظة لكل مستخدم، وبسعر عملة محفظته. "
+             + "\n\nسيتم إرسال الإعلان لكل المستخدمين الذين لديهم حساب مؤكد، بلغة تيليجرام المحفوظة لكل مستخدم، وبسعر عملة محفظته. "
              "سيظهر زر أزرق يفتح المنتج مباشرة. هل تريد المتابعة؟",
              [[{"text": "✅ إرسال للجميع", "callback_data": f"mrestock_confirm:{pid}"}],
               [{"text": "❌ إلغاء", "callback_data": f"mprod:{pid}"}]])
@@ -10950,10 +10950,10 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ مهمة الإعلان غير موجودة.")
             return
         status_labels = {"queued": "في قائمة الانتظار", "running": "جارٍ الإرسال", "completed": "اكتمل الإرسال", "publish_uncertain": "تعذر تأكيد الجدولة", "publish_failed": "فشلت الجدولة", "schedule_uncertain": "تعذر تأكيد جدولة الدفعة التالية", "schedule_failed": "فشلت جدولة الدفعة التالية", "product_unavailable": "توقف لأن المنتج لم يعد متاحًا"}
-        body = ("📣 <b>حالة إعلان المنتج</b>\\n\\n"
-                + "الحالة: <b>" + esc(status_labels.get(str(job.get("status")), str(job.get("status", "غير معروفة")))) + "</b>\\n"
-                + "✅ تم الإرسال: <b>" + str(int(job.get("sent", 0))) + "</b>\\n"
-                + "❌ فشل الإرسال: <b>" + str(int(job.get("failed", 0))) + "</b>\\n"
+        body = ("📣 <b>حالة إعلان المنتج</b>\n\n"
+                + "الحالة: <b>" + esc(status_labels.get(str(job.get("status")), str(job.get("status", "غير معروفة")))) + "</b>\n"
+                + "✅ تم الإرسال: <b>" + str(int(job.get("sent", 0))) + "</b>\n"
+                + "❌ فشل الإرسال: <b>" + str(int(job.get("failed", 0))) + "</b>\n"
                 + "⏭ تم التخطي: <b>" + str(int(job.get("skipped", 0))) + "</b>")
         edit(chat_id, msg_id, body, [[{"text": "🔄 تحديث الحالة", "callback_data": f"mrestock_status:{job_id}"}], [{"text": "⬅ لوحة الأدمن", "callback_data": "admin_back","style":"primary"}]])
     elif data.startswith("mrestock_confirm:"):
@@ -10963,8 +10963,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, result, [[{"text": "⬅ رجوع للمنتج", "callback_data": f"mprod:{pid}","style":"primary"}]])
             return
         edit(chat_id, msg_id,
-             "✅ <b>تمت جدولة الإعلان الجماعي.</b>\\n\\n"
-             "سيتم الإرسال على دفعات لتجنب توقف البوت. تقدر تتابع تقدم المهمة من لوحة الأدمن لاحقًا.\\n"
+             "✅ <b>تمت جدولة الإعلان الجماعي.</b>\n\n"
+             "سيتم الإرسال على دفعات لتجنب توقف البوت. تقدر تتابع تقدم المهمة من لوحة الأدمن لاحقًا.\n"
              + "رقم المهمة: <code>" + esc(result) + "</code>",
              [[{"text": "📊 متابعة الإعلان", "callback_data": f"mrestock_status:{result}"}],
               [{"text": "⬅ لوحة الأدمن", "callback_data": "admin_back","style":"primary"}]])
@@ -11002,7 +11002,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         product=next((p for p in get_all_account_products() if str(p.get("id"))==pid),None)
         if not product: edit(chat_id,msg_id,"الحساب غير موجود أو لم يعد متاحًا."); return
         save_state(uid,{"step":"account_edit_desc","pid":pid})
-        edit(chat_id,msg_id,f"📝 الوصف الحالي:\\n{esc(product.get('desc',''))}\\n\\nابعت الوصف الجديد (حتى 300 حرف). لا تضع اسم المستخدم أو كلمة المرور أو بيانات الاسترداد؛ الوصف ظاهر للمشترين:")
+        edit(chat_id,msg_id,f"📝 الوصف الحالي:\n{esc(product.get('desc',''))}\n\nابعت الوصف الجديد (حتى 300 حرف). لا تضع اسم المستخدم أو كلمة المرور أو بيانات الاسترداد؛ الوصف ظاهر للمشترين:")
     elif data.startswith("account_delete_confirm:"):
         pid=data.split(":",1)[1]
         product=next((p for p in get_all_account_products() if str(p.get("id"))==pid),None)
@@ -11037,13 +11037,13 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data=="menu_my_products":
         products=get_seller_account_products(uid)
         if not products:
-            edit(chat_id,msg_id,"📦 <b>منتجاتي</b>\\nلم تعرض أي حساب للبيع حتى الآن.",[[{"text":"⬅ القائمة الرئيسية","callback_data":"menu_home","style":"primary"}]]); return
+            edit(chat_id,msg_id,"📦 <b>منتجاتي</b>\nلم تعرض أي حساب للبيع حتى الآن.",[[{"text":"⬅ القائمة الرئيسية","callback_data":"menu_home","style":"primary"}]]); return
         keyboard=[]
         for product in products:
             code=str(product.get("account_code") or ("ACC-"+str(product.get("id",""))[-10:].upper()))
             keyboard.append([{"text":f"👤 {str(product.get('cat','حساب')).strip()} — {product_price_label(product,uid)} — {code}","callback_data":f"myacc_prod:{product['id']}"}])
         keyboard.append([{"text":"⬅ القائمة الرئيسية","callback_data":"menu_home","style":"primary"}])
-        edit(chat_id,msg_id,f"📦 <b>منتجاتي</b>\\nالحسابات التي عرضتها للبيع ({len(products)}):",keyboard)
+        edit(chat_id,msg_id,f"📦 <b>منتجاتي</b>\nالحسابات التي عرضتها للبيع ({len(products)}):",keyboard)
     elif data.startswith("myacc_prod:"):
         pid=data.split(":",1)[1]
         product=next((p for p in get_seller_account_products(uid) if str(p.get("id"))==pid),None)
@@ -11060,7 +11060,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not product:
             edit(chat_id,msg_id,"لا يمكنك تعديل هذا الحساب أو أنه لم يعد متاحًا."); return
         save_state(uid,{"step":"my_account_edit_desc","pid":pid})
-        edit(chat_id,msg_id,f"📝 <b>تعديل وصف الحساب</b>\\nالكود: <code>{esc(product.get('account_code') or ('ACC-'+str(pid)[-10:].upper()))}</code>\\nالوصف الحالي:\\n{esc(product.get('desc',''))}\\n\\nابعت الوصف الجديد (حتى 300 حرف). لا تضع اسم المستخدم أو كلمة المرور أو بيانات الاسترداد؛ الوصف ظاهر للمشترين:")
+        edit(chat_id,msg_id,f"📝 <b>تعديل وصف الحساب</b>\nالكود: <code>{esc(product.get('account_code') or ('ACC-'+str(pid)[-10:].upper()))}</code>\nالوصف الحالي:\n{esc(product.get('desc',''))}\n\nابعت الوصف الجديد (حتى 300 حرف). لا تضع اسم المستخدم أو كلمة المرور أو بيانات الاسترداد؛ الوصف ظاهر للمشترين:")
     elif data.startswith("myacc_delete_confirm:"):
         pid=data.split(":",1)[1]
         product=next((p for p in get_seller_account_products(uid) if str(p.get("id"))==pid),None)
@@ -11087,8 +11087,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data=="menu_accounts":
         kb = accounts_categories_kb()
         if len(kb) == 1:
-            edit(chat_id, msg_id, "👤 <b>قسم الحسابات</b>\\nلا توجد حسابات معروضة للبيع حاليًا.", kb); return
-        edit(chat_id, msg_id, "👤 <b>سوق الحسابات</b>\\nاختر المنصة التي تريد تصفح حساباتها:", kb)
+            edit(chat_id, msg_id, "👤 <b>قسم الحسابات</b>\nلا توجد حسابات معروضة للبيع حاليًا.", kb); return
+        edit(chat_id, msg_id, "👤 <b>سوق الحسابات</b>\nاختر المنصة التي تريد تصفح حساباتها:", kb)
     elif data.startswith("acc_cat:"):
         category = data.split(":", 1)[1]
         products = get_account_products(category)
@@ -11098,7 +11098,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         for product in products:
             keyboard.append([{"text": f"👤 {category} — {product_price_label(product, uid)}", "callback_data": f"acc_prod:{product['id']}", "style":"primary"}])
         keyboard.append([{"text":"⬅ أقسام الحسابات","callback_data":"menu_accounts","style":"primary"}])
-        edit(chat_id, msg_id, f"👤 <b>حسابات {esc(category)}</b>\\nاختر حسابًا لعرض وصفه وسعره:", keyboard)
+        edit(chat_id, msg_id, f"👤 <b>حسابات {esc(category)}</b>\nاختر حسابًا لعرض وصفه وسعره:", keyboard)
     elif data.startswith("acc_prod:"):
         pid = data.split(":", 1)[1]
         product = next((p for p in get_account_products() if str(p.get("id")) == pid), None)
@@ -11109,7 +11109,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             [{"text":"⬅ رجوع للقسم","callback_data":f"acc_cat:{product['cat']}","style":"primary"}],
         ])
     elif data=="menu_home":
-        edit(chat_id, msg_id, "🏠 <b>القائمة الرئيسية</b>\\nاستخدم الأزرار بالأسفل لاختيار الخدمة.")
+        edit(chat_id, msg_id, "🏠 <b>القائمة الرئيسية</b>\nاستخدم الأزرار بالأسفل لاختيار الخدمة.")
     elif data=="menu_shop":
         kb=cats_kb(uid)
         if not kb:
@@ -11165,19 +11165,19 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 if rollback==1:
                     edit(chat_id,msg_id,"⚠️ تعذر جدولة ضمان الـ24 ساعة. تم إلغاء الشراء وإرجاع المبلغ بالكامل؛ لم يتم تسليم الحساب.")
                     return
-                send(ADMIN_ID,f"🚨 تعذر جدولة ضمان الحساب {esc(order.get('oid'))} وفشل الإلغاء الآمن.\\n🆔 <b>ID المشتري:</b> <code>{esc(order.get('uid','غير متاح'))}</code>\\n🆔 <b>ID البائع:</b> <code>{esc(order.get('seller','غير متاح'))}</code>\\nراجع الطلب فورًا.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
+                send(ADMIN_ID,f"🚨 تعذر جدولة ضمان الحساب {esc(order.get('oid'))} وفشل الإلغاء الآمن.\n🆔 <b>ID المشتري:</b> <code>{esc(order.get('uid','غير متاح'))}</code>\n🆔 <b>ID البائع:</b> <code>{esc(order.get('seller','غير متاح'))}</code>\nراجع الطلب فورًا.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
             elif scheduled=="uncertain":
-                send(ADMIN_ID,f"⚠️ نتيجة جدولة ضمان الحساب {esc(order.get('oid'))} غير مؤكدة.\\n🆔 <b>ID المشتري:</b> <code>{esc(order.get('uid','غير متاح'))}</code>\\n🆔 <b>ID البائع:</b> <code>{esc(order.get('seller','غير متاح'))}</code>\\nاضغط لإعادة الجدولة الآمنة أو تحقق من QStash.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
+                send(ADMIN_ID,f"⚠️ نتيجة جدولة ضمان الحساب {esc(order.get('oid'))} غير مؤكدة.\n🆔 <b>ID المشتري:</b> <code>{esc(order.get('uid','غير متاح'))}</code>\n🆔 <b>ID البائع:</b> <code>{esc(order.get('seller','غير متاح'))}</code>\nاضغط لإعادة الجدولة الآمنة أو تحقق من QStash.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
             edit(chat_id,msg_id,"✅ <b>تم شراء الحساب وحجز المبلغ في الضمان لمدة 24 ساعة.</b>\n\nبيانات الحساب أصبحت متاحة في «📋 طلباتي». يمكنك الإبلاغ عن مشكلة خلال مدة الضمان.")
             send(str(order["seller"]), localize_telegram_payload(order["seller"], "💰 تم بيع حسابك ") + esc(order["name"]) + ". " + localize_telegram_payload(order["seller"], "مستحقاتك محجوزة لمدة 24 ساعة حتى انتهاء الضمان، والعمولة 10%."))
             send(ADMIN_ID,f"🔐 <b>بيع حساب بضمان 24 ساعة</b>\nالحساب: {esc(order['name'])}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالمبلغ: {esc(format_currency_amount(order['price'],order.get('buyer_currency','EGP')))}\nينتهي الضمان: {esc(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime(order['escrow_until'])))}\nالطلب: <code>{esc(order['oid'])}</code>")
         else:
-            edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\\n\\n🛒 {esc(order['name'])}\\n💰 {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
-            send(ADMIN_ID, f"📦 <b>طلب شراء جديد</b>\\n\\n🆔 <b>ID المشتري:</b> <code>{esc(uid)}</code>\\n🛒 {esc(order['name'])}\\n💰 المشتري: {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\\n💵 البائع: {esc(format_currency_amount(order.get('seller_gross',order['price']), order.get('seller_currency','EGP')))}\\n🆔 ID العميل: {esc(uid)}\\n📦 ID المنتج: {esc(pid)}")
+            edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\n\n🛒 {esc(order['name'])}\n💰 {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
+            send(ADMIN_ID, f"📦 <b>طلب شراء جديد</b>\n\n🆔 <b>ID المشتري:</b> <code>{esc(uid)}</code>\n🛒 {esc(order['name'])}\n💰 المشتري: {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\n💵 البائع: {esc(format_currency_amount(order.get('seller_gross',order['price']), order.get('seller_currency','EGP')))}\n🆔 ID العميل: {esc(uid)}\n📦 ID المنتج: {esc(pid)}")
     elif data=="sha7nawy_history":
         records = get_sha7nawy_user_history(uid, 10)
         if not records:
-            edit(chat_id, msg_id, "📜 <b>سجل الشحن</b>\\n\\nلا توجد عمليات شحن إلكترونية مسجلة حتى الآن.")
+            edit(chat_id, msg_id, "📜 <b>سجل الشحن</b>\n\nلا توجد عمليات شحن إلكترونية مسجلة حتى الآن.")
             return
         lines = ["📜 <b>سجل الشحن</b>"]
         for item in records:
@@ -11185,11 +11185,11 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             status = {"pending":"⏳ قيد الانتظار","completed":"✅ مكتمل","rejected":"❌ مرفوض"}.get(str(item.get("status")), "غير معروف")
             amount = item.get("wallet_amount", item.get("amount", 0))
             ref = str(item.get("reference") or "")
-            lines.append("\\n" + label + " — " + status + "\\n"
-                         + "قيمة الشحن: " + esc(format_currency_amount(amount, "EGP")) + "\\n"
-                         + "المبلغ المطلوب: " + esc(format_currency_amount(item.get("payable_amount", amount), "EGP")) + "\\n"
+            lines.append("\n" + label + " — " + status + "\n"
+                         + "قيمة الشحن: " + esc(format_currency_amount(amount, "EGP")) + "\n"
+                         + "المبلغ المطلوب: " + esc(format_currency_amount(item.get("payable_amount", amount), "EGP")) + "\n"
                          + "المرجع: <code>" + esc(ref) + "</code>")
-        edit(chat_id, msg_id, "\\n".join(lines), [[{"text":"⬅️ رجوع للرصيد","callback_data":"balance_back","style":"primary"}]])
+        edit(chat_id, msg_id, "\n".join(lines), [[{"text":"⬅️ رجوع للرصيد","callback_data":"balance_back","style":"primary"}]])
     elif data=="balance_back":
         u = get_user(uid)
         currency = get_user_currency(uid) or "غير محددة"
@@ -11197,11 +11197,11 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ عملة محفظتك غير مؤكدة. تواصل مع الدعم قبل أي عملية مالية."); return
         withdrawal_scope = "لجميع المستخدمين" if get_withdrawal_scope() == "all" else "للمصريين فقط"
         balance_text = (
-            "💰 <b>رصيدك</b> — العملة: <b>" + currency + "</b>\\n\\n"
-            + "🟣 شحن متاح: " + format_currency_amount(u["topup"], currency) + "\\n"
-            + "🟢 أرباح متاحة: " + format_currency_amount(u["earnings"], currency) + "\\n"
-            + "🔒 محجوز لطلبات معلقة: " + format_currency_amount(u.get("held", 0), currency) + "\\n\\n"
-            + "🛒 المتاح للشراء = شحن + أرباح\\n"
+            "💰 <b>رصيدك</b> — العملة: <b>" + currency + "</b>\n\n"
+            + "🟣 شحن متاح: " + format_currency_amount(u["topup"], currency) + "\n"
+            + "🟢 أرباح متاحة: " + format_currency_amount(u["earnings"], currency) + "\n"
+            + "🔒 محجوز لطلبات معلقة: " + format_currency_amount(u.get("held", 0), currency) + "\n\n"
+            + "🛒 المتاح للشراء = شحن + أرباح\n"
             + "🏧 السحب: " + withdrawal_scope + ". وسائل السحب الحالية بالجنيه المصري فقط."
         )
         edit(chat_id, msg_id, balance_text, [
@@ -11248,7 +11248,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         method = "vf_cash" if data == "topup_vod" else "et_cash"
         label = "فودافون كاش" if method == "vf_cash" else "اتصالات كاش"
         save_state(uid, {"step":"sha7nawy_amount", "method":method})
-        edit(chat_id, msg_id, "💳 <b>شحن عبر " + label + "</b>\\n\\nاكتب قيمة الرصيد اللي عاوز تضيفه بالجنيه المصري (من 5 إلى 10,000 جنيه).\\n\\nاكتب cancel للإلغاء.", [[{"text":"❌ إلغاء","callback_data":"sha7nawy_cancel","style":"danger"}]])
+        edit(chat_id, msg_id, "💳 <b>شحن عبر " + label + "</b>\n\nاكتب قيمة الرصيد اللي عاوز تضيفه بالجنيه المصري (من 5 إلى 10,000 جنيه).\n\nاكتب cancel للإلغاء.", [[{"text":"❌ إلغاء","callback_data":"sha7nawy_cancel","style":"danger"}]])
     elif data=="menu_sell":
         if not can_user_sell(uid) or not get_user_currency(uid):
             scope_message = "🇪🇬 خدمة بيع الحسابات متاحة للمصريين فقط حاليًا." if get_marketplace_selling_scope() == 'egypt_only' else "⚠️ لازم تأكد دولة حسابك قبل استخدام البيع."
@@ -11265,7 +11265,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data=="topup_wallet":
         if chat_type != "private" or get_user_currency(uid) != "EGP":
             edit(chat_id, msg_id, "⚠️ شحن المحفظة الإلكترونية متاح لمحافظ الجنيه المصري في المحادثة الخاصة فقط."); return
-        edit(chat_id, msg_id, "💳 <b>اختر المحفظة الإلكترونية</b>\\nاختر المحفظة اللي هتحوّل منها:", [
+        edit(chat_id, msg_id, "💳 <b>اختر المحفظة الإلكترونية</b>\nاختر المحفظة اللي هتحوّل منها:", [
             [{"text":"📱 Vodafone Cash","callback_data":"topup_vod","style":"danger"}],
             [{"text":"📱 Etisalat Cash","callback_data":"topup_ets","style":"success"}],
             [{"text":"❌ إلغاء","callback_data":"sha7nawy_cancel","style":"danger"}],
@@ -11437,7 +11437,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
                 screen_send(chat_id, "❌ المستخدم غير موجود في Hoot Pay أو لم يؤكد حسابه بعد. لم يتم إرسال أي شيء.")
                 return
             save_state(uid, {"step": "admin_notify_message", "target_uid": target})
-            screen_send(chat_id, f"✅ المستخدم: <code>{esc(target)}</code>\\n\\nاكتب نص الإشعار الذي تريد إرساله (حتى 700 حرف).",
+            screen_send(chat_id, f"✅ المستخدم: <code>{esc(target)}</code>\n\nاكتب نص الإشعار الذي تريد إرساله (حتى 700 حرف).",
                  [[{"text":"❌ إلغاء","callback_data":"admin_notify_cancel","style":"danger"}]])
             return
         target = str(pending_state.get("target_uid") or "")
@@ -11455,8 +11455,8 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         clear_state(uid)
         delivered = send(
             target,
-            localize_telegram_payload(target, "🔔 <b>رسالة جديدة من إدارة Hoot Pay</b>") + "\\n\\n" + esc(message) +
-            "\\n\\n" + localize_telegram_payload(target, "افتح «🔔 إشعاراتي» من الأزرار بالأسفل لمتابعة رسائلك.")
+            localize_telegram_payload(target, "🔔 <b>رسالة جديدة من إدارة Hoot Pay</b>") + "\n\n" + esc(message) +
+            "\n\n" + localize_telegram_payload(target, "افتح «🔔 إشعاراتي» من الأزرار بالأسفل لمتابعة رسائلك.")
         )
         status = localize_telegram_payload(uid, "وتم إرسالها فورًا إلى تيليجرام.") if delivered else localize_telegram_payload(uid, "لكن تعذر إرسال تنبيه فوري إلى تيليجرام؛ ستظل محفوظة في صندوق الإشعارات.")
         screen_send(chat_id, "✅ " + localize_telegram_payload(uid, "تم حفظ الإشعار للمستخدم") + f" <code>{esc(target)}</code> {status}",
@@ -11474,21 +11474,21 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     if text in ("📦 منتجاتي","منتجاتي"):
         products=get_seller_account_products(uid)
         if not products:
-            screen_send(chat_id, localize_telegram_payload(uid, "📦 <b>منتجاتي</b>") + "\\n" + localize_telegram_payload(uid, "لم تعرض أي حساب للبيع حتى الآن.")); return
+            screen_send(chat_id, localize_telegram_payload(uid, "📦 <b>منتجاتي</b>") + "\n" + localize_telegram_payload(uid, "لم تعرض أي حساب للبيع حتى الآن.")); return
         keyboard=[]
         for product in products:
             code=str(product.get("account_code") or ("ACC-"+str(product.get("id",""))[-10:].upper()))
             keyboard.append([{"text":f"👤 {str(product.get('cat','حساب')).strip()} — {product_price_label(product,uid)} — {code}","callback_data":f"myacc_prod:{product['id']}"}])
-        screen_send(chat_id, localize_telegram_payload(uid, "📦 <b>منتجاتي</b>") + "\\n" + localize_telegram_payload(uid, "الحسابات التي عرضتها للبيع") + f" ({len(products)}):", keyboard); return
+        screen_send(chat_id, localize_telegram_payload(uid, "📦 <b>منتجاتي</b>") + "\n" + localize_telegram_payload(uid, "الحسابات التي عرضتها للبيع") + f" ({len(products)}):", keyboard); return
     if text in ("🛍 متجر الحسابات","👤 الحسابات","الحسابات"):
         kb = accounts_categories_kb()
         if len(kb) == 1:
-            screen_send(chat_id, localize_telegram_payload(uid, "👤 <b>قسم الحسابات</b>") + "\\n" + localize_telegram_payload(uid, "لا توجد حسابات معروضة للبيع حاليًا."), kb); return
-        screen_send(chat_id, localize_telegram_payload(uid, "👤 <b>سوق الحسابات</b>") + "\\n" + localize_telegram_payload(uid, "اختر المنصة التي تريد تصفح حساباتها:"), kb); return
+            screen_send(chat_id, localize_telegram_payload(uid, "👤 <b>قسم الحسابات</b>") + "\n" + localize_telegram_payload(uid, "لا توجد حسابات معروضة للبيع حاليًا."), kb); return
+        screen_send(chat_id, localize_telegram_payload(uid, "👤 <b>سوق الحسابات</b>") + "\n" + localize_telegram_payload(uid, "اختر المنصة التي تريد تصفح حساباتها:"), kb); return
     if text in ("🏠 القائمة","القائمة"):
         kb=cats_kb(uid)
         if not kb:
-            message = "🛍 <b>كتالوج المتجر غير متاح حاليًا.</b>\\n"
+            message = "🛍 <b>كتالوج المتجر غير متاح حاليًا.</b>\n"
             message += "على الأدمن مزامنة كتالوج BoomPay من إعدادات المزود أولًا."
             keyboard = [[{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}]] if is_admin(uid) else None
             screen_send(chat_id, message, keyboard); return
@@ -11500,11 +11500,11 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         withdrawal_scope = "لجميع المستخدمين" if get_withdrawal_scope() == "all" else "للمصريين فقط"
         balance_text = (
             localize_telegram_payload(uid, "💰 <b>رصيدك</b>") + " — "
-            + localize_telegram_payload(uid, "العملة: ") + f"<b>{currency}</b>\\n\\n"
-            + localize_telegram_payload(uid, "🟣 شحن متاح: ") + format_currency_amount(u["topup"], currency) + "\\n"
-            + localize_telegram_payload(uid, "🟢 أرباح متاحة: ") + format_currency_amount(u["earnings"], currency) + "\\n"
-            + localize_telegram_payload(uid, "🔒 محجوز لطلبات معلقة: ") + format_currency_amount(u.get("held", 0), currency) + "\\n\\n"
-            + localize_telegram_payload(uid, "🛒 المتاح للشراء = شحن + أرباح") + "\\n"
+            + localize_telegram_payload(uid, "العملة: ") + f"<b>{currency}</b>\n\n"
+            + localize_telegram_payload(uid, "🟣 شحن متاح: ") + format_currency_amount(u["topup"], currency) + "\n"
+            + localize_telegram_payload(uid, "🟢 أرباح متاحة: ") + format_currency_amount(u["earnings"], currency) + "\n"
+            + localize_telegram_payload(uid, "🔒 محجوز لطلبات معلقة: ") + format_currency_amount(u.get("held", 0), currency) + "\n\n"
+            + localize_telegram_payload(uid, "🛒 المتاح للشراء = شحن + أرباح") + "\n"
             + localize_telegram_payload(uid, "🏧 السحب: ") + localize_telegram_payload(uid, withdrawal_scope) + ". "
             + localize_telegram_payload(uid, "وسائل السحب الحالية بالجنيه المصري فقط.")
         )
@@ -11528,49 +11528,49 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             for x in po:
                 if x.get("account_sale"):
                     state=("بلاغ قيد المراجعة" if x.get("escrow_status")=="disputed" else ("انتهت مدة الضمان - جارٍ اعتماد البيع" if int(x.get("escrow_until") or 0)<=int(time.time()) else "ضمان 24 ساعة"))
-                    txt+=f"🔐 <b>{esc(x.get('name'))}</b> — {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}\\n"
-                    txt+=tr("الحالة: ") + tr(state) + "\\n" + tr("كود الحساب: ") + f"<code>{esc(x.get('account_code',''))}</code>"
+                    txt+=f"🔐 <b>{esc(x.get('name'))}</b> — {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}\n"
+                    txt+=tr("الحالة: ") + tr(state) + "\n" + tr("كود الحساب: ") + f"<code>{esc(x.get('account_code',''))}</code>"
                     txt+=account_delivery_text(x, uid)
                     if x.get("escrow_status")=="held" and int(x.get("escrow_until") or 0)>int(time.time()):
                         remaining=max(0,int(x["escrow_until"])-int(time.time()))
-                        txt+="\\n" + tr("⏳ متبقي تقريبًا: ") + f"{remaining//3600}" + tr(" ساعة و") + f"{(remaining%3600)//60}" + tr(" دقيقة") + "\\n"
+                        txt+="\n" + tr("⏳ متبقي تقريبًا: ") + f"{remaining//3600}" + tr(" ساعة و") + f"{(remaining%3600)//60}" + tr(" دقيقة") + "\n"
                         report_buttons.append([{"text":tr("🚨 الإبلاغ عن مشكلة في الحساب"),"callback_data":f"acc_report:{x.get('oid')}"}])
-                    txt+="\\n\\n"
+                    txt+="\n\n"
                 else:
-                    txt+=f"- {esc(x['name'])} - {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))} (" + tr("معلق") + ")\\n"
-            txt+="\\n"
+                    txt+=f"- {esc(x['name'])} - {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))} (" + tr("معلق") + ")\n"
+            txt+="\n"
         if bp_pending:
-            txt+=tr("🛍 <b>طلباتك المعلقة:</b>")+"\\n"
-            txt+="\\n".join([f"- {esc(x.get('name'))} - {esc(format_currency_amount(x.get('price',0),x.get('price_currency','EGP')))} (" + tr("تنفيذ يدوي") + f" — {esc(x.get('oid'))})" for x in bp_pending])+"\\n\\n"
+            txt+=tr("🛍 <b>طلباتك المعلقة:</b>")+"\n"
+            txt+="\n".join([f"- {esc(x.get('name'))} - {esc(format_currency_amount(x.get('price',0),x.get('price_currency','EGP')))} (" + tr("تنفيذ يدوي") + f" — {esc(x.get('oid'))})" for x in bp_pending])+"\n\n"
         if u["orders"]:
-            txt+=tr("✅ <b>طلبات مكتملة:</b>")+"\\n"
+            txt+=tr("✅ <b>طلبات مكتملة:</b>")+"\n"
             for o in u["orders"]:
-                txt+=f"- {esc(o['name'])} - {esc(format_currency_amount(o['price'],o.get('currency',u.get('wallet_currency') or 'EGP')))}\\n"
+                txt+=f"- {esc(o['name'])} - {esc(format_currency_amount(o['price'],o.get('currency',u.get('wallet_currency') or 'EGP')))}\n"
                 if o.get("account_sale"):
-                    txt+=tr("كود الحساب: ") + f"<code>{esc(o.get('account_code',''))}</code>" + account_delivery_text(o, uid) + "\\n"
+                    txt+=tr("كود الحساب: ") + f"<code>{esc(o.get('account_code',''))}</code>" + account_delivery_text(o, uid) + "\n"
         if bp_history:
-            txt+=tr("📚 <b>سجل BoomPay:</b>")+"\\n"
-            txt+="\\n".join([f"- {esc(x.get('name'))} - {esc(format_currency_amount(x.get('price',0),x.get('price_currency','EGP')))} — " + tr("مكتمل" if x.get("status")=="completed" else "مرفوض/مسترجع") for x in bp_history])+"\\n"
+            txt+=tr("📚 <b>سجل BoomPay:</b>")+"\n"
+            txt+="\n".join([f"- {esc(x.get('name'))} - {esc(format_currency_amount(x.get('price',0),x.get('price_currency','EGP')))} — " + tr("مكتمل" if x.get("status")=="completed" else "مرفوض/مسترجع") for x in bp_history])+"\n"
             for completed in bp_history:
                 if completed.get("status")=="completed":
                     delivery=decrypt_boompay_delivery(completed)
                     if delivery is None:
-                        txt+="\\n⚠️ " + tr("تعذر فك تشفير بيانات تسليم") + f" {esc(completed.get('name'))}. " + tr("البيانات لم تُعرض لحماية حسابك.") + " " + tr("تواصل مع الدعم.") + "\\n"
+                        txt+="\n⚠️ " + tr("تعذر فك تشفير بيانات تسليم") + f" {esc(completed.get('name'))}. " + tr("البيانات لم تُعرض لحماية حسابك.") + " " + tr("تواصل مع الدعم.") + "\n"
                     elif delivery:
-                        txt+="\\n🔐 <b>" + tr("بيانات تسليم") + f" {esc(completed.get('name'))}:</b>\\n<code>{esc(delivery)}</code>\\n"
+                        txt+="\n🔐 <b>" + tr("بيانات تسليم") + f" {esc(completed.get('name'))}:</b>\n<code>{esc(delivery)}</code>\n"
                     else:
-                        txt+="\\n" + tr("⚠️ لا توجد بيانات تسليم محفوظة للطلب ") + f"{esc(completed.get('oid'))}. " + tr("تواصل مع الدعم.") + "\\n"
+                        txt+="\n" + tr("⚠️ لا توجد بيانات تسليم محفوظة للطلب ") + f"{esc(completed.get('oid'))}. " + tr("تواصل مع الدعم.") + "\n"
         if not po and not bp_pending and not u["orders"] and not bp_history:
             txt=tr("📦 مفيش طلبات.")
         screen_send(chat_id, txt, report_buttons if report_buttons else None); return
     if text in ("👤 حسابي","حسابي"):
         u=get_user(uid); currency=get_user_currency(uid) or "غير محددة"
         account_text = (
-            localize_telegram_payload(uid, "👤 <b>حسابك</b>") + "\\n🆔 " + esc(uid)
-            + "\\n" + localize_telegram_payload(uid, "💱 العملة: ") + f"<b>{currency}</b>"
-            + "\\n" + localize_telegram_payload(uid, "🟣 شحن: ") + esc(format_currency_amount(u["topup"], currency) if currency in ("EGP", "USD") else localize_telegram_payload(uid, "غير متاح"))
-            + "\\n" + localize_telegram_payload(uid, "🟢 أرباح: ") + esc(format_currency_amount(u["earnings"], currency) if currency in ("EGP", "USD") else localize_telegram_payload(uid, "غير متاح"))
-            + "\\n" + localize_telegram_payload(uid, "🔒 محجوز: ") + esc(format_currency_amount(u.get("held", 0), currency) if currency in ("EGP", "USD") else localize_telegram_payload(uid, "غير متاح"))
+            localize_telegram_payload(uid, "👤 <b>حسابك</b>") + "\n🆔 " + esc(uid)
+            + "\n" + localize_telegram_payload(uid, "💱 العملة: ") + f"<b>{currency}</b>"
+            + "\n" + localize_telegram_payload(uid, "🟣 شحن: ") + esc(format_currency_amount(u["topup"], currency) if currency in ("EGP", "USD") else localize_telegram_payload(uid, "غير متاح"))
+            + "\n" + localize_telegram_payload(uid, "🟢 أرباح: ") + esc(format_currency_amount(u["earnings"], currency) if currency in ("EGP", "USD") else localize_telegram_payload(uid, "غير متاح"))
+            + "\n" + localize_telegram_payload(uid, "🔒 محجوز: ") + esc(format_currency_amount(u.get("held", 0), currency) if currency in ("EGP", "USD") else localize_telegram_payload(uid, "غير متاح"))
         )
         screen_send(chat_id, account_text); return
     if text in ("💸 بيع","بيع"):
@@ -11582,8 +11582,8 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         if account_credentials_fernet() is None:
             screen_send(chat_id,"⚠️ تشفير بيانات الحساب غير مضبوط. لم نبدأ جمع بياناتك؛ تواصل مع الدعم."); return
         save_state(uid, {"step":"sell_platform"})
-        screen_send(chat_id, localize_telegram_payload(uid, "💸 <b>بيع حساب</b>") + "\\n\\n"
-             + localize_telegram_payload(uid, "<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>") + "\\n"
+        screen_send(chat_id, localize_telegram_payload(uid, "💸 <b>بيع حساب</b>") + "\n\n"
+             + localize_telegram_payload(uid, "<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>") + "\n"
              + localize_telegram_payload(uid, "مثال: TikTok / Canva / Netflix")); return
     if text in ("🏧 سحب","سحب"):
         if not can_access_withdrawal(uid): screen_send(chat_id, "🇪🇬 السحب متاح للمصريين فقط حسب إعدادات الإدارة الحالية."); return
@@ -11666,11 +11666,11 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ.","scheduler":"⚠️ تعذر تشغيل التنفيذ التلقائي، وتم إلغاء الحجز وإرجاع المبلغ.","scheduler_rollback_failed":"⚠️ تعذر تشغيل التنفيذ التلقائي أو تأكيد الاسترداد. طلبك يحتاج مراجعة الدعم؛ لا تعاود الشراء.","scheduler_uncertain":"⏳ تعذر تأكيد استجابة نظام التنفيذ. تم الاحتفاظ بالحجز لحين التحقق؛ لا تعاود الشراء."}
             screen_send(chat_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
         clear_state(uid)
-        screen_send(chat_id, localize_telegram_payload(uid, "تم استلام طلبك وحجز ") + esc(format_currency_amount(order["price"], order.get("price_currency", "EGP"))) + ".\\n"
-             + localize_telegram_payload(uid, "المنتج: ") + esc(order["name"]) + "\\n"
-             + localize_telegram_payload(uid, "رقم الطلب: ") + "<code>" + esc(order["oid"]) + "</code>\\n"
+        screen_send(chat_id, localize_telegram_payload(uid, "تم استلام طلبك وحجز ") + esc(format_currency_amount(order["price"], order.get("price_currency", "EGP"))) + ".\n"
+             + localize_telegram_payload(uid, "المنتج: ") + esc(order["name"]) + "\n"
+             + localize_telegram_payload(uid, "رقم الطلب: ") + "<code>" + esc(order["oid"]) + "</code>\n"
              + localize_telegram_payload(uid, "الحالة: في انتظار التنفيذ اليدوي من الإدارة."))
-        send(ADMIN_ID,"📦 <b>طلب BoomPay يدوي جديد</b>\\nالمنتج: "+esc(order["name"])+"\\nسعر العميل: "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+"\\nالعميل: "+esc(uid)+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nتكلفة المزود: $"+esc(order["provider_usd"])+"\\nمرجع تحويل محفظة العميل: "+esc(order.get("wallet_fx_rate",1))+" بتاريخ "+esc(order.get("wallet_fx_date",""))+"\\nبيانات العميل محفوظة مشفرة.")
+        send(ADMIN_ID,"📦 <b>طلب BoomPay يدوي جديد</b>\nالمنتج: "+esc(order["name"])+"\nسعر العميل: "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+"\nالعميل: "+esc(uid)+"\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\nتكلفة المزود: $"+esc(order["provider_usd"])+"\nمرجع تحويل محفظة العميل: "+esc(order.get("wallet_fx_rate",1))+" بتاريخ "+esc(order.get("wallet_fx_date",""))+"\nبيانات العميل محفوظة مشفرة.")
         return
     if step in ("binance_api_key", "binance_api_secret"):
         update = request.get_json(silent=True) or {}
@@ -11764,7 +11764,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             result=settle_boompay_order_atomic(oid,"completed",reference,delivery,manual=True)
             if result==1:
                 clear_state(uid)
-                send(str(order["uid"]),f"✅ <b>تم تنفيذ طلبك</b>\\nالمنتج: {esc(order['name'])}\\nرقم الطلب: <code>{esc(oid)}</code>\\n\\nبيانات التسليم:\\n<code>{esc(delivery)}</code>")
+                send(str(order["uid"]),f"✅ <b>تم تنفيذ طلبك</b>\nالمنتج: {esc(order['name'])}\nرقم الطلب: <code>{esc(oid)}</code>\n\nبيانات التسليم:\n<code>{esc(delivery)}</code>")
                 screen_send(chat_id,f"✅ تم تسجيل التسليم للطلب {esc(oid)}.")
             elif result==2:
                 clear_state(uid); screen_send(chat_id,"الطلب اتعالج بالفعل.")
@@ -11781,7 +11781,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         result=settle_boompay_order_atomic(oid,"rejected",reason,"",manual=True)
         if result==1:
             clear_state(uid)
-            send(str(order["uid"]),f"❌ تعذر تنفيذ طلبك. تم إرجاع {esc(format_currency_amount(order['price'],order.get('price_currency','EGP')))} إلى رصيدك.\\nالسبب: {esc(reason)}")
+            send(str(order["uid"]),f"❌ تعذر تنفيذ طلبك. تم إرجاع {esc(format_currency_amount(order['price'],order.get('price_currency','EGP')))} إلى رصيدك.\nالسبب: {esc(reason)}")
             screen_send(chat_id,f"✅ تم رفض الطلب وإرجاع المبلغ للعميل. رقم الطلب: {esc(oid)}")
         elif result==2:
             clear_state(uid); screen_send(chat_id,"الطلب اتعالج بالفعل.")
@@ -11890,7 +11890,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         if not product:
             screen_send(chat_id,"❌ لم يتم العثور على حساب بهذا الكود."); return
         actual_code=product.get("account_code") or ("ACC-"+str(product.get("id",""))[-10:].upper())
-        screen_send(chat_id,f"👤 <b>الحساب المطلوب</b>\\nالكود: <code>{esc(actual_code)}</code>\\nالمنصة: {esc(str(product.get('cat','')).strip())}\\nالسعر: {esc(product_price_label(product,uid))}\\nالوصف: {esc(product.get('desc',''))}",[[{"text":"✏️ تعديل الوصف","callback_data":f"account_edit:{product['id']}"}],[{"text":"🗑 حذف الحساب","callback_data":f"account_delete_confirm:{product['id']}"}]])
+        screen_send(chat_id,f"👤 <b>الحساب المطلوب</b>\nالكود: <code>{esc(actual_code)}</code>\nالمنصة: {esc(str(product.get('cat','')).strip())}\nالسعر: {esc(product_price_label(product,uid))}\nالوصف: {esc(product.get('desc',''))}",[[{"text":"✏️ تعديل الوصف","callback_data":f"account_edit:{product['id']}"}],[{"text":"🗑 حذف الحساب","callback_data":f"account_delete_confirm:{product['id']}"}]])
         return
     if step=="account_edit_desc":
         description=text.strip()[:300]
@@ -11936,15 +11936,15 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         save_state(uid, st)
         label = "فودافون كاش" if st.get("method") == "vf_cash" else "اتصالات كاش"
         review = (
-            "💳 <b>مراجعة شحن المحفظة الإلكترونية</b>\\n\\n"
-            + "قيمة الشحن: <b>" + esc(format_currency_amount(quote["wallet_amount"], "EGP")) + "</b>\\n"
-            + "قيمة الشحن بالجنيه: " + str(quote["wallet_amount"]) + " EGP\\n"
-            + "رسوم الشحن: 1.00% = " + esc(format_currency_amount(quote["displayed_fee"], "EGP")) + "\\n"
-            + "الإجمالي قبل التقريب: " + esc(format_currency_amount(quote["total_before_rounding"], "EGP")) + "\\n\\n"
-            + "➡️ <b>المبلغ النهائي للتحويل: " + esc(format_currency_amount(quote["payable_amount"], "EGP")) + "</b>\\n"
-            + "المحفظة: " + label + "\\n\\n"
-            + "⏱️ <b>تأكيد الدفع:</b> افتح إشعار المحفظة ووافق فورًا خلال المهلة التي تحددها البوابة.\\n"
-            + "⚠️ مهم: حوّل المبلغ الظاهر فوق بالضبط. أي مبلغ مختلف قد يحتاج مراجعة يدوية.\\n\\n"
+            "💳 <b>مراجعة شحن المحفظة الإلكترونية</b>\n\n"
+            + "قيمة الشحن: <b>" + esc(format_currency_amount(quote["wallet_amount"], "EGP")) + "</b>\n"
+            + "قيمة الشحن بالجنيه: " + str(quote["wallet_amount"]) + " EGP\n"
+            + "رسوم الشحن: 1.00% = " + esc(format_currency_amount(quote["displayed_fee"], "EGP")) + "\n"
+            + "الإجمالي قبل التقريب: " + esc(format_currency_amount(quote["total_before_rounding"], "EGP")) + "\n\n"
+            + "➡️ <b>المبلغ النهائي للتحويل: " + esc(format_currency_amount(quote["payable_amount"], "EGP")) + "</b>\n"
+            + "المحفظة: " + label + "\n\n"
+            + "⏱️ <b>تأكيد الدفع:</b> افتح إشعار المحفظة ووافق فورًا خلال المهلة التي تحددها البوابة.\n"
+            + "⚠️ مهم: حوّل المبلغ الظاهر فوق بالضبط. أي مبلغ مختلف قد يحتاج مراجعة يدوية.\n\n"
             + "📱 اكتب رقم المحفظة اللي هتحوّل منها:"
         )
         screen_send(chat_id, review, [[{"text":"❌ إلغاء","callback_data":"sha7nawy_cancel","style":"danger"}]])
@@ -11963,11 +11963,11 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         clear_state(uid)
         label = "فودافون كاش" if pending["method"] == "vf_cash" else "اتصالات كاش"
         screen_send(chat_id,
-            "✅ <b>تم إنشاء طلب شحن محفظة إلكترونية</b>\\n"
-            + "المرجع: <code>" + esc(pending["reference"]) + "</code>\\n"
-            + "المحفظة: " + label + "\\n"
-            + "المبلغ المطلوب بالضبط: <b>" + esc(format_currency_amount(pending["payable_amount"], "EGP")) + "</b>\\n\\n"
-            + "حوّل المبلغ من رقم المحفظة اللي كتبته. البوت بيتابع العملية تلقائيًا وهيضيف رصيد الشحن بعد التأكيد.\\n"
+            "✅ <b>تم إنشاء طلب شحن محفظة إلكترونية</b>\n"
+            + "المرجع: <code>" + esc(pending["reference"]) + "</code>\n"
+            + "المحفظة: " + label + "\n"
+            + "المبلغ المطلوب بالضبط: <b>" + esc(format_currency_amount(pending["payable_amount"], "EGP")) + "</b>\n\n"
+            + "حوّل المبلغ من رقم المحفظة اللي كتبته. البوت بيتابع العملية تلقائيًا وهيضيف رصيد الشحن بعد التأكيد.\n"
             + "متحوّلش مرة تانية بنفس الطلب.")
         return
     if step=="binance_topup_amount":
@@ -11991,7 +11991,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             screen_send(chat_id, localize_telegram_payload(uid, "❌ الحد الأدنى للشحن حاليًا ") + format_currency_amount(minimum, "EGP") + ". " + localize_telegram_payload(uid, "اكتب مبلغًا مساويًا له أو أكبر.")); return
         st["amount"]=amt; st["currency"]="EGP"; st["step"]="topup_proof"; save_state(uid, st)
         num=VOD_NUMBER if st["method"]=="فودافون كاش" else ETS_NUMBER
-        screen_send(chat_id, localize_telegram_payload(uid, "🟣 حول ") + esc(amt) + localize_telegram_payload(uid, " ج على الرقم ده:") + "\\n" + num + "\\n\\n" + localize_telegram_payload(uid, "بعد ما تحول، هتجيلك رسالة فيها رقم العملية، انسخه وابعته هنا:"))
+        screen_send(chat_id, localize_telegram_payload(uid, "🟣 حول ") + esc(amt) + localize_telegram_payload(uid, " ج على الرقم ده:") + "\n" + num + "\n\n" + localize_telegram_payload(uid, "بعد ما تحول، هتجيلك رسالة فيها رقم العملية، انسخه وابعته هنا:"))
     elif step=="topup_proof":
         if get_user_currency(uid) != "EGP":
             clear_state(uid); screen_send(chat_id, localize_telegram_payload(uid, "⚠️ وسائل الشحن الحالية متاحة لمحافظ الجنيه المصري فقط.")); return
@@ -12005,39 +12005,39 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             screen_send(chat_id, localize_telegram_payload(uid, "⚠️ طلب الشحن ده موجود بالفعل وفي انتظار المراجعة، أو تعذر الاتصال بقاعدة البيانات. راجع طلباتك قبل إعادة الإرسال."))
             return
         clear_state(uid)
-        screen_send(chat_id, localize_telegram_payload(uid, "⏳ اتبعت للأدمن وفي انتظار التأكيد.") + "\\n\\n" + localize_telegram_payload(uid, "لو مستعجل تواصل مع الدعم: ") + SUPPORT)
-        send(ADMIN_ID, f"💰 شحن جديد\\n🆔 <b>ID المستخدم:</b> <code>{esc(uid)}</code>\\nالمبلغ: {esc(st['amount'])} ج\\nالطريقة: {esc(st['method'])}\\nإثبات: {esc(text[:100])}")
+        screen_send(chat_id, localize_telegram_payload(uid, "⏳ اتبعت للأدمن وفي انتظار التأكيد.") + "\n\n" + localize_telegram_payload(uid, "لو مستعجل تواصل مع الدعم: ") + SUPPORT)
+        send(ADMIN_ID, f"💰 شحن جديد\n🆔 <b>ID المستخدم:</b> <code>{esc(uid)}</code>\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nإثبات: {esc(text[:100])}")
     elif step=="sell_platform":
         found=find_cat(text, include_hidden=False)
         if not found:
             cats=[str(category).strip() for category in get_all_cats()]
-            screen_send(chat_id, localize_telegram_payload(uid, "❌ مش لاقي قسم للمنصة دي.") + "\\n\\n"
+            screen_send(chat_id, localize_telegram_payload(uid, "❌ مش لاقي قسم للمنصة دي.") + "\n\n"
                  + localize_telegram_payload(uid, "اكتب اسم منصة موجودة من الأقسام المتاحة:") + " "
-                 + esc(", ".join(cats)) + "\\n\\n"
+                 + esc(", ".join(cats)) + "\n\n"
                  + localize_telegram_payload(uid, "<b>1/6 - الحساب تابع لأي منصة؟</b>"))
             return
         st["platform"]=found; st["step"]="sell_username"; save_state(uid, st)
-        screen_send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n" + localize_telegram_payload(uid, "<b>2/6 - اليوزر أو الإيميل؟</b>"))
+        screen_send(chat_id, localize_telegram_payload(uid, "تمام.") + "\n\n" + localize_telegram_payload(uid, "<b>2/6 - اليوزر أو الإيميل؟</b>"))
     elif step=="sell_username":
         username=text.strip()
         if not username:
             screen_send(chat_id, localize_telegram_payload(uid, "❌ اسم المستخدم أو الإيميل مطلوب. ابعته مرة تانية."))
             return
         st["username"]=username[:100]; st["step"]="sell_password"; save_state(uid, st)
-        screen_send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n" + localize_telegram_payload(uid, "<b>3/6 - الباسورد؟</b>"))
+        screen_send(chat_id, localize_telegram_payload(uid, "تمام.") + "\n\n" + localize_telegram_payload(uid, "<b>3/6 - الباسورد؟</b>"))
     elif step=="sell_password":
         password=text.strip()
         if not password:
             screen_send(chat_id, localize_telegram_payload(uid, "❌ كلمة المرور مطلوبة. ابعتها مرة تانية."))
             return
         st["password"]=password[:100]; st["step"]="sell_recovery"; save_state(uid, st)
-        screen_send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n"
-             + localize_telegram_payload(uid, "<b>4/6 - إيميل الريكفري أو 2FA؟</b>") + "\\n"
+        screen_send(chat_id, localize_telegram_payload(uid, "تمام.") + "\n\n"
+             + localize_telegram_payload(uid, "<b>4/6 - إيميل الريكفري أو 2FA؟</b>") + "\n"
              + localize_telegram_payload(uid, "لو مفيش اكتب: مفيش"))
     elif step=="sell_recovery":
         st["recovery"]=text.strip()[:100]; st["step"]="sell_price"; save_state(uid, st)
         currency_label=esc(get_user_currency(uid) or localize_telegram_payload(uid, "غير متاح"))
-        screen_send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n"
+        screen_send(chat_id, localize_telegram_payload(uid, "تمام.") + "\n\n"
              + localize_telegram_payload(uid, "<b>5/6 - السعر بعملة محفظتك؟</b>") + f" ({currency_label})")
     elif step=="sell_price":
         price=money_amount(text)
@@ -12045,9 +12045,9 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             screen_send(chat_id, localize_telegram_payload(uid, "اكتب سعرًا صحيحًا أكبر من صفر.")); return
         st["price"]=price; st["step"]="sell_desc"; save_state(uid, st)
         currency_label=esc(get_user_currency(uid) or localize_telegram_payload(uid, "غير متاح"))
-        screen_send(chat_id, localize_telegram_payload(uid, "تمام.") + "\\n\\n"
-             + localize_telegram_payload(uid, "السعر بعملة محفظتك: ") + currency_label + "\\n"
-             + localize_telegram_payload(uid, "<b>6/6 - وصف الحساب؟</b>") + "\\n"
+        screen_send(chat_id, localize_telegram_payload(uid, "تمام.") + "\n\n"
+             + localize_telegram_payload(uid, "السعر بعملة محفظتك: ") + currency_label + "\n"
+             + localize_telegram_payload(uid, "<b>6/6 - وصف الحساب؟</b>") + "\n"
              + localize_telegram_payload(uid, "⚠️ اكتب وصفًا عامًا فقط، ولا تضع أي بيانات دخول أو استرداد لأنها ستظهر للمشترين."))
     elif step=="sell_desc":
         if not can_user_sell(uid) or not get_user_currency(uid):
@@ -12064,9 +12064,9 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
                 screen_send(chat_id, localize_telegram_payload(uid, "⚠️ تعذر حفظ طلب البيع بأمان بسبب مشكلة في قاعدة البيانات. لم يتم إرسال الطلب؛ حاول مرة أخرى لاحقًا."))
             return
         clear_state(uid)
-        screen_send(chat_id, localize_telegram_payload(uid, "⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>") + "\\n"
+        screen_send(chat_id, localize_telegram_payload(uid, "⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>") + "\n"
              + localize_telegram_payload(uid, "⚠ غير الباسورد بعد البيع، ومتشاركش باسوردك الحقيقي في أي مكان تاني."))
-        send(ADMIN_ID, f"💸 <b>طلب بيع حساب جديد في انتظار المراجعة</b>\\n🆔 <b>ID البائع:</b> <code>{esc(uid)}</code>\\nالمنصة: {esc(st.get('platform',''))}\\nالسعر: {esc(format_currency_amount(st.get('price',0),get_user_currency(uid) or 'EGP'))}\\nالبائع: {esc(uid)}\\nافتح قسم البيع المعلق من لوحة الأدمن لمراجعة البيانات المشفرة.")
+        send(ADMIN_ID, f"💸 <b>طلب بيع حساب جديد في انتظار المراجعة</b>\n🆔 <b>ID البائع:</b> <code>{esc(uid)}</code>\nالمنصة: {esc(st.get('platform',''))}\nالسعر: {esc(format_currency_amount(st.get('price',0),get_user_currency(uid) or 'EGP'))}\nالبائع: {esc(uid)}\nافتح قسم البيع المعلق من لوحة الأدمن لمراجعة البيانات المشفرة.")
     elif step=="withdraw_amount":
         raw_amount=text.strip()
         if not raw_amount.isdecimal():
