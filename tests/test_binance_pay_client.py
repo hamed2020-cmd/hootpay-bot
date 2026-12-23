@@ -114,7 +114,7 @@ class BinancePayClientTests(unittest.TestCase):
             self.assertFalse(valid)
             self.assertEqual(reason, expected_reason)
 
-    def test_uses_usdt_funds_detail_only_when_primary_currency_is_not_usdt(self):
+    def test_funds_detail_does_not_override_a_non_usdt_transaction_currency(self):
         now = 1700000100000
         record = {
             "orderId": "pay-order-12345", "transactionTime": now - 1000,
@@ -127,8 +127,8 @@ class BinancePayClientTests(unittest.TestCase):
             expected_currency="USDT", recipient_id="99887766",
             created_at_ms=now - 60000, now_ms=now,
         )
-        self.assertTrue(valid)
-        self.assertEqual(reason, "verified")
+        self.assertFalse(valid)
+        self.assertEqual(reason, "currency_mismatch")
 
     def test_default_session_does_not_use_environment_proxy_settings(self):
         client = BinancePayClient(api_key="key", api_secret="secret")
