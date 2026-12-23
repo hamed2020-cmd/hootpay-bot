@@ -3772,10 +3772,6 @@ def account_product_card(product, viewer_uid):
 
 def safe_boompay_category_label(snapshot, category, overrides=None):
     """Return a customer-facing category title; never leak provider/category IDs."""
-    labels = boompay_category_labels(snapshot, overrides)
-    label = labels.get(category)
-    if isinstance(label, str) and label.strip() and not is_opaque_provider_identifier(label):
-        return label.strip()
     products = (snapshot or {}).get("products", [])
     matching = [item for item in products
                 if isinstance(item, dict)
@@ -3783,18 +3779,18 @@ def safe_boompay_category_label(snapshot, category, overrides=None):
     names = [provider_product_name(item) or "" for item in matching]
     combined = " ".join(names).casefold()
     if any(term in combined for term in (
-        "facebook ads", "meta ads", "advertising account", "ads account",
+        "facebook", "meta business", "business manager", "facebook ads",
+        "meta ads", "advertising account", "ads account",
         "حسابات إعلانية", "حسابات اعلانية", "حساب إعلاني", "حساب اعلاني",
     )):
         return "💎 الحسابات الإعلانية"
-    if any(term in combined for term in ("facebook", "meta business", "business manager")):
-        return "💎 الحسابات الإعلانية"
-    # Fall back to a readable product/service name, never to an internal key.
+    label = boompay_category_labels(snapshot, overrides).get(category)
+    if isinstance(label, str) and label.strip() and not is_opaque_provider_identifier(label):
+        return label.strip()
     for name in names:
         if name and not is_opaque_provider_identifier(name):
             return name
     return "📦 خدمات أخرى"
-
 
 def cats_kb():
     prods=[p for p in get_products() if not p.get("seller")]; cats=[]
