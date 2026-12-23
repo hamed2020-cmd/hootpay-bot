@@ -266,6 +266,7 @@ def _binance_used_order_key(order_id):
 
 
 def _read_binance_pending(uid):
+    global REDIS_DOWN
     if not redis or REDIS_DOWN:
         return None
     try:
@@ -279,6 +280,7 @@ def _read_binance_pending(uid):
         return value if isinstance(value, dict) else None
     except Exception:
         print("BINANCE PENDING READ FAILED")
+        REDIS_DOWN = True
         return None
 
 
@@ -349,6 +351,8 @@ def verify_and_credit_binance_topup(uid, order_id):
     if not re.fullmatch(r"[A-Za-z0-9_-]{4,128}", order_id):
         return "invalid_order_id"
     pending = _read_binance_pending(uid)
+    if REDIS_DOWN:
+        return "database"
     if not pending or str(pending.get("uid")) != str(uid):
         return "no_pending_request"
     now_ms = int(time.time() * 1000)
