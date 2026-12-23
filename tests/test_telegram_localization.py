@@ -227,10 +227,24 @@ class TelegramLocalizationTests(unittest.TestCase):
             self.assertEqual(bot.localize_boompay_content("123", source), source)
         completion.assert_not_called()
 
-    def test_unknown_provider_description_remains_unchanged(self):
+    def test_unknown_provider_description_never_leaks_arabic_when_translation_fails(self):
         description = "وصف عربي غير موجود في قاموس الترجمة"
-        with patch.object(bot, "get_user", return_value={"telegram_language_code": "en"}):
-            self.assertEqual(bot.localize_boompay_content("123", description), description)
+        expected = {
+            "en": "Product information temporarily unavailable in your language.",
+            "fr": "Informations sur le produit temporairement indisponibles dans votre langue.",
+            "de": "Produktinformationen sind in deiner Sprache vorübergehend nicht verfügbar.",
+            "es": "Información del producto no disponible temporalmente en tu idioma.",
+            "tr": "Ürün bilgileri dilinizde geçici olarak kullanılamıyor.",
+            "pt": "Informações do produto temporariamente indisponíveis no seu idioma.",
+            "ru": "Информация о товаре временно недоступна на вашем языке.",
+        }
+        for language, message in expected.items():
+            with self.subTest(language=language), patch.object(
+                bot, "get_user", return_value={"telegram_language_code": language}
+            ), patch.dict("os.environ", {}, clear=True):
+                localized = bot.localize_boompay_content("123", description)
+                self.assertEqual(localized, message)
+                self.assertNotRegex(localized, r"[\\u0600-\\u06FF]")
 
     def test_country_confirmation_webapp_contains_supported_locales(self):
         page = bot.country_confirmation_page()
