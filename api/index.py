@@ -3608,7 +3608,7 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None
         status = "🟢" if item.get("available") is True else "🔴"
         stock = item.get("stock")
         stock_label = f" ({stock})" if stock is not None else ""
-        kb.append([{"text":f"{status} 📦 {provider_product_name(item) or 'Product name unavailable'} — {boompay_display_price(item, viewer_uid, viewer_currency, fx_quote)}{stock_label}",
+        kb.append([{"text":f"{status} 📦 {localize_boompay_content(viewer_uid, provider_product_name(item) or 'Product name unavailable', is_title=True)} — {boompay_display_price(item, viewer_uid, viewer_currency, fx_quote)}{stock_label}",
                     "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}", "style":"primary"}])
     navigation = []
     if page > 0:
@@ -4530,8 +4530,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             "━━━━━━━━━━━━━━━━━━",
         ])
 
-        # Provider-supplied text is displayed verbatim (HTML-escaped only).
-        # Keep the provider's original description/instructions/notes intact.
+        # Provider text is translated per Telegram language before it is displayed.
         description = item.get("description")
         if isinstance(description, str) and description.strip():
             detail_lines.extend([f"📝 <b>{localize_telegram_payload(uid, 'الوصف')}</b>", esc(localize_boompay_content(uid, description))])
@@ -7978,7 +7977,7 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None
         status = "🟢" if item.get("available") is True else "🔴"
         stock = item.get("stock")
         stock_label = f" ({stock})" if stock is not None else ""
-        kb.append([{"text":f"{status} 📦 {provider_product_name(item) or 'Product name unavailable'} — {boompay_display_price(item, viewer_uid, viewer_currency, fx_quote)}{stock_label}",
+        kb.append([{"text":f"{status} 📦 {localize_boompay_content(viewer_uid, provider_product_name(item) or 'Product name unavailable', is_title=True)} — {boompay_display_price(item, viewer_uid, viewer_currency, fx_quote)}{stock_label}",
                     "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}"}])
     navigation = []
     if page > 0:
@@ -9137,7 +9136,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         status_text = localize_telegram_payload(uid, "متاح الآن" if item.get("available") is True else "غير متاح حاليًا")
         display_price = boompay_display_price(item, uid)
         detail_lines = [
-            f"💎 <b>{esc(localize_boompay_content(uid, provider_product_name(item) or 'Product name unavailable'))}</b>",
+            f"💎 <b>{esc(localize_boompay_content(uid, provider_product_name(item) or 'Product name unavailable', is_title=True))}</b>",
             "━━━━━━━━━━━━━━━━━━",
             f"💵 {localize_telegram_payload(uid, 'السعر:')} <b>{esc(display_price)}</b>",
         ]
@@ -9151,8 +9150,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             "━━━━━━━━━━━━━━━━━━",
         ])
 
-        # Provider-supplied text is displayed verbatim (HTML-escaped only).
-        # Keep the provider's original description/instructions/notes intact.
+        # Provider text is translated per Telegram language before it is displayed.
         description = item.get("description")
         if isinstance(description, str) and description.strip():
             detail_lines.extend([f"📝 <b>{localize_telegram_payload(uid, 'الوصف')}</b>", esc(localize_boompay_content(uid, description))])
