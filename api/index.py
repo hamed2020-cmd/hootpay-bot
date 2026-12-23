@@ -1439,23 +1439,12 @@ def localize_telegram_payload(chat_id, value):
                 replacement = UI_TRANSLATIONS[source].get(language)
                 if source and replacement and translated.startswith(source):
                     translated = replacement + translated[len(source):]
-        # Provider/admin/user-authored content can contain arbitrary Arabic text.
-        # Keep non-Arabic content and replace every remaining Arabic-script run
-        # with a localized notice rather than leaking even one Arabic character.
-        fallback = {
-            "en": "[Text unavailable in this language]",
-            "fr": "[Texte indisponible dans cette langue]",
-            "de": "[Text in dieser Sprache nicht verfügbar]",
-            "es": "[Texto no disponible en este idioma]",
-            "tr": "[Bu dilde metin mevcut değil]",
-            "pt": "[Texto indisponível neste idioma]",
-            "ru": "[Текст недоступен на этом языке]",
-        }.get(language, "[Text unavailable in this language]")
-        arabic_script = re.compile(
-            r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF"
-            r"\uFB50-\uFDFF\uFE70-\uFEFF\U0001EE00-\U0001EEFF]+"
-        )
-        return arabic_script.sub(fallback, translated)
+        # Never destroy provider/customer text when no translation exists.
+        # Product descriptions may contain Arabic that the dynamic translator
+        # could not translate (missing key, timeout, or provider rate limit).
+        # Preserve that source text rather than inserting a fake "unavailable"
+        # sentence into product names, descriptions, or customer messages.
+        return translated
     return value
 
 def localize_boompay_duration(uid, value):
