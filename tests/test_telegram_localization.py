@@ -202,10 +202,12 @@ class TelegramLocalizationTests(unittest.TestCase):
         source = "حساب جديد مع ضمان لمدة 30 يومًا"
         translated = "New account with a 30-day warranty"
         cache = {}
-        with patch.object(bot, "get_user", return_value={"telegram_language_code": "en"}), \
-             patch.object(bot, "db_get", side_effect=lambda key, default=None: cache.get(key, default)), \
-             patch.object(bot, "db_set", side_effect=lambda key, value: cache.update({key: value})) as save, \\
-             patch.object(bot.ai_support, "_groq_completion", return_value=translated) as completion:
+        with (
+            patch.object(bot, "get_user", return_value={"telegram_language_code": "en"}),
+            patch.object(bot, "db_get", side_effect=lambda key, default=None: cache.get(key, default)),
+            patch.object(bot, "db_set", side_effect=lambda key, value: cache.update({key: value})) as save,
+            patch.object(bot.ai_support, "_groq_completion", return_value=translated) as completion,
+        ):
             first = bot.localize_boompay_content("123", source)
             second = bot.localize_boompay_content("123", source)
         self.assertEqual(first, translated)
@@ -215,8 +217,10 @@ class TelegramLocalizationTests(unittest.TestCase):
 
     def test_dynamic_boompay_translation_keeps_arabic_user_locale_unchanged(self):
         source = "وصف المنتج بالعربية"
-        with patch.object(bot, "get_user", return_value={"telegram_language_code": "ar"}), \
-             patch.object(bot.ai_support, "_groq_completion") as completion:
+        with (
+            patch.object(bot, "get_user", return_value={"telegram_language_code": "ar"}),
+            patch.object(bot.ai_support, "_groq_completion") as completion,
+        ):
             self.assertEqual(bot.localize_boompay_content("123", source), source)
         completion.assert_not_called()
 
