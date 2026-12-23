@@ -837,6 +837,7 @@ if not pending_raw then return -1 end
 local pending = cjson.decode(pending_raw)
 if tostring(pending.reference or '') ~= ARGV[1] then return -2 end
 if tostring(pending.order_id or '') ~= ARGV[2] then return -3 end
+if tostring(pending.status or '') ~= 'pending' then return -7 end
 if redis.call('EXISTS', KEYS[2]) == 1 then return 2 end
 local user_raw = redis.call('GET', KEYS[3])
 if not user_raw then return -4 end
