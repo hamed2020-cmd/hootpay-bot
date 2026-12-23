@@ -6235,9 +6235,9 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if chat_type != "private" or get_user_currency(uid) != "EGP":
             edit(chat_id, msg_id, "⚠️ شحن المحفظة الإلكترونية متاح لمحافظ الجنيه المصري في المحادثة الخاصة فقط."); return
         edit(chat_id, msg_id, "💳 <b>اختر المحفظة الإلكترونية</b>\\nاختر المحفظة اللي هتحوّل منها:", [
-            [{"text":"📱 Vodafone Cash","callback_data":"topup_vod"}],
-            [{"text":"📱 Etisalat Cash","callback_data":"topup_ets"}],
-            [{"text":"❌ إلغاء","callback_data":"sha7nawy_cancel"}],
+            [{"text":"📱 Vodafone Cash","callback_data":"topup_vod","style":"danger"}],
+            [{"text":"📱 Etisalat Cash","callback_data":"topup_ets","style":"success"}],
+            [{"text":"❌ إلغاء","callback_data":"sha7nawy_cancel","style":"danger"}],
         ])
     elif data=="topup_binance":
         if chat_type != "private":
@@ -6268,7 +6268,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         method = "vf_cash" if data == "topup_vod" else "et_cash"
         label = "فودافون كاش" if method == "vf_cash" else "اتصالات كاش"
         save_state(uid, {"step":"sha7nawy_amount", "method":method})
-        edit(chat_id, msg_id, "💳 <b>شحن عبر " + label + "</b>\\n\\nاكتب قيمة الرصيد اللي عاوز تضيفه بالجنيه المصري (من 5 إلى 10,000 جنيه).\\n\\nاكتب cancel للإلغاء.", [[{"text":"❌ إلغاء","callback_data":"sha7nawy_cancel"}]])
+        edit(chat_id, msg_id, "💳 <b>شحن عبر " + label + "</b>\\n\\nاكتب قيمة الرصيد اللي عاوز تضيفه بالجنيه المصري (من 5 إلى 10,000 جنيه).\\n\\nاكتب cancel للإلغاء.", [[{"text":"❌ إلغاء","callback_data":"sha7nawy_cancel","style":"danger"}]])
     elif data=="menu_sell":
         if not can_user_sell(uid) or not get_user_currency(uid):
             scope_message = "🇪🇬 خدمة بيع الحسابات متاحة للمصريين فقط حاليًا." if get_marketplace_selling_scope() == 'egypt_only' else "⚠️ لازم تأكد دولة حسابك قبل استخدام البيع."
@@ -10113,7 +10113,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         save_state(uid, {"step": "admin_notify_user_id"})
         edit(chat_id, msg_id, "🔔 <b>إرسال إشعار لمستخدم</b>\\n\\nابعت ID المستخدم المستهدف. تقدر تجيبه من «حسابي» عند المستخدم.",
-             [[{"text":"❌ إلغاء","callback_data":"admin_notify_cancel"}]])
+             [[{"text":"❌ إلغاء","callback_data":"admin_notify_cancel","style":"danger"}]])
     elif data=="notifications_list" or data.startswith("notifications_page:"):
         if chat_type != "private":
             edit(chat_id, msg_id, "🔒 صندوق الإشعارات متاح في المحادثة الخاصة فقط.")
@@ -11243,7 +11243,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         method = "vf_cash" if data == "topup_vod" else "et_cash"
         label = "فودافون كاش" if method == "vf_cash" else "اتصالات كاش"
         save_state(uid, {"step":"sha7nawy_amount", "method":method})
-        edit(chat_id, msg_id, "💳 <b>شحن عبر " + label + "</b>\\n\\nاكتب قيمة الرصيد اللي عاوز تضيفه بالجنيه المصري (من 5 إلى 10,000 جنيه).\\n\\nاكتب cancel للإلغاء.", [[{"text":"❌ إلغاء","callback_data":"sha7nawy_cancel"}]])
+        edit(chat_id, msg_id, "💳 <b>شحن عبر " + label + "</b>\\n\\nاكتب قيمة الرصيد اللي عاوز تضيفه بالجنيه المصري (من 5 إلى 10,000 جنيه).\\n\\nاكتب cancel للإلغاء.", [[{"text":"❌ إلغاء","callback_data":"sha7nawy_cancel","style":"danger"}]])
     elif data=="menu_sell":
         if not can_user_sell(uid) or not get_user_currency(uid):
             scope_message = "🇪🇬 خدمة بيع الحسابات متاحة للمصريين فقط حاليًا." if get_marketplace_selling_scope() == 'egypt_only' else "⚠️ لازم تأكد دولة حسابك قبل استخدام البيع."
@@ -11261,9 +11261,9 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if chat_type != "private" or get_user_currency(uid) != "EGP":
             edit(chat_id, msg_id, "⚠️ شحن المحفظة الإلكترونية متاح لمحافظ الجنيه المصري في المحادثة الخاصة فقط."); return
         edit(chat_id, msg_id, "💳 <b>اختر المحفظة الإلكترونية</b>\\nاختر المحفظة اللي هتحوّل منها:", [
-            [{"text":"📱 Vodafone Cash","callback_data":"topup_vod"}],
-            [{"text":"📱 Etisalat Cash","callback_data":"topup_ets"}],
-            [{"text":"❌ إلغاء","callback_data":"sha7nawy_cancel"}],
+            [{"text":"📱 Vodafone Cash","callback_data":"topup_vod","style":"danger"}],
+            [{"text":"📱 Etisalat Cash","callback_data":"topup_ets","style":"success"}],
+            [{"text":"❌ إلغاء","callback_data":"sha7nawy_cancel","style":"danger"}],
         ])
     elif data=="sha7nawy_cancel":
         clear_state(uid)
@@ -11433,7 +11433,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
                 return
             save_state(uid, {"step": "admin_notify_message", "target_uid": target})
             screen_send(chat_id, f"✅ المستخدم: <code>{esc(target)}</code>\\n\\nاكتب نص الإشعار الذي تريد إرساله (حتى 700 حرف).",
-                 [[{"text":"❌ إلغاء","callback_data":"admin_notify_cancel"}]])
+                 [[{"text":"❌ إلغاء","callback_data":"admin_notify_cancel","style":"danger"}]])
             return
         target = str(pending_state.get("target_uid") or "")
         message = text.strip()
@@ -11942,7 +11942,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             + "⚠️ مهم: حوّل المبلغ الظاهر فوق بالضبط. أي مبلغ مختلف قد يحتاج مراجعة يدوية.\\n\\n"
             + "📱 اكتب رقم المحفظة اللي هتحوّل منها:"
         )
-        screen_send(chat_id, review, [[{"text":"❌ إلغاء","callback_data":"sha7nawy_cancel"}]])
+        screen_send(chat_id, review, [[{"text":"❌ إلغاء","callback_data":"sha7nawy_cancel","style":"danger"}]])
         return
     if step == "sha7nawy_phone":
         if chat_type != "private" or get_user_currency(uid) != "EGP":
