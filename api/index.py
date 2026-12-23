@@ -4931,6 +4931,55 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         edit(chat_id, msg_id, "✅ تم حذف بيانات Binance المحفوظة من Redis.", [
             [{"text":"⬅ إعدادات Binance Pay","callback_data":"admin_binance","style":"primary"}],
         ])
+    elif data=="admin_binance":
+        if chat_type != "private" or str(chat_id) != str(uid):
+            edit(chat_id, msg_id, "🔒 إعدادات Binance Pay متاحة للأدمن في المحادثة الخاصة فقط."); return
+        key_value, secret_value = load_binance_api_credentials()
+        stored_key = _load_binance_credential("hootpay:settings:binance_api_key_enc") is not None
+        stored_secret = _load_binance_credential("hootpay:settings:binance_api_secret_enc") is not None
+        key_status = "🔐 محفوظ ومشفّر" if stored_key else ("⚪ غير محفوظ" if not key_value else "⚠️ مضبوط من متغير بيئة قديم")
+        secret_status = "🔐 محفوظ ومشفّر" if stored_secret else ("⚪ غير محفوظ" if not secret_value else "⚠️ مضبوط من متغير بيئة قديم")
+        encryption_ready = binance_fernet() is not None
+        edit(chat_id, msg_id,
+             "🔐 <b>إعدادات Binance Pay</b>\\n\\n"
+             + "API Key: " + key_status + "\\n"
+             + "API Secret: " + secret_status + "\\n"
+             + "التشفير: " + ("جاهز" if encryption_ready else "غير جاهز — راجع BOOMPAY_ENCRYPTION_SECRET") + "\\n"
+             + "معرّف المستلم: " + ("مضبوط" if BINANCE_PAY_RECIPIENT_ID else "غير مضبوط في إعدادات التشغيل") + "\\n\\n"
+             + "لن يتم عرض أي مفتاح بعد حفظه. أرسل كل قيمة في رسالة خاصة منفصلة، وسيحاول البوت حذف رسالة الإدخال فور قراءتها.",
+             [
+                 [{"text":"➕ إضافة / تغيير API Key","callback_data":"admin_binance_set_key"}],
+                 [{"text":"➕ إضافة / تغيير API Secret","callback_data":"admin_binance_set_secret"}],
+                 [{"text":"🔎 اختبار الاتصال (قراءة فقط)","callback_data":"admin_binance_test"}],
+                 [{"text":"🗑 حذف بيانات Binance المحفوظة","callback_data":"admin_binance_clear"}],
+                 [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}],
+             ])
+    elif data in ("admin_binance_set_key", "admin_binance_set_secret"):
+        if chat_type != "private" or str(chat_id) != str(uid):
+            edit(chat_id, msg_id, "🔒 أرسل بيانات Binance في المحادثة الخاصة مع البوت فقط."); return
+        if not redis or REDIS_DOWN:
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يبدأ حفظ بيانات Binance."); return
+        if binance_fernet() is None:
+            edit(chat_id, msg_id, "⚠️ التشفير غير جاهز. تأكد من BOOMPAY_ENCRYPTION_SECRET (32 حرفًا على الأقل). لم يتم طلب أي مفتاح."); return
+        step = "binance_api_key" if data == "admin_binance_set_key" else "binance_api_secret"
+        save_state(uid, {"step":step})
+        prompt = "API Key" if step == "binance_api_key" else "API Secret"
+        edit(chat_id, msg_id, "🔑 ابعت " + prompt + " في الرسالة التالية فقط.\\nسيتم تشفيره في Redis ومحاولة حذف رسالة الإدخال فورًا، ولن يظهر مرة أخرى.")
+    elif data=="admin_binance_test":
+        if chat_type != "private" or str(chat_id) != str(uid):
+            edit(chat_id, msg_id, "🔒 اختبار Binance متاح للأدمن في المحادثة الخاصة فقط."); return
+        edit(chat_id, msg_id, format_binancecheck_report(), [
+            [{"text":"🔄 إعادة الاختبار","callback_data":"admin_binance_test"}],
+            [{"text":"⬅ إعدادات Binance Pay","callback_data":"admin_binance","style":"primary"}],
+        ])
+    elif data=="admin_binance_clear":
+        if chat_type != "private" or str(chat_id) != str(uid):
+            edit(chat_id, msg_id, "🔒 حذف بيانات Binance متاح في المحادثة الخاصة فقط."); return
+        if not delete_binance_api_credentials():
+            edit(chat_id, msg_id, "⚠️ تعذر حذف بيانات Binance. لم يتغير أي إعداد."); return
+        edit(chat_id, msg_id, "✅ تم حذف بيانات Binance المحفوظة من Redis.", [
+            [{"text":"⬅ إعدادات Binance Pay","callback_data":"admin_binance","style":"primary"}],
+        ])
     elif data=="admin_boompay":
         configured = load_boompay_api_key() is not None
         status = "🔐 مفتاح محفوظ ومشفّر" if configured else "⚪ لم يتم ضبط المفتاح"
@@ -6109,6 +6158,32 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         clear_state(uid)
         send(chat_id,"✅ تم استلام طلبك وحجز "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+".\\nالمنتج: "+esc(order["name"])+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.")
         send(ADMIN_ID,"📦 <b>طلب BoomPay يدوي جديد</b>\\nالمنتج: "+esc(order["name"])+"\\nسعر العميل: "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+"\\nالعميل: "+esc(uid)+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nتكلفة المزود: $"+esc(order["provider_usd"])+"\\nمرجع تحويل محفظة العميل: "+esc(order.get("wallet_fx_rate",1))+" بتاريخ "+esc(order.get("wallet_fx_date",""))+"\\nبيانات العميل محفوظة مشفرة.")
+        return
+    if step in ("binance_api_key", "binance_api_secret"):
+        update = request.get_json(silent=True) or {}
+        message = update.get("message", {})
+        incoming_message_id = message.get("message_id")
+        if message.get("chat", {}).get("type") != "private" or str(chat_id) != str(uid):
+            clear_state(uid)
+            telegram_delete_message(chat_id, incoming_message_id)
+            screen_send(chat_id, "⚠️ لا ترسل بيانات Binance في مجموعة. أعد العملية من المحادثة الخاصة مع البوت.")
+            return
+        if not is_admin(uid):
+            clear_state(uid)
+            telegram_delete_message(chat_id, incoming_message_id)
+            return
+        credential = text.strip()
+        telegram_delete_message(chat_id, incoming_message_id)
+        if not credential or len(credential) > 4096 or any(ch.isspace() for ch in credential):
+            screen_send(chat_id, "❌ القيمة غير صالحة. ابعت قيمة المفتاح فقط بدون مسافات أو أسطر.")
+            return
+        saver = save_binance_api_key if step == "binance_api_key" else save_binance_api_secret
+        label = "API Key" if step == "binance_api_key" else "API Secret"
+        if not saver(credential):
+            screen_send(chat_id, "⚠️ لم يتم حفظ " + label + ". تأكد من اتصال Redis وإعداد BOOMPAY_ENCRYPTION_SECRET. لم يتم الاحتفاظ بالقيمة في الذاكرة.")
+            return
+        clear_state(uid)
+        screen_send(chat_id, "✅ تم حفظ " + label + " مشفّرًا. افتح إعدادات Binance Pay واستخدم اختبار الاتصال (قراءة فقط).")
         return
     if step in ("binance_api_key", "binance_api_secret"):
         update = request.get_json(silent=True) or {}
@@ -9540,6 +9615,7 @@ def admin_panel(chat_id):
         [{"text":tr("🗂 تصنيف منتجات المتجر"),"callback_data":"admin_boompay_categories"}],
         [{"text":tr("🔐 إعدادات مزود BoomPay"),"callback_data":"admin_boompay"}],
         [{"text":tr("🔐 إعدادات Binance Pay"),"callback_data":"admin_binance"}],
+        [{"text":tr("🔐 إعدادات Binance Pay"),"callback_data":"admin_binance"}],
         [{"text":tr("🔍 بحث ب ID مستخدم"),"callback_data":"admin_search"}],
         [{"text":tr("🔔 إرسال إشعار لمستخدم"),"callback_data":"admin_notify_user"}],
         [{"text":tr("📣 إعلان منتج متاح من جديد"),"callback_data":"admin_manage"}],
@@ -9614,6 +9690,55 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data=="admin_wipe":
         if wipe_all(): edit(chat_id, msg_id, "✅ اتمسحت منتجات المتجر وأقسامه.")
         else: edit(chat_id, msg_id, "⚠️ لا يمكن مسح المتجر الآن: قاعدة البيانات غير متاحة أو توجد طلبات شراء معلقة. عالج الطلبات أولاً.")
+    elif data=="admin_binance":
+        if chat_type != "private" or str(chat_id) != str(uid):
+            edit(chat_id, msg_id, "🔒 إعدادات Binance Pay متاحة للأدمن في المحادثة الخاصة فقط."); return
+        key_value, secret_value = load_binance_api_credentials()
+        stored_key = _load_binance_credential("hootpay:settings:binance_api_key_enc") is not None
+        stored_secret = _load_binance_credential("hootpay:settings:binance_api_secret_enc") is not None
+        key_status = "🔐 محفوظ ومشفّر" if stored_key else ("⚪ غير محفوظ" if not key_value else "⚠️ مضبوط من متغير بيئة قديم")
+        secret_status = "🔐 محفوظ ومشفّر" if stored_secret else ("⚪ غير محفوظ" if not secret_value else "⚠️ مضبوط من متغير بيئة قديم")
+        encryption_ready = binance_fernet() is not None
+        edit(chat_id, msg_id,
+             "🔐 <b>إعدادات Binance Pay</b>\\n\\n"
+             + "API Key: " + key_status + "\\n"
+             + "API Secret: " + secret_status + "\\n"
+             + "التشفير: " + ("جاهز" if encryption_ready else "غير جاهز — راجع BOOMPAY_ENCRYPTION_SECRET") + "\\n"
+             + "معرّف المستلم: " + ("مضبوط" if BINANCE_PAY_RECIPIENT_ID else "غير مضبوط في إعدادات التشغيل") + "\\n\\n"
+             + "لن يتم عرض أي مفتاح بعد حفظه. أرسل كل قيمة في رسالة خاصة منفصلة، وسيحاول البوت حذف رسالة الإدخال فور قراءتها.",
+             [
+                 [{"text":"➕ إضافة / تغيير API Key","callback_data":"admin_binance_set_key"}],
+                 [{"text":"➕ إضافة / تغيير API Secret","callback_data":"admin_binance_set_secret"}],
+                 [{"text":"🔎 اختبار الاتصال (قراءة فقط)","callback_data":"admin_binance_test"}],
+                 [{"text":"🗑 حذف بيانات Binance المحفوظة","callback_data":"admin_binance_clear"}],
+                 [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}],
+             ])
+    elif data in ("admin_binance_set_key", "admin_binance_set_secret"):
+        if chat_type != "private" or str(chat_id) != str(uid):
+            edit(chat_id, msg_id, "🔒 أرسل بيانات Binance في المحادثة الخاصة مع البوت فقط."); return
+        if not redis or REDIS_DOWN:
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يبدأ حفظ بيانات Binance."); return
+        if binance_fernet() is None:
+            edit(chat_id, msg_id, "⚠️ التشفير غير جاهز. تأكد من BOOMPAY_ENCRYPTION_SECRET (32 حرفًا على الأقل). لم يتم طلب أي مفتاح."); return
+        step = "binance_api_key" if data == "admin_binance_set_key" else "binance_api_secret"
+        save_state(uid, {"step":step})
+        prompt = "API Key" if step == "binance_api_key" else "API Secret"
+        edit(chat_id, msg_id, "🔑 ابعت " + prompt + " في الرسالة التالية فقط.\\nسيتم تشفيره في Redis ومحاولة حذف رسالة الإدخال فورًا، ولن يظهر مرة أخرى.")
+    elif data=="admin_binance_test":
+        if chat_type != "private" or str(chat_id) != str(uid):
+            edit(chat_id, msg_id, "🔒 اختبار Binance متاح للأدمن في المحادثة الخاصة فقط."); return
+        edit(chat_id, msg_id, format_binancecheck_report(), [
+            [{"text":"🔄 إعادة الاختبار","callback_data":"admin_binance_test"}],
+            [{"text":"⬅ إعدادات Binance Pay","callback_data":"admin_binance","style":"primary"}],
+        ])
+    elif data=="admin_binance_clear":
+        if chat_type != "private" or str(chat_id) != str(uid):
+            edit(chat_id, msg_id, "🔒 حذف بيانات Binance متاح في المحادثة الخاصة فقط."); return
+        if not delete_binance_api_credentials():
+            edit(chat_id, msg_id, "⚠️ تعذر حذف بيانات Binance. لم يتغير أي إعداد."); return
+        edit(chat_id, msg_id, "✅ تم حذف بيانات Binance المحفوظة من Redis.", [
+            [{"text":"⬅ إعدادات Binance Pay","callback_data":"admin_binance","style":"primary"}],
+        ])
     elif data=="admin_boompay":
         configured = load_boompay_api_key() is not None
         status = "🔐 مفتاح محفوظ ومشفّر" if configured else "⚪ لم يتم ضبط المفتاح"
@@ -10979,6 +11104,32 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
              + localize_telegram_payload(uid, "رقم الطلب: ") + "<code>" + esc(order["oid"]) + "</code>\\n"
              + localize_telegram_payload(uid, "الحالة: في انتظار التنفيذ اليدوي من الإدارة."))
         send(ADMIN_ID,"📦 <b>طلب BoomPay يدوي جديد</b>\\nالمنتج: "+esc(order["name"])+"\\nسعر العميل: "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+"\\nالعميل: "+esc(uid)+"\\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\\nتكلفة المزود: $"+esc(order["provider_usd"])+"\\nمرجع تحويل محفظة العميل: "+esc(order.get("wallet_fx_rate",1))+" بتاريخ "+esc(order.get("wallet_fx_date",""))+"\\nبيانات العميل محفوظة مشفرة.")
+        return
+    if step in ("binance_api_key", "binance_api_secret"):
+        update = request.get_json(silent=True) or {}
+        message = update.get("message", {})
+        incoming_message_id = message.get("message_id")
+        if message.get("chat", {}).get("type") != "private" or str(chat_id) != str(uid):
+            clear_state(uid)
+            telegram_delete_message(chat_id, incoming_message_id)
+            screen_send(chat_id, "⚠️ لا ترسل بيانات Binance في مجموعة. أعد العملية من المحادثة الخاصة مع البوت.")
+            return
+        if not is_admin(uid):
+            clear_state(uid)
+            telegram_delete_message(chat_id, incoming_message_id)
+            return
+        credential = text.strip()
+        telegram_delete_message(chat_id, incoming_message_id)
+        if not credential or len(credential) > 4096 or any(ch.isspace() for ch in credential):
+            screen_send(chat_id, "❌ القيمة غير صالحة. ابعت قيمة المفتاح فقط بدون مسافات أو أسطر.")
+            return
+        saver = save_binance_api_key if step == "binance_api_key" else save_binance_api_secret
+        label = "API Key" if step == "binance_api_key" else "API Secret"
+        if not saver(credential):
+            screen_send(chat_id, "⚠️ لم يتم حفظ " + label + ". تأكد من اتصال Redis وإعداد BOOMPAY_ENCRYPTION_SECRET. لم يتم الاحتفاظ بالقيمة في الذاكرة.")
+            return
+        clear_state(uid)
+        screen_send(chat_id, "✅ تم حفظ " + label + " مشفّرًا. افتح إعدادات Binance Pay واستخدم اختبار الاتصال (قراءة فقط).")
         return
     if step=="boompay_base_url":
         if not is_admin(uid) or str(chat_id) != str(uid):
