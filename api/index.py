@@ -6498,8 +6498,11 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     if text in ("🆘 الدعم","الدعم"): send(chat_id, f"🆘 الدعم: {SUPPORT}"); return
     st=get_state(uid); step=st.get("step")
     def input_reply(*args, **kwargs):
-        # User-entered data must receive a fresh reply below the user's message.
-        # Keep the new reply as the active screen for subsequent menu navigation.
+        # Remove the previous bot prompt so the conversation reads:
+        # user input -> bot response, without the stale prompt remaining above.
+        previous_message_id = _get_screen_message_id(chat_id)
+        if previous_message_id is not None:
+            telegram_delete_message(chat_id, previous_message_id)
         kwargs["force_new"] = True
         return screen_send(chat_id, *args, **kwargs)
 
