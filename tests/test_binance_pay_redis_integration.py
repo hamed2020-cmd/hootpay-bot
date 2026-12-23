@@ -32,7 +32,7 @@ class BinancePayRedisIntegrationTests(unittest.TestCase):
         self.request_id = uuid4().hex
         self.pending = {
             "request_id": self.request_id, "uid": "customer",
-            "wallet_currency": "EGP", "credit_amount": "125.00", "expected_amount": "2.50",
+            "country_code": "EG", "wallet_currency": "EGP", "credit_amount": "125.00", "expected_amount": "2.50",
             "expected_currency": "USDT", "created_at_ms": 1700000000000,
             "expires_at_ms": 1700000000000 + 86400000,
         }
@@ -106,7 +106,7 @@ class BinancePayRedisIntegrationTests(unittest.TestCase):
         self.assertEqual(json.loads(self.client.get(self.user_key))["topup"], 10.0)
 
     def test_usd_wallet_receives_usd_credit_after_usdt_payment(self):
-        pending = dict(self.pending, wallet_currency="USD", credit_amount="25.00")
+        pending = dict(self.pending, country_code="US", wallet_currency="USD", credit_amount="25.00")
         user = dict(self.user, country_code="US", wallet_currency="USD", topup=7.0)
         self.client.set(self.pending_key, json.dumps(pending))
         self.client.set(self.user_key, json.dumps(user))
