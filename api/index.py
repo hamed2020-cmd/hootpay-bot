@@ -8894,13 +8894,13 @@ def handle(upd):
             screen_send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>", force_new=True); clear_state(uid)
         elif not is_country_confirmed(uid):
             send_country_prompt(chat_id)
-        elif text.split()[0].split("@")[0] == "/netcheck":
+        elif (text.strip().split() or [""])[0].split("@")[0] == "/netcheck":
             ai_support.end_session(redis, uid)
             if not _private_admin_chat(uid, chat_id, m.get("chat", {}).get("type", "")):
                 send(chat_id, "🔒 الأمر متاح للمدير في المحادثة الخاصة فقط.")
             else:
                 send(chat_id, format_netcheck_report())
-        elif text.split()[0].split("@")[0] == "/binancecheck":
+        elif (text.strip().split() or [""])[0].split("@")[0] == "/binancecheck":
             ai_support.end_session(redis, uid)
             if not _private_admin_chat(uid, chat_id, m.get("chat", {}).get("type", "")):
                 send(chat_id, "🔒 الأمر متاح للمدير في المحادثة الخاصة فقط.")
