@@ -10138,6 +10138,38 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         edit(chat_id, msg_id, "✅ تم حذف بيانات Binance المحفوظة من Redis.", [
             [{"text":"⬅ إعدادات Binance Pay","callback_data":"admin_binance","style":"primary"}],
         ])
+    elif data=="admin_sha7nawy":
+        if chat_type != "private" or str(chat_id) != str(uid):
+            edit(chat_id, msg_id, "🔒 إعدادات شحناوي متاحة للأدمن في المحادثة الخاصة فقط."); return
+        public_key, secret_key = load_sha7nawy_credentials()
+        edit(chat_id, msg_id,
+             "💳 <b>إعدادات شحناوي جيت — بوابة واحدة</b>\\n\\n"
+             + "Public Key: " + ("🔐 محفوظ ومشفّر" if public_key else "⚪ غير محفوظ") + "\\n"
+             + "Secret Key: " + ("🔐 محفوظ ومشفّر" if secret_key else "⚪ غير محفوظ") + "\\n"
+             + "وسائل الدفع داخل نفس البوابة: فودافون كاش + اتصالات كاش\\n"
+             + "API: https://gate.sha7nawy.com/api/v2\\n"
+             + "التشفير: " + ("جاهز" if sha7nawy_fernet() else "غير جاهز — راجع BOOMPAY_ENCRYPTION_SECRET") + "\\n\\n"
+             + "لن يتم عرض المفاتيح بعد حفظها. أرسل كل مفتاح في رسالة خاصة منفصلة.",
+             [
+                 [{"text":"➕ إضافة / تغيير Public Key","callback_data":"admin_sha7nawy_set_public"}],
+                 [{"text":"➕ إضافة / تغيير Secret Key","callback_data":"admin_sha7nawy_set_secret"}],
+                 [{"text":"🗑 حذف مفاتيح البوابة","callback_data":"admin_sha7nawy_clear"}],
+                 [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}],
+             ])
+    elif data in ("admin_sha7nawy_set_public", "admin_sha7nawy_set_secret"):
+        if chat_type != "private" or str(chat_id) != str(uid):
+            edit(chat_id, msg_id, "🔒 أرسل مفاتيح شحناوي في المحادثة الخاصة فقط."); return
+        if not redis or REDIS_DOWN or sha7nawy_fernet() is None:
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات أو التشفير غير جاهز. لم نطلب أي مفتاح."); return
+        step = "sha7nawy_public_key" if data.endswith("public") else "sha7nawy_secret_key"
+        save_state(uid, {"step": step})
+        edit(chat_id, msg_id, "🔑 ابعت " + ("Public Key" if step.endswith("public_key") else "Secret Key") + " في الرسالة التالية فقط. سيتم تشفيره وحذف رسالة الإدخال فور قراءتها.")
+    elif data=="admin_sha7nawy_clear":
+        if chat_type != "private" or str(chat_id) != str(uid):
+            edit(chat_id, msg_id, "🔒 حذف مفاتيح شحناوي متاح للأدمن في المحادثة الخاصة فقط."); return
+        if not delete_sha7nawy_credentials():
+            edit(chat_id, msg_id, "⚠️ تعذر حذف مفاتيح شحناوي."); return
+        edit(chat_id, msg_id, "✅ تم حذف مفاتيح شحناوي المحفوظة.", [[{"text":"⬅ إعدادات شحناوي","callback_data":"admin_sha7nawy","style":"primary"}]])
     elif data=="admin_boompay":
         configured = load_boompay_api_key() is not None
         status = "🔐 مفتاح محفوظ ومشفّر" if configured else "⚪ لم يتم ضبط المفتاح"
