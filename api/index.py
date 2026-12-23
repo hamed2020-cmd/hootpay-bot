@@ -420,6 +420,7 @@ def handle_binance_topup_amount(uid, chat_id, text):
 
 
 def handle_binance_topup_order_id(uid, chat_id, order_id):
+    pending_before_check = _read_binance_pending(uid)
     result = verify_and_credit_binance_topup(uid, order_id)
     messages = {
         "database": "⚠️ قاعدة البيانات غير متاحة. لم يتم إضافة أي رصيد.",
@@ -447,13 +448,8 @@ def handle_binance_topup_order_id(uid, chat_id, order_id):
     }
     if result == "credited":
         clear_state(uid)
-        pending = None
-        try:
-            pending = db_get(f"hootpay:user:{uid}", {}) or {}
-            balance = format_currency_amount(pending.get("topup", 0), "EGP")
-        except Exception:
-            balance = "updated"
-        screen_send(chat_id, localize_telegram_payload(uid, "✅ تم التحقق من Binance Pay وإضافة ") + "<b>" + esc(balance) + "</b>")
+        credited_amount = str((pending_before_check or {}).get("credit_egp") or "")
+        screen_send(chat_id, localize_telegram_payload(uid, "✅ تم التحقق من Binance Pay وإضافة ") + "<b>" + esc(credited_amount) + " EGP</b>")
         send(ADMIN_ID, "💳 Binance Pay top-up credited\\nUser: <code>" + esc(uid) + "</code>\\nOrder ID: <code>" + esc(order_id) + "</code>")
         return
     if result in ("already_used", "expired", "no_pending_request", "wallet_mismatch", "request_changed", "invalid_credit"):
