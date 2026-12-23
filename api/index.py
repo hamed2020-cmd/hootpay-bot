@@ -3968,7 +3968,7 @@ def safe_boompay_category_label(snapshot, category, overrides=None, viewer_uid=N
         label = label.strip() if isinstance(label, str) else "📦 خدمات أخرى"
     # Category titles are provider-derived content too; localize them just like
     # product names, both in the category keyboard and the category page header.
-    return localize_boompay_content(viewer_uid, label, is_title=True) if viewer_uid is not None else label
+    return localize_boompay_content(viewer_uid, label) if viewer_uid is not None else label
 
 def cats_kb(viewer_uid=None):
     prods=[p for p in get_products() if not p.get("seller")]; cats=[]
