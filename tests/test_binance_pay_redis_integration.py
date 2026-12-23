@@ -105,6 +105,16 @@ class BinancePayRedisIntegrationTests(unittest.TestCase):
         self.assertEqual(self.credit(), -4)
         self.assertEqual(json.loads(self.client.get(self.user_key))["topup"], 10.0)
 
+    def test_usd_wallet_receives_usd_credit_after_usdt_payment(self):
+        pending = dict(self.pending, wallet_currency="USD", credit_amount="25.00")
+        user = dict(self.user, country_code="US", wallet_currency="USD", topup=7.0)
+        self.client.set(self.pending_key, json.dumps(pending))
+        self.client.set(self.user_key, json.dumps(user))
+        self.assertEqual(self.credit(), 1)
+        stored_user = json.loads(self.client.get(self.user_key))
+        self.assertEqual(stored_user["topup"], 32.0)
+        self.assertEqual(stored_user["wallet_currency"], "USD")
+
     def test_expired_request_cleanup_only_deletes_the_matching_request(self):
         replacement = dict(self.pending, request_id=uuid4().hex)
         self.client.set(self.pending_key, json.dumps(replacement))
