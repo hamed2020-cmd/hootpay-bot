@@ -22,6 +22,8 @@ The deployment region is `fra1` in `vercel.json`. The existing catch-all Webhook
 
 ## Customer flow
 
+The receive QR link and recipient UID are pinned to the verified store account details supplied by the administrator.
+
 1. The customer chooses Binance Pay from the top-up screen and enters the amount in their confirmed wallet currency (EGP or USD).
 2. The backend requires a confirmed EGP/USD wallet, durable Redis, both API credentials, and the configured store recipient.
 3. For EGP wallets, a fresh USD/EGP reference quote (maximum age five minutes) is captured and the USDT amount is rounded up to the next USDT cent. For USD wallets, 1.00 USD maps to 1.00 USDT. The exact amount, wallet currency, FX snapshot, and recipient are stored with the request.
