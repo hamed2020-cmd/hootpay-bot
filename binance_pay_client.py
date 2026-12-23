@@ -160,7 +160,7 @@ def validate_pay_transaction(
         transaction_time = int(record.get("transactionTime") or record.get("createTime") or 0)
     except (TypeError, ValueError, OverflowError):
         transaction_time = 0
-    if transaction_time <= 0 or transaction_time < int(created_at_ms) - 120000 or transaction_time > int(now_ms) + 120000:
+    if transaction_time <= 0 or transaction_time < int(created_at_ms) or transaction_time > int(now_ms) + 120000:
         return False, "transaction_time_out_of_range"
 
     # Current Binance Pay history schema uses receiverInfo. payeeInfo is
@@ -180,18 +180,9 @@ def validate_pay_transaction(
         return False, "recipient_mismatch"
 
     currency = str(record.get("currency") or "").strip().upper()
-    amount_value = record.get("amount")
     if currency != str(expected_currency).upper():
-        matching_funds = []
-        funds = record.get("fundsDetail")
-        if isinstance(funds, list):
-            for item in funds:
-                if isinstance(item, dict) and str(item.get("currency") or "").upper() == str(expected_currency).upper():
-                    matching_funds.append(item.get("amount"))
-        if len(matching_funds) != 1:
-            return False, "currency_mismatch"
-        currency = str(expected_currency).upper()
-        amount_value = matching_funds[0]
+        return False, "currency_mismatch"
+    amount_value = record.get("amount")
 
     try:
         actual = Decimal(str(amount_value))
