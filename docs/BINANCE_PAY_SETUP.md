@@ -2,12 +2,13 @@
 
 ## Production configuration
 
-Set the following variables in Vercel **Production**. Never commit their values or send secrets through Telegram/chat.
+Set only the recipient ID and the existing encryption root secret in Vercel **Production**. Enter the Binance API Key and API Secret through the bot's private admin panel; do not add those two credentials to Vercel or source control. Never share secrets in groups or ordinary chat.
 
 | Variable | Required | Purpose |
 |---|---:|---|
-| `BINANCE_API_KEY` | Yes | Binance API key with read-only Binance Pay history permission |
-| `BINANCE_API_SECRET` | Yes | HMAC-SHA256 signing secret |
+| `BINANCE_API_KEY` | No Vercel variable needed | Enter it in the private admin panel: **Admin → Binance Pay Settings → Add / Change API Key**. Stored encrypted in Redis. |
+| `BINANCE_API_SECRET` | No Vercel variable needed | Enter it separately in the private admin panel: **Admin → Binance Pay Settings → Add / Change API Secret**. Stored encrypted in Redis. |
+| `BOOMPAY_ENCRYPTION_SECRET` | Yes | Existing encryption root secret (at least 32 characters); used with a Binance-specific derived key namespace. Do not rotate it without migrating encrypted records. |
 | `BINANCE_PAY_RECIPIENT_ID` | Yes | Public Binance Pay recipient ID. It must match the store's `receiverInfo.accountId` or `receiverInfo.binanceId` in the received Pay history record. This is an account identifier, not an API secret. |
 
 The deployment region is `fra1` in `vercel.json`. The existing catch-all Webhook rewrite to `/api/index` is preserved.
@@ -15,6 +16,7 @@ The deployment region is `fra1` in `vercel.json`. The existing catch-all Webhook
 ## Admin diagnostics
 
 - `/netcheck`: private admin-only diagnostic. Reports Vercel environment/region/URL, the actual external egress IP, and country/city/ISP estimates from ipapi.co and ipwho.is. A rate-limited or unavailable geo source does not suppress the IP or prevent the other source from being tried.
+- **Admin → Binance Pay Settings**: add/change the API Key and API Secret separately, test the connection, or delete both saved credentials. Each value is encrypted with Fernet before Redis storage; the bot attempts to delete the incoming Telegram message immediately after reading it. The credentials are never displayed again.
 - `/binancecheck`: private admin-only, read-only call to `GET /sapi/v1/pay/transactions`, covering the last 24 hours and returning the record count. It never credits a wallet.
 - Binance Pay history is a high-weight endpoint (UID weight 3000). Customer verification is manually initiated and rate-limited globally and per user; it is not polled automatically.
 
