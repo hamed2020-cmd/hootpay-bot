@@ -1007,9 +1007,9 @@ def sha7nawy_webhook():
         redis.set(_sha7nawy_pending_key(reference), json.dumps(pending, ensure_ascii=False), ex=2592000)
         try:
             send(pending["uid"],
-                 "❌ مزود المحفظة رفض العملية. لم يتم إضافة أي رصيد.\\n"
-                 + "📌 **سبب الرفض:** " + esc(reason) + "\\n"
-                 + "تواصل مع الدعم لو أنت متأكد إنك دفعت.\\n"
+                 "❌ مزود المحفظة رفض العملية. لم يتم إضافة أي رصيد.\n"
+                 + "📌 **سبب الرفض:** " + esc(reason) + "\n"
+                 + "تواصل مع الدعم لو أنت متأكد إنك دفعت.\n"
                  + "المرجع: " + esc(reference))
         except Exception:
             pass
