@@ -1001,39 +1001,16 @@ def sha7nawy_webhook():
     if event == "transaction.rejected" or str(data.get("status") or "").lower() in ("rejected", "failed", "expired", "cancelled"):
         pending["status"] = "rejected"
         # Prefer explicit failure fields. Generic transaction titles such as
-        # "Hoot Pay wallet top-up" are not rejection reasons and must be ignored.
-        reason_candidates = (
-            data.get("rejection_reason"), data.get("failure_reason"),
-            data.get("decline_reason"), data.get("error_description"),
-            data.get("error_message"), data.get("reason"),
-            data.get("status_message"), data.get("message"),
-            data.get("description"),
-        )
-        reason = ""
-        generic_reasons = {
-            "hoot pay wallet top-up", "wallet top-up", "top-up",
-            "transaction", "payment", "rejected", "failed",
-        }
-        for candidate in reason_candidates:
-            if isinstance(candidate, (str, int, float)):
-                candidate_text = str(candidate).strip()
-                if candidate_text and candidate_text.casefold() not in generic_reasons:
-                    reason = candidate_text[:300]
-                    break
-        if not reason:
-            # For wallet-confirmation rejections without an explicit provider
-            # reason, show the agreed 60-second confirmation-timeout message.
-            reason = "انتهت مهلة تأكيد السحب (60)"
+        # Exact agreed rejection notice; only the payment-gateway reference varies.
+        reason = "انتهت مهلة تأكيد السحب (60 ثانية)"
         pending["rejection_reason"] = reason
         redis.set(_sha7nawy_pending_key(reference), json.dumps(pending, ensure_ascii=False), ex=2592000)
         try:
-            reason = pending["rejection_reason"]
             send(pending["uid"],
-                 "❌ مزود المحفظة رفض العملية. لم يتم إضافة أي\n\n"
-                 + "رصيد.\n\n"
-                 + "سبب الرفض: " + esc(reason) + "\n\n"
-                 + "تواصل مع الدعم لو أنت متأكد إنك دفعت.\n\n"
-                 + "<code>" + esc(reference) + "</code> :المرجع")
+                 "❌ مزود المحفظة رفض العملية. لم يتم إضافة أي رصيد.\\n"
+                 + "📌 **سبب الرفض:** " + esc(reason) + "\\n"
+                 + "تواصل مع الدعم لو أنت متأكد إنك دفعت.\\n"
+                 + "المرجع: " + esc(reference))
         except Exception:
             pass
         return jsonify({"ok": True, "rejected": True}), 200
