@@ -32,7 +32,7 @@ class BinancePayRedisIntegrationTests(unittest.TestCase):
         self.request_id = uuid4().hex
         self.pending = {
             "request_id": self.request_id, "uid": "customer",
-            "credit_egp": "125.00", "expected_amount": "2.50",
+            "wallet_currency": "EGP", "credit_amount": "125.00", "expected_amount": "2.50",
             "expected_currency": "USDT", "created_at_ms": 1700000000000,
             "expires_at_ms": 1700000000000 + 86400000,
         }
@@ -54,7 +54,7 @@ class BinancePayRedisIntegrationTests(unittest.TestCase):
     def credit(self, pending_key=None, state_key=None, user_key=None, used_key=None):
         ledger = {
             "order_id": self.order_id, "uid": "customer",
-            "request_id": self.request_id, "credit_egp": "125.00",
+            "request_id": self.request_id, "wallet_currency": "EGP", "credit_amount": "125.00",
         }
         return self.client.eval(
             bot.BINANCE_TOPUP_CREDIT_LUA, 4,
