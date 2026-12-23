@@ -222,6 +222,16 @@ end
 return 1
 """
 
+BINANCE_TOPUP_EXPIRE_LUA = """
+local raw = redis.call('GET', KEYS[1])
+if not raw then return 0 end
+local pending = cjson.decode(raw)
+if tostring(pending.request_id or '') ~= ARGV[1] then return 0 end
+redis.call('DEL', KEYS[1])
+redis.call('DEL', KEYS[2])
+return 1
+"""
+
 BINANCE_TOPUP_CREDIT_LUA = """
 local pending_raw = redis.call('GET', KEYS[1])
 if not pending_raw then return -1 end
@@ -438,6 +448,10 @@ def handle_binance_topup_amount(uid, chat_id, text):
         return
     ok, error, pending = create_binance_topup_request(uid, amount)
     if not ok:
+        if error == "pending_exists":
+            current_pending = _read_binance_pending(uid)
+            if current_pending and current_pending.get("request_id"):
+                save_state(uid, {"step": "binance_topup_order_id", "payment_request_id": current_pending["request_id"]})
         messages = {
             "database": "⚠️ قاعدة البيانات غير متاحة. لم يتم إنشاء طلب دفع.",
             "recipient_not_configured": "⚠️ Binance Pay غير متاح حاليًا؛ إعداد مستلم الدفع غير مكتمل.",
@@ -495,7 +509,16 @@ def handle_binance_topup_order_id(uid, chat_id, order_id):
         screen_send(chat_id, localize_telegram_payload(uid, "✅ تم التحقق من Binance Pay وإضافة ") + "<b>" + esc(credited_amount) + " EGP</b>")
         send(ADMIN_ID, "💳 Binance Pay top-up credited\\nUser: <code>" + esc(uid) + "</code>\\nOrder ID: <code>" + esc(order_id) + "</code>")
         return
-    if result in ("already_used", "expired", "no_pending_request", "wallet_mismatch", "request_changed", "invalid_credit"):
+    if result == "expired" and pending_before_check and pending_before_check.get("request_id"):
+        try:
+            redis.eval(
+                BINANCE_TOPUP_EXPIRE_LUA,
+                keys=[_binance_pending_key(uid), f"hootpay:state:{uid}"],
+                args=[str(pending_before_check["request_id"])],
+            )
+        except Exception:
+            print("BINANCE EXPIRED REQUEST CLEANUP FAILED")
+    if result in ("expired", "no_pending_request", "wallet_mismatch", "request_changed", "invalid_credit"):
         clear_state(uid)
     screen_send(chat_id, localize_telegram_payload(uid, messages.get(result, "⚠️ لم يتم التحقق من المعاملة. لم يتم إضافة أي رصيد.")))
 
