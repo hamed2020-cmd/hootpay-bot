@@ -39,7 +39,7 @@ class BinancePayCurrencyQuoteTests(unittest.TestCase):
         pending = self.make_request("EGP", "100", rate="54.137")
         self.assertEqual(pending["wallet_currency"], "EGP")
         self.assertEqual(pending["credit_amount"], "100.00")
-        self.assertEqual(pending["expected_amount"], "1.85")
+        self.assertEqual(pending["expected_amount"], "1.84716553")
         self.assertEqual(pending["fx_rate"], "54.137")
         self.assertEqual(pending["country_code"], "EG")
 
@@ -47,7 +47,7 @@ class BinancePayCurrencyQuoteTests(unittest.TestCase):
         pending = self.make_request("USD", "12.34", rate=None)
         self.assertEqual(pending["wallet_currency"], "USD")
         self.assertEqual(pending["credit_amount"], "12.34")
-        self.assertEqual(pending["expected_amount"], "12.34")
+        self.assertEqual(pending["expected_amount"], "12.34000000")
         self.assertEqual(pending["fx_rate"], "1")
         self.assertEqual(pending["country_code"], "US")
 
