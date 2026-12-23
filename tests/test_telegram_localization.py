@@ -303,6 +303,22 @@ class TelegramLocalizationTests(unittest.TestCase):
         id_only = {"category_name": "938E9045842D", "category": "A1B2C3D4E5F6"}
         self.assertIsNone(bot.provider_category_name(id_only))
 
+    def test_prefixed_hex_provider_category_id_is_never_a_display_label(self):
+        item = {
+            "provider_id": "p-2",
+            "category_name": "provider_938E9045842D",
+            "category": "46EAB93F3F8",
+            "name": "Spotify Premium 12 Months",
+        }
+        self.assertTrue(bot.is_opaque_provider_identifier("provider_938E9045842D"))
+        self.assertIsNone(bot.provider_category_name(item))
+        snapshot = {"products": [item]}
+        labels = bot.boompay_category_labels(snapshot, {})
+        category = bot.boompay_product_category(item, {})
+        self.assertNotIn("938E9045842D", labels[category])
+        self.assertNotIn("46EAB93F3F8", labels[category])
+        self.assertEqual(labels[category], "Spotify")
+
     def test_boompay_category_headers_localize_dynamic_count_and_page_labels(self):
         expected = {
             "en": ("Available products:", "Page:", "Available: ", "Warranty:"),
