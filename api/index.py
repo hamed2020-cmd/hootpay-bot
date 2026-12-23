@@ -1000,15 +1000,20 @@ def sha7nawy_webhook():
         return jsonify({"ok": False, "error": "payment_mismatch"}), 409
     if event == "transaction.rejected" or str(data.get("status") or "").lower() in ("rejected", "failed", "expired", "cancelled"):
         pending["status"] = "rejected"
-        pending["rejection_reason"] = str(data.get("reason") or data.get("message") or data.get("failure_reason") or "رفض مزود المحفظة العملية")[:300]
+        pending["rejection_reason"] = str(
+            data.get("reason") or data.get("message") or data.get("failure_reason")
+            or data.get("error_description") or data.get("description")
+            or "رفض مزود المحفظة العملية"
+        )[:300]
         redis.set(_sha7nawy_pending_key(reference), json.dumps(pending, ensure_ascii=False), ex=2592000)
         try:
             reason = pending["rejection_reason"]
             send(pending["uid"],
-                 "❌ <b>مزود المحفظة رفض العملية. لم يتم إضافة أي رصيد.</b>\\n\\n"
-                 + "📌 سبب الرفض: " + esc(reason) + "\\n"
-                 + "تواصل مع الدعم لو أنت متأكد إنك دفعت.\\n"
-                 + "المرجع: <code>" + esc(reference) + "</code>")
+                 "مزود المحفظة رفض العملية. لم يتم إضافة أي\\n\\n"
+                 + "رصيد.\\n\\n"
+                 + "سبب الرفض: " + esc(reason) + "\\n\\n"
+                 + "تواصل مع الدعم لو أنت متأكد إنك دفعت.\\n\\n"
+                 + "<code>" + esc(reference) + "</code> :المرجع")
         except Exception:
             pass
         return jsonify({"ok": True, "rejected": True}), 200
