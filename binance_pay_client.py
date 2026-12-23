@@ -127,3 +127,78 @@ class BinancePayClient:
         if not isinstance(records, list):
             raise BinancePayError("Binance response did not contain a transaction list.")
         return {"records": records, "count": len(records), "code": "000000"}
+
+
+
+def validate_pay_transaction(
+    record: Dict[str, Any],
+    *,
+    order_id: str,
+    expected_amount: str,
+    expected_currency: str,
+    recipient_id: str,
+    created_at_ms: int,
+    now_ms: int,
+) -> tuple:
+    """Strictly validate one Pay history record; never infer orderId from transactionId."""
+    if not isinstance(record, dict):
+        return False, "invalid_record"
+    supplied_order_id = str(record.get("orderId") or "").strip()
+    if not supplied_order_id or supplied_order_id != str(order_id).strip():
+        return False, "order_id_mismatch"
+
+    # The Pay trade-history response represents completed Pay history entries.
+    # If a deployment/API variant includes a per-record status, require success.
+    explicit_status = record.get("status") or record.get("transactionStatus")
+    if explicit_status is not None:
+        status = str(explicit_status).strip().upper()
+        if status not in {"SUCCESS", "COMPLETED", "PAID", "FINISHED"}:
+            return False, "transaction_not_successful"
+
+    try:
+        transaction_time = int(record.get("transactionTime") or record.get("createTime") or 0)
+    except (TypeError, ValueError, OverflowError):
+        transaction_time = 0
+    if transaction_time <= 0 or transaction_time < int(created_at_ms) - 120000 or transaction_time > int(now_ms) + 120000:
+        return False, "transaction_time_out_of_range"
+
+    # Current Binance Pay history schema uses receiverInfo. payeeInfo is
+    # accepted only as a backwards-compatible alias; transactionId is never used.
+    receiver = record.get("receiverInfo")
+    if not isinstance(receiver, dict):
+        receiver = record.get("payeeInfo")
+    if not isinstance(receiver, dict):
+        return False, "recipient_missing"
+    expected_recipient = str(recipient_id or "").strip()
+    receiver_ids = {
+        str(receiver.get("accountId") or "").strip(),
+        str(receiver.get("binanceId") or "").strip(),
+    }
+    receiver_ids.discard("")
+    if not expected_recipient or expected_recipient not in receiver_ids:
+        return False, "recipient_mismatch"
+
+    currency = str(record.get("currency") or "").strip().upper()
+    amount_value = record.get("amount")
+    if currency != str(expected_currency).upper():
+        matching_funds = []
+        funds = record.get("fundsDetail")
+        if isinstance(funds, list):
+            for item in funds:
+                if isinstance(item, dict) and str(item.get("currency") or "").upper() == str(expected_currency).upper():
+                    matching_funds.append(item.get("amount"))
+        if len(matching_funds) != 1:
+            return False, "currency_mismatch"
+        currency = str(expected_currency).upper()
+        amount_value = matching_funds[0]
+
+    try:
+        actual = Decimal(str(amount_value))
+        expected = Decimal(str(expected_amount))
+        if not actual.is_finite() or not expected.is_finite() or actual <= 0 or expected <= 0:
+            return False, "amount_invalid"
+        if abs(actual - expected) > Decimal("0.00000001"):
+            return False, "amount_mismatch"
+    except (InvalidOperation, TypeError, ValueError, OverflowError):
+        return False, "amount_invalid"
+    return True, "verified"
