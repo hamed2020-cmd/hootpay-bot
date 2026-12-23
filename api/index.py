@@ -11157,10 +11157,10 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ يجب تأكيد الدولة والعملة قبل الشحن."); return
         topup_kb = []
         if wallet_currency == "EGP":
-            topup_kb.append([{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}])
+            topup_kb.append([{"text":"💳 محفظة إلكترونية","callback_data":"topup_wallet"}])
         if BINANCE_PAY_RECIPIENT_ID:
-            topup_kb.append([{"text":"🟡 Binance Pay","callback_data":"topup_binance"}])
-        title = "➕ <b>شحن رصيد بالجنيه المصري</b>" if wallet_currency == "EGP" else "➕ <b>شحن رصيد بالدولار الأمريكي</b>"
+            topup_kb.append([{"text":"🟡 Binance","callback_data":"topup_binance"}])
+        title = "➕ <b>طلب شحن الرصيد</b>" if wallet_currency == "EGP" else "➕ <b>Top up balance</b>"
         edit(chat_id, msg_id, title, topup_kb)
     elif data=="topup_binance":
         if chat_type != "private":
@@ -11191,7 +11191,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         method = "vf_cash" if data == "topup_vod" else "et_cash"
         label = "فودافون كاش" if method == "vf_cash" else "اتصالات كاش"
         save_state(uid, {"step":"sha7nawy_amount", "method":method})
-        edit(chat_id, msg_id, "💳 <b>شحن عبر شحناوي جيت</b>\\n\\nالوسيلة: " + label + "\\nاكتب مبلغ الشحن بالجنيه المصري (من 5 إلى 10,000 جنيه، رقم صحيح بدون كسور).")
+        edit(chat_id, msg_id, "💳 <b>شحن عبر " + label + "</b>\\n\\nاكتب قيمة الرصيد اللي عاوز تضيفه بالجنيه المصري (من 5 إلى 10,000 جنيه).\\n\\nاكتب cancel للإلغاء.", [[{"text":"❌ إلغاء","callback_data":"sha7nawy_cancel"}]])
     elif data=="menu_sell":
         if not can_user_sell(uid) or not get_user_currency(uid):
             scope_message = "🇪🇬 خدمة بيع الحسابات متاحة للمصريين فقط حاليًا." if get_marketplace_selling_scope() == 'egypt_only' else "⚠️ لازم تأكد دولة حسابك قبل استخدام البيع."
@@ -11205,6 +11205,17 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not can_access_withdrawal(uid): edit(chat_id, msg_id, "🇪🇬 السحب متاح للمصريين فقط حسب إعدادات الإدارة الحالية."); return
         if get_user_currency(uid) != "EGP": edit(chat_id, msg_id, "🌍 زر السحب متاح حسب إعدادات الإدارة، لكن السحب بالدولار غير مدعوم حاليًا. وسائل السحب المتاحة حاليًا فودافون كاش واتصالات كاش بالجنيه المصري."); return
         save_state(uid, {"step":"withdraw_amount"}); edit(chat_id, msg_id, "🏧 <b>اكتب مبلغ السحب بالجنيه:</b>\n\nالحد الأدنى للسحب 100 جنيه، ومبلغ السحب يكون بمضاعفات 100 فقط: 100 أو 200 أو 300 أو 400 وهكذا. لو رصيدك 150 جنيه تقدر تسحب 100 فقط ويتبقى 50 في رصيدك.")
+    elif data=="topup_wallet":
+        if chat_type != "private" or get_user_currency(uid) != "EGP":
+            edit(chat_id, msg_id, "⚠️ شحن المحفظة الإلكترونية متاح لمحافظ الجنيه المصري في المحادثة الخاصة فقط."); return
+        edit(chat_id, msg_id, "💳 <b>اختر المحفظة الإلكترونية</b>\\nاختر المحفظة اللي هتحوّل منها:", [
+            [{"text":"📱 Vodafone Cash","callback_data":"topup_vod"}],
+            [{"text":"📱 Etisalat Cash","callback_data":"topup_ets"}],
+            [{"text":"❌ إلغاء","callback_data":"sha7nawy_cancel"}],
+        ])
+    elif data=="sha7nawy_cancel":
+        clear_state(uid)
+        edit(chat_id, msg_id, "❌ تم إلغاء طلب الشحن. لم يتم إنشاء أي عملية دفع.")
     elif data=="admin_sell":
         if not redis or REDIS_DOWN:
             edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة، لا يمكن مراجعة طلبات البيع بأمان."); return
