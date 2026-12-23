@@ -32,7 +32,7 @@ The Pay history endpoint currently returns at most 100 records per request. If t
 ## Important operational notes
 
 - The bot expects the real transaction record to expose `orderId`, as confirmed against the account's prior successful response. If the live response no longer contains that field, the payment is not credited.
-- Binance Pay history documents `receiverInfo` (including `accountId` and/or `binanceId`), `transactionTime`, `amount`, `currency`, and `fundsDetail`. The validator supports the direct USDT amount/currency or one unambiguous USDT entry in `fundsDetail`.
+- Binance Pay history documents `receiverInfo` (including `accountId` and/or `binanceId`), `transactionTime`, `amount`, `currency`, and `fundsDetail`. The validator requires the transaction's own `currency` to be USDT and matches its direct `amount`; a different asset is rejected even if `fundsDetail` mentions USDT.
 - No transfer, withdrawal, trade, or test payment is initiated by this integration.
 - The existing Vodafone Cash and Etisalat Cash manual top-up workflows remain unchanged.
 - This integration does not change Telegram webhook routes or authentication.
