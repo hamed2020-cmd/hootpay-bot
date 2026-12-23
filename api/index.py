@@ -243,6 +243,7 @@ if not user_raw then return -3 end
 local user = cjson.decode(user_raw)
 if user.country_confirmed ~= true
     or tostring(user.wallet_currency or '') ~= tostring(pending.wallet_currency or '')
+    or tostring(user.country_code or '') ~= tostring(pending.country_code or '')
     or (user.wallet_currency_migration_required == true) then return -4 end
 local credit = tonumber(pending.credit_amount) or 0
 if credit <= 0 or credit ~= credit or credit == math.huge then return -5 end
@@ -316,9 +317,12 @@ def create_binance_topup_request(uid, wallet_amount):
         return False, "fx_unavailable", None
     now_ms = int(time.time() * 1000)
     request_id = uuid.uuid4().hex
+    user_snapshot = get_user(uid)
+    country_code = str(user_snapshot.get("country_code") or "").upper()
     pending = {
         "request_id": request_id,
         "uid": str(uid),
+        "country_code": country_code,
         "wallet_currency": currency,
         "credit_amount": format(credit, ".2f"),
         "expected_amount": format(usdt, ".2f"),
@@ -511,7 +515,16 @@ def handle_binance_topup_amount(uid, chat_id, text):
         screen_send(chat_id, localize_telegram_payload(uid, messages.get(error, "⚠️ تعذر إنشاء طلب الدفع.")))
         return
     if not send_binance_payment_qr(chat_id, pending):
-        screen_send(chat_id, "⚠️ تعذر عرض QR الخاص بـ Binance حاليًا. طلب الدفع ما زال محفوظًا؛ حاول مرة أخرى أو تواصل مع الدعم.")
+        try:
+            redis.eval(
+                BINANCE_TOPUP_EXPIRE_LUA,
+                keys=[_binance_pending_key(uid), f"hootpay:state:{uid}"],
+                args=[str(pending["request_id"])],
+            )
+        except Exception:
+            print("BINANCE QR FAILURE CLEANUP FAILED")
+        clear_state(uid)
+        screen_send(chat_id, "⚠️ تعذر عرض QR الخاص بـ Binance حاليًا. لم يتم الاحتفاظ بطلب دفع غير قابل للاستخدام؛ حاول مرة أخرى لاحقًا.")
         return
     wallet_currency = str(pending["wallet_currency"])
     save_state(uid, {"step": "binance_topup_order_id", "payment_request_id": pending["request_id"]})
