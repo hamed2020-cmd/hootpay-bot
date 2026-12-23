@@ -43,6 +43,8 @@ class BinancePayClient:
         self.api_key = (api_key if api_key is not None else os.getenv("BINANCE_API_KEY", "")).strip()
         self.api_secret = (api_secret if api_secret is not None else os.getenv("BINANCE_API_SECRET", "")).strip()
         self.session = session or requests.Session()
+        if session is None:
+            self.session.trust_env = False  # Never inherit proxy settings for Binance calls.
         self.timeout = timeout
         self.base_url = base_url.rstrip("/")
         self.clock = clock or (lambda: int(time.time() * 1000))
