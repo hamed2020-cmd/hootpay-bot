@@ -172,6 +172,12 @@ def run_binance_readonly_check():
         "count": None,
         "error": None,
     }
+    if getattr(client, "credentials_error", None) == "database":
+        report["error"] = "Credential storage is temporarily unavailable; retry when Redis is healthy."
+        return report
+    if getattr(client, "credentials_error", None):
+        report["error"] = "Saved Binance credentials could not be decrypted; check the encryption configuration."
+        return report
     if not (key_present and secret_present):
         report["error"] = "Missing BINANCE_API_KEY or BINANCE_API_SECRET."
         return report
@@ -294,7 +300,10 @@ def create_binance_topup_request(uid, wallet_amount):
         return False, "database", None
     if not BINANCE_PAY_RECIPIENT_ID:
         return False, "recipient_not_configured", None
-    if not build_binance_pay_client().configured:
+    binance_client = build_binance_pay_client()
+    if binance_client.credentials_error == "database":
+        return False, "database", None
+    if binance_client.credentials_error or not binance_client.configured:
         return False, "api_not_configured", None
     currency = get_user_currency(uid)
     if currency not in ("EGP", "USD"):
@@ -394,7 +403,9 @@ def verify_and_credit_binance_topup(uid, order_id):
         return "rate_limited"
 
     client = build_binance_pay_client()
-    if not client.configured:
+    if client.credentials_error == "database":
+        return "database"
+    if client.credentials_error or not client.configured:
         return "api_not_configured"
     try:
         result = client.get_pay_transactions(
@@ -736,15 +747,48 @@ def save_binance_api_secret(value):
     return _save_binance_credential("hootpay:settings:binance_api_secret_enc", value)
 
 
-def load_binance_api_credentials():
-    """Return stored admin credentials; legacy env fallback only when none are stored."""
+def load_binance_api_credentials_status():
+    """Load Binance credentials without confusing Redis/decryption failures with missing keys."""
     if not redis or REDIS_DOWN:
-        return "", ""
-    stored_key = _load_binance_credential("hootpay:settings:binance_api_key_enc")
-    stored_secret = _load_binance_credential("hootpay:settings:binance_api_secret_enc")
-    if stored_key is not None or stored_secret is not None:
-        return stored_key or "", stored_secret or ""
-    return os.getenv("BINANCE_API_KEY", "").strip(), os.getenv("BINANCE_API_SECRET", "").strip()
+        return "", "", "database"
+    try:
+        encrypted_key = redis.get("hootpay:settings:binance_api_key_enc")
+        encrypted_secret = redis.get("hootpay:settings:binance_api_secret_enc")
+    except Exception:
+        print("BINANCE CREDENTIAL STORE READ FAILED")
+        return "", "", "database"
+
+    # Admin-stored values always take precedence. If they exist but cannot be
+    # decrypted, fail closed; never silently fall back to unrelated env values.
+    if encrypted_key is not None or encrypted_secret is not None:
+        cipher = binance_fernet()
+        if cipher is None:
+            return "", "", "credentials_invalid"
+        try:
+            def decrypt(value):
+                if value is None:
+                    return ""
+                if isinstance(value, bytes):
+                    value = value.decode("ascii")
+                return cipher.decrypt(value.encode("ascii")).decode("utf-8").strip()
+            return decrypt(encrypted_key), decrypt(encrypted_secret), None
+        except (InvalidToken, UnicodeError, ValueError, TypeError):
+            print("BINANCE CREDENTIAL DECRYPTION FAILED")
+            return "", "", "credentials_invalid"
+        except Exception:
+            print("BINANCE CREDENTIAL DECRYPTION FAILED")
+            return "", "", "credentials_invalid"
+
+    return (
+        os.getenv("BINANCE_API_KEY", "").strip(),
+        os.getenv("BINANCE_API_SECRET", "").strip(),
+        None,
+    )
+
+
+def load_binance_api_credentials():
+    api_key, api_secret, _error = load_binance_api_credentials_status()
+    return api_key, api_secret
 
 
 def delete_binance_api_credentials():
@@ -761,8 +805,10 @@ def delete_binance_api_credentials():
 
 
 def build_binance_pay_client():
-    api_key, api_secret = load_binance_api_credentials()
-    return BinancePayClient(api_key=api_key, api_secret=api_secret)
+    api_key, api_secret, credentials_error = load_binance_api_credentials_status()
+    client = BinancePayClient(api_key=api_key, api_secret=api_secret)
+    client.credentials_error = credentials_error
+    return client
 
 
 def sha7nawy_fernet():
