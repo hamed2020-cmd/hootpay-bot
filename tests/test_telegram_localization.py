@@ -259,6 +259,14 @@ class TelegramLocalizationTests(unittest.TestCase):
         self.assertNotEqual(category, "provider_938E9045842D")
         self.assertEqual(bot.boompay_category_labels(snapshot, overrides)[category], "الحسابات الإعلانية")
 
+    def test_arabic_category_source_name_is_shown_instead_of_hash_key(self):
+        item = {"provider_id": "p-1", "name": "الحسابات الإعلانية", "category_name": "938E9045842D"}
+        snapshot = {"products": [item]}
+        labels = bot.boompay_category_labels(snapshot, {})
+        category = bot.boompay_product_category(item, {})
+        self.assertEqual(labels[category], "الحسابات الإعلانية")
+        self.assertNotIn("938E9045842D", labels[category])
+
     def test_boompay_category_name_skips_opaque_hex_ids_and_uses_human_label(self):
         item = {
             "category_name": "938E9045842D",
