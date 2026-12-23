@@ -7,6 +7,7 @@ from flask import Flask, request, jsonify, make_response, g
 from cryptography.fernet import Fernet, InvalidToken
 from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured, BoomPayUncertainResult, BoomPayConflict, extract_product_list, normalize_product, extract_balance_usd, provider_idempotency_key, customer_input_fields, extract_order, classify_order_status, build_order_payload, fetch_usd_egp_rate
 import ai_support
+from binance_pay_client import BinancePayClient, BinancePayError, BinancePayNotConfigured
 app = Flask(__name__)
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMIN_ID = os.environ.get("ADMIN_ID", "")
@@ -38,6 +39,150 @@ except:
 
 def is_admin(uid):
     return str(ADMIN_ID) != "" and str(uid) == str(ADMIN_ID)
+
+
+def _private_admin_chat(uid, chat_id, chat_type):
+    return is_admin(uid) and str(chat_type) == "private" and str(chat_id) == str(uid)
+
+
+def collect_runtime_network_diagnostics():
+    """Read the actual function egress IP and enrich it from independent geo sources."""
+    result = {
+        "vercel_env": os.getenv("VERCEL_ENV") or "not_set",
+        "vercel_region": os.getenv("VERCEL_REGION") or "not_set",
+        "vercel_url": os.getenv("VERCEL_URL") or "not_set",
+        "ip": None,
+        "geo": [],
+        "notes": [],
+    }
+    session = requests.Session()
+    session.trust_env = False  # Do not inherit proxy settings for this diagnostic.
+    try:
+        response = session.get("https://api.ipify.org?format=json", timeout=(3, 6))
+        if response.status_code == 429:
+            result["notes"].append("IP source ipify: HTTP 429")
+        elif response.ok:
+            payload = response.json()
+            candidate = payload.get("ip") if isinstance(payload, dict) else None
+            try:
+                result["ip"] = str(ipaddress.ip_address(candidate))
+            except ValueError:
+                result["notes"].append("IP source ipify returned an invalid address")
+        else:
+            result["notes"].append("IP source ipify: HTTP " + str(response.status_code))
+    except Exception as exc:
+        result["notes"].append("IP source ipify: " + type(exc).__name__)
+
+    if not result["ip"]:
+        result["notes"].append("External IP could not be determined; geolocation was skipped")
+        return result
+
+    providers = (
+        ("ipapi.co", f"https://ipapi.co/{result['ip']}/json/"),
+        ("ipwho.is", f"https://ipwho.is/{result['ip']}"),
+    )
+    for source, url in providers:
+        try:
+            response = session.get(url, timeout=(3, 6))
+            if response.status_code == 429:
+                result["notes"].append(source + ": HTTP 429 (rate limited)")
+                continue
+            if not response.ok:
+                result["notes"].append(source + ": HTTP " + str(response.status_code))
+                continue
+            payload = response.json()
+            if not isinstance(payload, dict):
+                continue
+            if source == "ipwho.is" and payload.get("success") is False:
+                result["notes"].append(source + ": lookup unsuccessful")
+                continue
+            country = payload.get("country_name") or payload.get("country")
+            city = payload.get("city")
+            isp = payload.get("org") or payload.get("isp")
+            if country or city or isp:
+                result["geo"].append({
+                    "source": source,
+                    "country": str(country or "unknown")[:80],
+                    "city": str(city or "unknown")[:80],
+                    "isp": str(isp or "unknown")[:120],
+                })
+        except Exception as exc:
+            result["notes"].append(source + ": " + type(exc).__name__)
+    return result
+
+
+def format_netcheck_report():
+    data = collect_runtime_network_diagnostics()
+    lines = [
+        "🌐 <b>Vercel network diagnostics</b>",
+        "VERCEL_ENV: <code>" + esc(data["vercel_env"]) + "</code>",
+        "VERCEL_REGION: <code>" + esc(data["vercel_region"]) + "</code>",
+        "VERCEL_URL: <code>" + esc(data["vercel_url"]) + "</code>",
+        "External IP: <code>" + esc(data["ip"] or "unavailable") + "</code>",
+    ]
+    if data["geo"]:
+        for item in data["geo"]:
+            lines.append(
+                "<b>" + esc(item["source"]) + "</b>: "
+                + esc(item["country"]) + " / " + esc(item["city"])
+                + " — ISP: " + esc(item["isp"])
+            )
+    else:
+        lines.append("Geolocation: unavailable from the available sources.")
+    if data["notes"]:
+        lines.append("Notes: " + esc("; ".join(data["notes"])[:700]))
+    lines.append("Location providers report estimates; they do not establish Binance eligibility.")
+    return "\\n".join(lines)
+
+
+def run_binance_readonly_check():
+    client = BinancePayClient()
+    key_present = bool(client.api_key)
+    secret_present = bool(client.api_secret)
+    report = {
+        "key_present": key_present,
+        "secret_present": secret_present,
+        "connected": False,
+        "count": None,
+        "error": None,
+    }
+    if not (key_present and secret_present):
+        report["error"] = "Missing BINANCE_API_KEY or BINANCE_API_SECRET."
+        return report
+    now_ms = int(time.time() * 1000)
+    try:
+        result = client.get_pay_transactions(
+            start_time=now_ms - (24 * 60 * 60 * 1000),
+            end_time=now_ms,
+            limit=100,
+            recv_window=5000,
+        )
+        report["connected"] = True
+        report["count"] = result["count"]
+    except BinancePayNotConfigured:
+        report["error"] = "Binance credentials are not configured."
+    except BinancePayError as exc:
+        report["error"] = str(exc)[:300]
+    except Exception as exc:
+        report["error"] = "Unexpected diagnostic failure: " + type(exc).__name__
+    return report
+
+
+def format_binancecheck_report():
+    result = run_binance_readonly_check()
+    lines = [
+        "🔎 <b>Binance Pay read-only connection check</b>",
+        "BINANCE_API_KEY: " + ("present" if result["key_present"] else "missing"),
+        "BINANCE_API_SECRET: " + ("present" if result["secret_present"] else "missing"),
+        "Connection: " + ("successful" if result["connected"] else "not successful"),
+    ]
+    if result["connected"]:
+        lines.append("Transactions returned in last 24 hours: " + str(result["count"]))
+        lines.append("This verifies API access only; it does not verify or credit a payment.")
+    elif result["error"]:
+        lines.append("Diagnostic: " + esc(result["error"]))
+    return "\\n".join(lines)
+
 
 def boompay_fernet():
     # BoomPay encryption is deliberately isolated from Telegram webhook auth.
@@ -8749,6 +8894,18 @@ def handle(upd):
             screen_send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>", force_new=True); clear_state(uid)
         elif not is_country_confirmed(uid):
             send_country_prompt(chat_id)
+        elif text.split()[0].split("@")[0] == "/netcheck":
+            ai_support.end_session(redis, uid)
+            if not _private_admin_chat(uid, chat_id, m.get("chat", {}).get("type", "")):
+                send(chat_id, "🔒 الأمر متاح للمدير في المحادثة الخاصة فقط.")
+            else:
+                send(chat_id, format_netcheck_report())
+        elif text.split()[0].split("@")[0] == "/binancecheck":
+            ai_support.end_session(redis, uid)
+            if not _private_admin_chat(uid, chat_id, m.get("chat", {}).get("type", "")):
+                send(chat_id, "🔒 الأمر متاح للمدير في المحادثة الخاصة فقط.")
+            else:
+                send(chat_id, format_binancecheck_report())
         elif text.startswith("/wipe"):
             ai_support.end_session(redis, uid)
             if is_admin(uid):
