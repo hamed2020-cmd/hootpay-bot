@@ -862,11 +862,27 @@ def _sha7nawy_used_key(reference):
     return "hootpay:sha7nawy:used:" + hashlib.sha256(str(reference).encode("utf-8")).hexdigest()
 
 
+def sha7nawy_quote(wallet_amount):
+    """Customer pays 2% above the requested wallet credit; only the 1% fee is itemized."""
+    amount = sha7nawy_normalize_amount(wallet_amount)
+    base = Decimal(amount)
+    displayed_fee = (base * Decimal("0.01")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    total_before_rounding = base * Decimal("1.02")
+    # Provider accepts integer EGP only. Round the final payable amount upward to a whole pound.
+    payable = int(total_before_rounding.to_integral_value(rounding=ROUND_UP))
+    return {
+        "wallet_amount": amount,
+        "displayed_fee": displayed_fee,
+        "total_before_rounding": total_before_rounding,
+        "payable_amount": payable,
+    }
+
+
 def create_sha7nawy_payment(uid, method, amount, phone):
     if not redis or REDIS_DOWN:
         return False, "database", None
     try:
-        amount = sha7nawy_normalize_amount(amount)
+        quote = sha7nawy_quote(amount)
         phone = sha7nawy_normalize_phone(phone)
     except ValueError as exc:
         return False, str(exc), None
@@ -878,16 +894,23 @@ def create_sha7nawy_payment(uid, method, amount, phone):
     webhook_url = "https://hootpay-bot.vercel.app/api/webhooks/sha7nawy"
     try:
         response = build_sha7nawy_client().create_payment(
-            order_id=order_id, number=phone, amount=amount, method=method,
+            order_id=order_id, number=phone, amount=quote["payable_amount"], method=method,
             webhook_url=webhook_url, user_id=uid,
         )
         data = response.get("data") if isinstance(response.get("data"), dict) else {}
         reference = str(data.get("reference") or "").strip()
         if not reference or str(data.get("order_id") or order_id) != order_id:
             return False, "invalid_provider_response", None
+        provider_amount = data.get("amount", quote["payable_amount"])
+        if sha7nawy_normalize_amount(provider_amount) != quote["payable_amount"]:
+            return False, "provider_amount_mismatch", None
         pending = {
             "reference": reference, "order_id": order_id, "uid": str(uid),
-            "amount": amount, "currency": "EGP", "method": method,
+            "amount": quote["wallet_amount"], "wallet_amount": quote["wallet_amount"],
+            "payable_amount": quote["payable_amount"],
+            "displayed_fee": str(quote["displayed_fee"]),
+            "total_before_rounding": str(quote["total_before_rounding"]),
+            "currency": "EGP", "method": method,
             "number": phone, "status": "pending", "created_at": int(time.time()),
         }
         redis.set(_sha7nawy_pending_key(reference), json.dumps(pending, ensure_ascii=False), ex=2592000)
@@ -941,7 +964,7 @@ def sha7nawy_webhook():
         return jsonify({"ok": False, "error": "unknown_reference"}), 404
     expected = {
         "order_id": str(pending.get("order_id")),
-        "amount": int(pending.get("amount") or 0),
+        "amount": int(pending.get("payable_amount") or pending.get("amount") or 0),
         "currency": "EGP",
         "method": str(pending.get("method")),
         "number": str(pending.get("number")),
@@ -955,9 +978,19 @@ def sha7nawy_webhook():
     )
     if not all(checks):
         return jsonify({"ok": False, "error": "payment_mismatch"}), 409
-    if event == "transaction.rejected" or str(data.get("status") or "").lower() in ("rejected", "failed"):
+    if event == "transaction.rejected" or str(data.get("status") or "").lower() in ("rejected", "failed", "expired", "cancelled"):
         pending["status"] = "rejected"
+        pending["rejection_reason"] = str(data.get("reason") or data.get("message") or data.get("failure_reason") or "رفض مزود المحفظة العملية")[:300]
         redis.set(_sha7nawy_pending_key(reference), json.dumps(pending, ensure_ascii=False), ex=2592000)
+        try:
+            reason = pending["rejection_reason"]
+            send(pending["uid"],
+                 "❌ <b>مزود المحفظة رفض العملية. لم يتم إضافة أي رصيد.</b>\\n\\n"
+                 + "📌 سبب الرفض: " + esc(reason) + "\\n"
+                 + "تواصل مع الدعم لو أنت متأكد إنك دفعت.\\n"
+                 + "المرجع: <code>" + esc(reference) + "</code>")
+        except Exception:
+            pass
         return jsonify({"ok": True, "rejected": True}), 200
     if event != "transaction.completed" or str(data.get("status") or "").lower() != "completed":
         return jsonify({"ok": True, "ignored": True}), 200
@@ -6172,11 +6205,19 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ يجب تأكيد الدولة والعملة قبل الشحن."); return
         topup_kb = []
         if wallet_currency == "EGP":
-            topup_kb.append([{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}])
+            topup_kb.append([{"text":"💳 محفظة إلكترونية","callback_data":"topup_wallet"}])
         if BINANCE_PAY_RECIPIENT_ID:
-            topup_kb.append([{"text":"🟡 Binance Pay","callback_data":"topup_binance"}])
-        title = "➕ <b>شحن رصيد بالجنيه المصري</b>" if wallet_currency == "EGP" else "➕ <b>شحن رصيد بالدولار الأمريكي</b>"
+            topup_kb.append([{"text":"🟡 Binance","callback_data":"topup_binance"}])
+        title = "➕ <b>طلب شحن الرصيد</b>" if wallet_currency == "EGP" else "➕ <b>Top up balance</b>"
         edit(chat_id, msg_id, title, topup_kb)
+    elif data=="topup_wallet":
+        if chat_type != "private" or get_user_currency(uid) != "EGP":
+            edit(chat_id, msg_id, "⚠️ شحن المحفظة الإلكترونية متاح لمحافظ الجنيه المصري في المحادثة الخاصة فقط."); return
+        edit(chat_id, msg_id, "💳 <b>اختر المحفظة الإلكترونية</b>\\nاختر المحفظة اللي هتحوّل منها:", [
+            [{"text":"📱 Vodafone Cash","callback_data":"topup_vod"}],
+            [{"text":"📱 Etisalat Cash","callback_data":"topup_ets"}],
+            [{"text":"❌ إلغاء","callback_data":"sha7nawy_cancel"}],
+        ])
     elif data=="topup_binance":
         if chat_type != "private":
             edit(chat_id, msg_id, "🔒 شحن Binance Pay متاح في المحادثة الخاصة فقط."); return
@@ -6206,7 +6247,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         method = "vf_cash" if data == "topup_vod" else "et_cash"
         label = "فودافون كاش" if method == "vf_cash" else "اتصالات كاش"
         save_state(uid, {"step":"sha7nawy_amount", "method":method})
-        edit(chat_id, msg_id, "💳 <b>شحن عبر شحناوي جيت</b>\\n\\nالوسيلة: " + label + "\\nاكتب مبلغ الشحن بالجنيه المصري (من 5 إلى 10,000 جنيه، رقم صحيح بدون كسور).")
+        edit(chat_id, msg_id, "💳 <b>شحن عبر " + label + "</b>\\n\\nاكتب قيمة الرصيد اللي عاوز تضيفه بالجنيه المصري (من 5 إلى 10,000 جنيه).\\n\\nاكتب cancel للإلغاء.", [[{"text":"❌ إلغاء","callback_data":"sha7nawy_cancel"}]])
     elif data=="menu_sell":
         if not can_user_sell(uid) or not get_user_currency(uid):
             scope_message = "🇪🇬 خدمة بيع الحسابات متاحة للمصريين فقط حاليًا." if get_marketplace_selling_scope() == 'egypt_only' else "⚠️ لازم تأكد دولة حسابك قبل استخدام البيع."
@@ -6220,6 +6261,9 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if not can_access_withdrawal(uid): edit(chat_id, msg_id, "🇪🇬 السحب متاح للمصريين فقط حسب إعدادات الإدارة الحالية."); return
         if get_user_currency(uid) != "EGP": edit(chat_id, msg_id, "🌍 زر السحب متاح حسب إعدادات الإدارة، لكن السحب بالدولار غير مدعوم حاليًا. وسائل السحب المتاحة حاليًا فودافون كاش واتصالات كاش بالجنيه المصري."); return
         save_state(uid, {"step":"withdraw_amount"}); edit(chat_id, msg_id, "🏧 <b>اكتب مبلغ السحب بالجنيه:</b>\n\nالحد الأدنى للسحب 100 جنيه، ومبلغ السحب يكون بمضاعفات 100 فقط: 100 أو 200 أو 300 أو 400 وهكذا. لو رصيدك 150 جنيه تقدر تسحب 100 فقط ويتبقى 50 في رصيدك.")
+    elif data=="sha7nawy_cancel":
+        clear_state(uid)
+        edit(chat_id, msg_id, "❌ تم إلغاء طلب الشحن. لم يتم إنشاء أي عملية دفع.")
     elif data=="admin_sell":
         if not redis or REDIS_DOWN:
             edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة، لا يمكن مراجعة طلبات البيع بأمان."); return
@@ -6431,6 +6475,10 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         save_state(uid, {"step":"withdraw_amount"}); send(chat_id, "🏧 اكتب المبلغ:"); return
     if text in ("🆘 الدعم","الدعم"): send(chat_id, f"🆘 الدعم: {SUPPORT}"); return
     st=get_state(uid); step=st.get("step")
+    if step in ("sha7nawy_amount", "sha7nawy_phone") and text.strip().lower() in ("cancel", "/cancel", "الغاء", "إلغاء"):
+        clear_state(uid)
+        screen_send(chat_id, "❌ تم إلغاء طلب الشحن. لم يتم إنشاء أي عملية دفع.")
+        return
     if step in ("sell_username","sell_password","sell_recovery") and message_id:
         telegram_delete_message(chat_id,message_id)
     if step and step.startswith("sell_") and st.get("_seller_credentials_error"):
@@ -11468,10 +11516,10 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     if text in ("➕ شحن","شحن"):
         if get_user_currency(uid) != "EGP":
             screen_send(chat_id, "🌍 وسائل الشحن بالدولار غير متاحة حاليًا. لن يتم عرض وسائل دفع مصرية لحسابك."); return
-        topup_kb = [[{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}]]
+        topup_kb = [[{"text":"💳 محفظة إلكترونية","callback_data":"topup_wallet"}]]
         if BINANCE_PAY_RECIPIENT_ID:
-            topup_kb.append([{"text":"🟡 Binance Pay","callback_data":"topup_binance"}])
-        screen_send(chat_id, "➕ <b>شحن رصيد بالجنيه المصري</b>", topup_kb); return
+            topup_kb.append([{"text":"🟡 Binance","callback_data":"topup_binance"}])
+        screen_send(chat_id, "➕ <b>طلب شحن الرصيد</b>", topup_kb); return
     if text in ("🏧 سحب","سحب"):
         if not can_access_withdrawal(uid): screen_send(chat_id, "🇪🇬 السحب متاح للمصريين فقط حسب إعدادات الإدارة الحالية."); return
         if get_user_currency(uid) != "EGP": screen_send(chat_id, "🌍 زر السحب متاح حسب إعدادات الإدارة، لكن السحب بالدولار غير مدعوم حاليًا. وسائل السحب المتاحة حاليًا فودافون كاش واتصالات كاش بالجنيه المصري."); return
@@ -11811,13 +11859,26 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         if chat_type != "private" or get_user_currency(uid) != "EGP":
             clear_state(uid); screen_send(chat_id, "⚠️ شحن شحناوي متاح للمحافظ المصرية في المحادثة الخاصة فقط."); return
         try:
-            amount = sha7nawy_normalize_amount(text.strip())
+            quote = sha7nawy_quote(text.strip())
         except ValueError:
             screen_send(chat_id, "❌ المبلغ لازم يكون رقمًا صحيحًا من 5 إلى 10,000 جنيه بدون كسور. حاول مرة أخرى."); return
-        st["amount"] = amount
+        st["amount"] = quote["wallet_amount"]
         st["step"] = "sha7nawy_phone"
         save_state(uid, st)
-        screen_send(chat_id, "📱 ابعت رقم المحفظة اللي هتدفع منها (11 رقم ويبدأ بـ 010 أو 011 أو 012 أو 015).")
+        label = "فودافون كاش" if st.get("method") == "vf_cash" else "اتصالات كاش"
+        review = (
+            "💳 <b>مراجعة شحن المحفظة الإلكترونية</b>\\n\\n"
+            + "قيمة الشحن: <b>" + esc(format_currency_amount(quote["wallet_amount"], "EGP")) + "</b>\\n"
+            + "قيمة الشحن بالجنيه: " + str(quote["wallet_amount"]) + " EGP\\n"
+            + "رسوم الشحن: 1.00% = " + esc(format_currency_amount(quote["displayed_fee"], "EGP")) + "\\n"
+            + "الإجمالي قبل التقريب: " + esc(format_currency_amount(quote["total_before_rounding"], "EGP")) + "\\n\\n"
+            + "➡️ <b>المبلغ النهائي للتحويل: " + esc(format_currency_amount(quote["payable_amount"], "EGP")) + "</b>\\n"
+            + "المحفظة: " + label + "\\n\\n"
+            + "⏱️ <b>تأكيد الدفع:</b> افتح إشعار المحفظة ووافق فورًا خلال المهلة التي تحددها البوابة.\\n"
+            + "⚠️ مهم: حوّل المبلغ الظاهر فوق بالضبط. أي مبلغ مختلف قد يحتاج مراجعة يدوية.\\n\\n"
+            + "📱 اكتب رقم المحفظة اللي هتحوّل منها:"
+        )
+        screen_send(chat_id, review, [[{"text":"❌ إلغاء","callback_data":"sha7nawy_cancel"}]])
         return
     if step == "sha7nawy_phone":
         if chat_type != "private" or get_user_currency(uid) != "EGP":
@@ -11833,13 +11894,12 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         clear_state(uid)
         label = "فودافون كاش" if pending["method"] == "vf_cash" else "اتصالات كاش"
         screen_send(chat_id,
-            "💳 <b>طلب دفع شحناوي اتعمل بنجاح</b>\\n\\n"
-            + "الوسيلة: " + label + "\\n"
-            + "رقم المحفظة: <code>" + esc(pending["number"]) + "</code>\\n"
-            + "المبلغ: <b>" + esc(format_currency_amount(pending["amount"], "EGP")) + "</b>\\n"
-            + "رقم الطلب: <code>" + esc(pending["order_id"]) + "</code>\\n"
-            + "مرجع البوابة: <code>" + esc(pending["reference"]) + "</code>\\n\\n"
-            + "افتح إشعار المحفظة واتبع تعليمات التأكيد. الرصيد هيتضاف تلقائيًا بعد تأكيد البوابة.")
+            "✅ <b>تم إنشاء طلب شحن محفظة إلكترونية</b>\\n"
+            + "المرجع: <code>" + esc(pending["reference"]) + "</code>\\n"
+            + "المحفظة: " + label + "\\n"
+            + "المبلغ المطلوب بالضبط: <b>" + esc(format_currency_amount(pending["payable_amount"], "EGP")) + "</b>\\n\\n"
+            + "حوّل المبلغ من رقم المحفظة اللي كتبته. البوت بيتابع العملية تلقائيًا وهيضيف رصيد الشحن بعد التأكيد.\\n"
+            + "متحوّلش مرة تانية بنفس الطلب.")
         return
     if step=="binance_topup_amount":
         if chat_type != "private" or get_user_currency(uid) not in ("EGP", "USD"):
