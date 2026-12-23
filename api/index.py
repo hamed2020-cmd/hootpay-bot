@@ -1028,6 +1028,7 @@ UI_TRANSLATIONS = {
 "⬅ لوحة الأدمن":{"en":"⬅ Admin panel","fr":"⬅ Panneau admin","de":"⬅ Adminbereich","es":"⬅ Panel de administración","tr":"⬅ Yönetici paneli","pt":"⬅ Painel admin","ru":"⬅ Панель администратора"},
 "⬅ القائمة الرئيسية":{"en":"⬅ Main menu","fr":"⬅ Menu principal","de":"⬅ Hauptmenü","es":"⬅ Menú principal","tr":"⬅ Ana menü","pt":"⬅ Menu principal","ru":"⬅ Главное меню"},
 "⬅️ رجوع للقسم":{"en":"⬅️ Back to category","fr":"⬅️ Retour à la catégorie","de":"⬅️ Zurück zur Kategorie","es":"⬅️ Volver a la categoría","tr":"⬅️ Kategoriye dön","pt":"⬅️ Voltar à categoria","ru":"⬅️ Назад к категории"},
+"💎 الحسابات الإعلانية":{"en":"💎 Advertising accounts","fr":"💎 Comptes publicitaires","de":"💎 Werbekonten","es":"💎 Cuentas publicitarias","tr":"💎 Reklam hesapları","pt":"💎 Contas de anúncios","ru":"💎 Рекламные аккаунты"},
 "📂 الأقسام":{"en":"📂 Categories","fr":"📂 Catégories","de":"📂 Kategorien","es":"📂 Categorías","tr":"📂 Kategoriler","pt":"📂 Categorias","ru":"📂 Категории"},
 "المنتجات المتاحة:": {"en":"Available products:","fr":"Produits disponibles :","de":"Verfügbare Produkte:","es":"Productos disponibles:","tr":"Mevcut ürünler:","pt":"Produtos disponíveis:","ru":"Доступные товары:"},
 "الصفحة:": {"en":"Page:","fr":"Page :","de":"Seite:","es":"Página:","tr":"Sayfa:","pt":"Página:","ru":"Страница:"},
@@ -3968,7 +3969,7 @@ def safe_boompay_category_label(snapshot, category, overrides=None, viewer_uid=N
         label = label.strip() if isinstance(label, str) else "📦 خدمات أخرى"
     # Category titles are provider-derived content too; localize them just like
     # product names, both in the category keyboard and the category page header.
-    return localize_boompay_content(viewer_uid, label) if viewer_uid is not None else label
+    return localize_telegram_payload(viewer_uid, label) if viewer_uid is not None else label
 
 def cats_kb(viewer_uid=None):
     prods=[p for p in get_products() if not p.get("seller")]; cats=[]
