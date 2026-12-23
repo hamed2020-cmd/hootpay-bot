@@ -57,6 +57,10 @@ class BinancePayClientTests(unittest.TestCase):
         self.assertEqual(result["count"], 1)
         self.assertEqual(result["records"][0]["transactionId"], "tx-1")
 
+    def test_default_session_does_not_use_environment_proxy_settings(self):
+        client = BinancePayClient(api_key="key", api_secret="secret")
+        self.assertFalse(client.session.trust_env)
+
     def test_missing_credentials_fail_closed(self):
         client = BinancePayClient(api_key="", api_secret="")
         with self.assertRaises(BinancePayNotConfigured):
