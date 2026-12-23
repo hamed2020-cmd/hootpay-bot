@@ -5,7 +5,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from binance_pay_client import (
     BinancePayClient, BinancePayError, BinancePayNotConfigured,
-    MAX_HISTORY_WINDOW_MS,
+    MAX_HISTORY_WINDOW_MS, validate_pay_transaction,
 )
 
 
@@ -56,6 +56,79 @@ class BinancePayClientTests(unittest.TestCase):
         self.assertEqual(query["limit"], ["25"])
         self.assertEqual(result["count"], 1)
         self.assertEqual(result["records"][0]["transactionId"], "tx-1")
+
+    def test_order_id_amount_currency_recipient_and_time_must_all_match(self):
+        now = 1700000100000
+        record = {
+            "orderId": "pay-order-12345",
+            "transactionId": "not-the-order-id",
+            "transactionTime": now - 1000,
+            "amount": "2.50",
+            "currency": "USDT",
+            "receiverInfo": {"accountId": "99887766", "binanceId": "123456"},
+        }
+        valid, reason = validate_pay_transaction(
+            record, order_id="pay-order-12345", expected_amount="2.50",
+            expected_currency="USDT", recipient_id="99887766",
+            created_at_ms=now - 60000, now_ms=now,
+        )
+        self.assertTrue(valid)
+        self.assertEqual(reason, "verified")
+
+    def test_transaction_id_is_never_accepted_as_order_id(self):
+        now = 1700000100000
+        record = {
+            "transactionId": "pay-order-12345",
+            "transactionTime": now - 1000,
+            "amount": "2.50", "currency": "USDT",
+            "receiverInfo": {"accountId": "99887766"},
+        }
+        valid, reason = validate_pay_transaction(
+            record, order_id="pay-order-12345", expected_amount="2.50",
+            expected_currency="USDT", recipient_id="99887766",
+            created_at_ms=now - 60000, now_ms=now,
+        )
+        self.assertFalse(valid)
+        self.assertEqual(reason, "order_id_mismatch")
+
+    def test_rejects_wrong_amount_currency_recipient_and_explicit_failed_status(self):
+        now = 1700000100000
+        base = {
+            "orderId": "pay-order-12345", "transactionTime": now - 1000,
+            "amount": "2.50", "currency": "USDT",
+            "receiverInfo": {"accountId": "99887766"},
+        }
+        kwargs = dict(order_id="pay-order-12345", expected_amount="2.50",
+                      expected_currency="USDT", recipient_id="99887766",
+                      created_at_ms=now - 60000, now_ms=now)
+        for mutate, expected_reason in (
+            ({"amount": "2.49"}, "amount_mismatch"),
+            ({"currency": "BNB"}, "currency_mismatch"),
+            ({"receiverInfo": {"accountId": "111"}}, "recipient_mismatch"),
+            ({"status": "FAILED"}, "transaction_not_successful"),
+            ({"transactionTime": now - 1200000}, "transaction_time_out_of_range"),
+        ):
+            record = dict(base)
+            record.update(mutate)
+            valid, reason = validate_pay_transaction(record, **kwargs)
+            self.assertFalse(valid)
+            self.assertEqual(reason, expected_reason)
+
+    def test_uses_usdt_funds_detail_only_when_primary_currency_is_not_usdt(self):
+        now = 1700000100000
+        record = {
+            "orderId": "pay-order-12345", "transactionTime": now - 1000,
+            "amount": "0.01", "currency": "BNB",
+            "fundsDetail": [{"currency": "USDT", "amount": "2.50"}],
+            "receiverInfo": {"binanceId": "99887766"},
+        }
+        valid, reason = validate_pay_transaction(
+            record, order_id="pay-order-12345", expected_amount="2.50",
+            expected_currency="USDT", recipient_id="99887766",
+            created_at_ms=now - 60000, now_ms=now,
+        )
+        self.assertTrue(valid)
+        self.assertEqual(reason, "verified")
 
     def test_default_session_does_not_use_environment_proxy_settings(self):
         client = BinancePayClient(api_key="key", api_secret="secret")
