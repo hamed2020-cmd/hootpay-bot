@@ -10,6 +10,7 @@ import hmac
 import os
 import time
 from typing import Any, Dict, Optional
+from decimal import Decimal, InvalidOperation
 from urllib.parse import urlencode
 
 import requests
