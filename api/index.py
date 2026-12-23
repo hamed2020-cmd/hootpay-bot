@@ -11624,9 +11624,16 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         save_state(uid, {"step":"withdraw_amount"}); screen_send(chat_id, "🏧 اكتب المبلغ:"); return
     if text in ("🆘 الدعم","الدعم"): screen_send(chat_id, localize_telegram_payload(uid, "🆘 الدعم: ") + SUPPORT); return
     st=get_state(uid); step=st.get("step")
+    def input_reply(message, kb=None):
+        # This is the LAST handle_text definition (the active runtime handler).
+        # Delete the previous bot prompt, then send a new message after the user's input.
+        previous_message_id = _get_screen_message_id(chat_id)
+        if previous_message_id is not None:
+            telegram_delete_message(chat_id, previous_message_id)
+        return screen_send(chat_id, message, kb, force_new=True)
     if step in ("sha7nawy_amount", "sha7nawy_phone") and text.strip().lower() in ("cancel", "/cancel", "الغاء", "إلغاء"):
         clear_state(uid)
-        screen_send(chat_id, "❌ تم إلغاء طلب الشحن. لم يتم إنشاء أي عملية دفع.")
+        input_reply( "❌ تم إلغاء طلب الشحن. لم يتم إنشاء أي عملية دفع.")
         return
     if step in ("sell_username","sell_password","sell_recovery") and message_id:
         telegram_delete_message(chat_id,message_id)
@@ -11959,11 +11966,11 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         return
     if step == "sha7nawy_amount":
         if chat_type != "private" or get_user_currency(uid) != "EGP":
-            clear_state(uid); screen_send(chat_id, "⚠️ شحن شحناوي متاح للمحافظ المصرية في المحادثة الخاصة فقط."); return
+            clear_state(uid); input_reply( "⚠️ شحن شحناوي متاح للمحافظ المصرية في المحادثة الخاصة فقط."); return
         try:
             quote = sha7nawy_quote(text.strip())
         except ValueError:
-            screen_send(chat_id, "❌ المبلغ لازم يكون رقمًا صحيحًا من 5 إلى 10,000 جنيه بدون كسور. حاول مرة أخرى."); return
+            input_reply( "❌ المبلغ لازم يكون رقمًا صحيحًا من 5 إلى 10,000 جنيه بدون كسور. حاول مرة أخرى."); return
         st["amount"] = quote["wallet_amount"]
         st["step"] = "sha7nawy_phone"
         save_state(uid, st)
@@ -11980,22 +11987,22 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             + "⚠️ مهم: حوّل المبلغ الظاهر فوق بالضبط. أي مبلغ مختلف قد يحتاج مراجعة يدوية.\n\n"
             + "📱 اكتب رقم المحفظة اللي هتحوّل منها:"
         )
-        screen_send(chat_id, review, [[{"text":"❌ إلغاء","callback_data":"sha7nawy_cancel","style":"danger"}]])
+        input_reply( review, [[{"text":"❌ إلغاء","callback_data":"sha7nawy_cancel","style":"danger"}]])
         return
     if step == "sha7nawy_phone":
         if chat_type != "private" or get_user_currency(uid) != "EGP":
-            clear_state(uid); screen_send(chat_id, "⚠️ تم إلغاء الطلب. أعد المحاولة من المحادثة الخاصة."); return
+            clear_state(uid); input_reply( "⚠️ تم إلغاء الطلب. أعد المحاولة من المحادثة الخاصة."); return
         try:
             phone = sha7nawy_normalize_phone(text.strip())
         except ValueError:
-            screen_send(chat_id, "❌ رقم المحفظة غير صحيح. ابعت رقمًا مصريًا من 11 رقمًا يبدأ بـ 010 أو 011 أو 012 أو 015."); return
+            input_reply( "❌ رقم المحفظة غير صحيح. ابعت رقمًا مصريًا من 11 رقمًا يبدأ بـ 010 أو 011 أو 012 أو 015."); return
         ok, error, pending = create_sha7nawy_payment(uid, st.get("method"), st.get("amount"), phone)
         if not ok:
-            screen_send(chat_id, "⚠️ تعذر إنشاء طلب الدفع لدى شحناوي. لم يتم إضافة أي رصيد. حاول لاحقًا أو تواصل مع الدعم.")
+            input_reply( "⚠️ تعذر إنشاء طلب الدفع لدى شحناوي. لم يتم إضافة أي رصيد. حاول لاحقًا أو تواصل مع الدعم.")
             clear_state(uid); return
         clear_state(uid)
         label = "فودافون كاش" if pending["method"] == "vf_cash" else "اتصالات كاش"
-        screen_send(chat_id,
+        input_reply(
             "✅ <b>تم إنشاء طلب شحن محفظة إلكترونية</b>\n"
             + "المرجع: <code>" + esc(pending["reference"]) + "</code>\n"
             + "المحفظة: " + label + "\n"
