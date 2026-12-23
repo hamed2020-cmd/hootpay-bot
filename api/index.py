@@ -3770,6 +3770,32 @@ def account_product_card(product, viewer_uid):
             "🔒 بيانات الدخول وكلمات المرور وبيانات الاسترداد غير معروضة للمشترين.")
 
 
+def safe_boompay_category_label(snapshot, category, overrides=None):
+    """Return a customer-facing category title; never leak provider/category IDs."""
+    labels = boompay_category_labels(snapshot, overrides)
+    label = labels.get(category)
+    if isinstance(label, str) and label.strip() and not is_opaque_provider_identifier(label):
+        return label.strip()
+    products = (snapshot or {}).get("products", [])
+    matching = [item for item in products
+                if isinstance(item, dict)
+                and boompay_product_category(item, overrides) == category]
+    names = [provider_product_name(item) or "" for item in matching]
+    combined = " ".join(names).casefold()
+    if any(term in combined for term in (
+        "facebook ads", "meta ads", "advertising account", "ads account",
+        "حسابات إعلانية", "حسابات اعلانية", "حساب إعلاني", "حساب اعلاني",
+    )):
+        return "💎 الحسابات الإعلانية"
+    if any(term in combined for term in ("facebook", "meta business", "business manager")):
+        return "💎 الحسابات الإعلانية"
+    # Fall back to a readable product/service name, never to an internal key.
+    for name in names:
+        if name and not is_opaque_provider_identifier(name):
+            return name
+    return "📦 خدمات أخرى"
+
+
 def cats_kb():
     prods=[p for p in get_products() if not p.get("seller")]; cats=[]
     hidden=get_hidden_cats()
@@ -3786,7 +3812,7 @@ def cats_kb():
         labels = boompay_category_labels(boompay_snapshot, overrides)
         for category, count in boompay_categories_for_snapshot(boompay_snapshot, overrides).items():
             if count:
-                cats.append(("boompay", category, count, labels.get(category, category)))
+                cats.append(("boompay", category, count, safe_boompay_category_label(boompay_snapshot, category, overrides)))
     kb=[]; row=[]
     for c in cats:
         if isinstance(c, tuple) and c[0] == "boompay":
@@ -4408,7 +4434,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ الصفحة المطلوبة لم تعد متاحة.")
             return
         edit(chat_id, msg_id,
-             f"💎 {esc(boompay_category_labels(snapshot).get(category, category))}\\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}",
+             f"💎 {esc(safe_boompay_category_label(snapshot, category))}\\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}",
              boompay_store_keyboard(snapshot, page, category, uid))
     elif data.startswith("bp_cat:"):
         snapshot = get_boompay_catalog()
@@ -4424,7 +4450,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         page_count = max(1, (count + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
         edit(chat_id, msg_id,
-             f"💎 {esc(boompay_category_labels(snapshot).get(category, category))}\\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\\n{localize_telegram_payload(uid, 'الصفحة:')} 1 / {page_count}",
+             f"💎 {esc(safe_boompay_category_label(snapshot, category))}\\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\\n{localize_telegram_payload(uid, 'الصفحة:')} 1 / {page_count}",
              boompay_store_keyboard(snapshot, 0, category, uid))
     elif data.startswith("bp_page:"):
         snapshot = get_boompay_catalog()
@@ -4559,7 +4585,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         kb = []
         for index, item in enumerate(products):
             category = boompay_product_category(item, overrides)
-            label = boompay_category_labels(snapshot).get(category, category)
+            label = safe_boompay_category_label(snapshot, category)
             name = str(item.get("name") or item.get("provider_id") or "منتج")[:34]
             kb.append([{"text":f"{name} — {label}", "callback_data":f"bp_admin_product:{index}:{version}"}])
         kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}])
@@ -8213,7 +8239,7 @@ def cats_kb():
         labels = boompay_category_labels(boompay_snapshot, overrides)
         for category, count in boompay_categories_for_snapshot(boompay_snapshot, overrides).items():
             if count:
-                cats.append(("boompay", category, count, labels.get(category, category)))
+                cats.append(("boompay", category, count, safe_boompay_category_label(boompay_snapshot, category, overrides)))
     kb=[]; row=[]
     for c in cats:
         if isinstance(c, tuple) and c[0] == "boompay":
@@ -9029,7 +9055,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ الصفحة المطلوبة لم تعد متاحة.")
             return
         edit(chat_id, msg_id,
-             f"💎 {esc(boompay_category_labels(snapshot).get(category, category))}\\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}",
+             f"💎 {esc(safe_boompay_category_label(snapshot, category))}\\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}",
              boompay_store_keyboard(snapshot, page, category, uid))
     elif data.startswith("bp_cat:"):
         snapshot = get_boompay_catalog()
@@ -9045,7 +9071,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         page_count = max(1, (count + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
         edit(chat_id, msg_id,
-             f"💎 {esc(boompay_category_labels(snapshot).get(category, category))}\\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\\n{localize_telegram_payload(uid, 'الصفحة:')} 1 / {page_count}",
+             f"💎 {esc(safe_boompay_category_label(snapshot, category))}\\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\\n{localize_telegram_payload(uid, 'الصفحة:')} 1 / {page_count}",
              boompay_store_keyboard(snapshot, 0, category, uid))
     elif data.startswith("bp_page:"):
         snapshot = get_boompay_catalog()
@@ -9215,7 +9241,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         kb = []
         for index, item in enumerate(products):
             category = boompay_product_category(item, overrides)
-            label = boompay_category_labels(snapshot).get(category, category)
+            label = safe_boompay_category_label(snapshot, category)
             name = str(item.get("name") or item.get("provider_id") or "منتج")[:34]
             kb.append([{"text":f"{name} — {label}", "callback_data":f"bp_admin_product:{index}:{version}"}])
         kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}])
