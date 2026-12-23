@@ -1617,8 +1617,24 @@ def translate_dynamic_boompay_content(uid, value, language):
     return value
 
 
+def boompay_translation_unavailable_text(language, is_title=False):
+    """Return one readable localized fallback, never a run-by-run placeholder."""
+    messages = {
+        "en": ("Product name temporarily unavailable in your language.", "Product information temporarily unavailable in your language."),
+        "fr": ("Nom du produit temporairement indisponible dans votre langue.", "Informations sur le produit temporairement indisponibles dans votre langue."),
+        "de": ("Produktname ist in deiner Sprache vorübergehend nicht verfügbar.", "Produktinformationen sind in deiner Sprache vorübergehend nicht verfügbar."),
+        "es": ("Nombre del producto no disponible temporalmente en tu idioma.", "Información del producto no disponible temporalmente en tu idioma."),
+        "tr": ("Ürün adı dilinizde geçici olarak kullanılamıyor.", "Ürün bilgileri dilinizde geçici olarak kullanılamıyor."),
+        "pt": ("Nome do produto temporariamente indisponível no seu idioma.", "Informações do produto temporariamente indisponíveis no seu idioma."),
+        "ru": ("Название товара временно недоступно на вашем языке.", "Информация о товаре временно недоступна на вашем языке."),
+    }
+    pair = messages.get(language, messages["en"])
+    return pair[0 if is_title else 1]
+
+
 def localize_boompay_content(uid, value):
-    """Translate known Arabic product text line-by-line; preserve unknown/provider text."""
+    """Translate provider text; never leak untranslated Arabic to non-Arabic users."""
+    language = telegram_language(uid)
     language = telegram_language(uid)
     if language == "ar" or not isinstance(value, str):
         return value
@@ -1637,6 +1653,12 @@ def localize_boompay_content(uid, value):
     result = "\n".join(translated)
     if language != "ar":
         result = translate_dynamic_boompay_content(uid, result, language)
+        if re.search(r"[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF\\uFB50-\\uFDFF\\uFE70-\\uFEFF]", result):
+            # A failed/disabled/limited translation must not expose Arabic to
+            # a foreign-language customer. Replace the entire field once,
+            # rather than corrupting every Arabic word with repeated notices.
+            is_title = len(value) <= 180 and "\\n" not in value
+            return boompay_translation_unavailable_text(language, is_title=is_title)
     return result
 
 def remember_telegram_language(uid, telegram_user):
