@@ -241,7 +241,9 @@ class TelegramLocalizationTests(unittest.TestCase):
         for language, message in expected.items():
             with self.subTest(language=language), patch.object(
                 bot, "get_user", return_value={"telegram_language_code": language}
-            ), patch.dict("os.environ", {}, clear=True):
+            ), patch.object(
+                bot, "translate_dynamic_boompay_content", side_effect=lambda _uid, text, _lang: text
+            ):
                 localized = bot.localize_boompay_content("123", description)
                 self.assertEqual(localized, message)
                 self.assertNotRegex(localized, r"[\\u0600-\\u06FF]")
