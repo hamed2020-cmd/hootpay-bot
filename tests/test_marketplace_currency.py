@@ -145,8 +145,9 @@ class MarketplaceCurrencyTests(unittest.TestCase):
         class FakeRedis:
             keys = None
             script = None
-            def eval(self, script, numkeys, key):
-                self.script, self.keys = script, (numkeys, key)
+            def eval(self, script, keys=None, args=None, **kwargs):
+                self.script, self.keys = script, (len(keys or []), (keys or [None])[0])
+                self.args = args
                 return 1
         fake = FakeRedis()
         with patch.object(bot, "redis", fake), patch.object(bot, "REDIS_DOWN", False):
