@@ -192,6 +192,15 @@ redis.call('SET', KEYS[2], ARGV[2])
 return 1
 """
 
+BINANCE_VERIFY_COOLDOWN_LUA = """
+if redis.call('SET', KEYS[1], '1', 'NX', 'EX', 2) == false then return 0 end
+if redis.call('SET', KEYS[2], '1', 'NX', 'EX', 15) == false then
+    redis.call('DEL', KEYS[1])
+    return 0
+end
+return 1
+"""
+
 BINANCE_TOPUP_CREDIT_LUA = """
 local pending_raw = redis.call('GET', KEYS[1])
 if not pending_raw then return -1 end
@@ -322,6 +331,18 @@ def verify_and_credit_binance_topup(uid, order_id):
         print("BINANCE USED ORDER CHECK FAILED")
         return "database"
 
+    try:
+        allowed = int(redis.eval(
+            BINANCE_VERIFY_COOLDOWN_LUA,
+            keys=["hootpay:binance:verify:global", f"hootpay:binance:verify:user:{uid}"],
+            args=[],
+        ))
+    except Exception:
+        print("BINANCE VERIFY RATE LIMIT FAILED")
+        return "database"
+    if allowed != 1:
+        return "rate_limited"
+
     client = BinancePayClient()
     if not client.configured:
         return "api_not_configured"
@@ -429,6 +450,7 @@ def handle_binance_topup_order_id(uid, chat_id, order_id):
         "expired": "⌛ انتهت صلاحية طلب الدفع. ابدأ طلب شحن جديد.",
         "already_used": "⛔ Order ID ده تم استخدامه قبل كده. لم يتم إضافة رصيد.",
         "api_not_configured": "⚠️ إعداد Binance API غير مكتمل. لم يتم إضافة أي رصيد.",
+        "rate_limited": "⏳ تم فحص Binance مؤخرًا. انتظر قليلًا ثم أرسل Order ID مرة أخرى. لم يتم إضافة أي رصيد.",
         "api_unavailable": "⚠️ تعذر الاتصال بسجل Binance Pay. لم يتم إضافة أي رصيد؛ حاول لاحقًا بنفس Order ID.",
         "history_limit": "⚠️ سجل Binance رجّع الحد الأقصى من النتائج في الفترة المطلوبة. لم يتم إضافة رصيد؛ تواصل مع الدعم للمراجعة.",
         "not_found": "🔎 لم يتم العثور على Order ID في سجل Binance Pay حتى الآن. تأكد من الرقم وحاول مرة أخرى بعد اكتمال التحويل.",
