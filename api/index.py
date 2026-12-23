@@ -1635,7 +1635,6 @@ def boompay_translation_unavailable_text(language, is_title=False):
 def localize_boompay_content(uid, value):
     """Translate provider text; never leak untranslated Arabic to non-Arabic users."""
     language = telegram_language(uid)
-    language = telegram_language(uid)
     if language == "ar" or not isinstance(value, str):
         return value
     translated = []
@@ -1653,11 +1652,11 @@ def localize_boompay_content(uid, value):
     result = "\n".join(translated)
     if language != "ar":
         result = translate_dynamic_boompay_content(uid, result, language)
-        if re.search(r"[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF\\uFB50-\\uFDFF\\uFE70-\\uFEFF]", result):
+        if re.search(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]", result):
             # A failed/disabled/limited translation must not expose Arabic to
             # a foreign-language customer. Replace the entire field once,
             # rather than corrupting every Arabic word with repeated notices.
-            is_title = len(value) <= 180 and "\\n" not in value
+            is_title = len(value) <= 180 and "\n" not in value
             return boompay_translation_unavailable_text(language, is_title=is_title)
     return result
 
