@@ -11980,7 +11980,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             + "قيمة الشحن: <b>" + esc(format_currency_amount(quote["wallet_amount"], "EGP")) + "</b>\n"
             + "قيمة الشحن بالجنيه: " + str(quote["wallet_amount"]) + " EGP\n"
             + "رسوم الشحن: 1.00% = " + esc(format_currency_amount(quote["displayed_fee"], "EGP")) + "\n"
-            + "الإجمالي قبل التقريب: " + esc(format_currency_amount(quote["total_before_rounding"], "EGP")) + "\n\n"
+            + "الإجمالي بعد التقريب: " + esc(format_currency_amount(quote["payable_amount"], "EGP")) + "\n\n"
             + "➡️ <b>المبلغ النهائي للتحويل: " + esc(format_currency_amount(quote["payable_amount"], "EGP")) + "</b>\n"
             + "المحفظة: " + label + "\n\n"
             + "⏱️ <b>تأكيد الدفع:</b> افتح إشعار المحفظة ووافق فورًا خلال المهلة التي تحددها البوابة.\n"
