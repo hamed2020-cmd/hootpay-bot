@@ -14,7 +14,7 @@ ADMIN_ID = os.environ.get("ADMIN_ID", "")
 UPSTASH_URL = os.environ.get("UPSTASH_REDIS_REST_URL", "")
 UPSTASH_TOKEN = os.environ.get("UPSTASH_REDIS_REST_TOKEN", "")
 TELEGRAM_WEBHOOK_SECRET = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
-BINANCE_PAY_RECIPIENT_ID = os.environ.get("BINANCE_PAY_RECIPIENT_ID", "").strip()
+BINANCE_PAY_RECIPIENT_ID = "443417596"\nBINANCE_PAY_RECIPIENT_NAME = "HAMED_ANANY"\nBINANCE_PAY_DEEP_LINK = "https://app.binance.com/uni-qr/R1Y31Bto"
 BOOMPAY_ENCRYPTION_SECRET = os.environ.get("BOOMPAY_ENCRYPTION_SECRET", "")
 CRON_SECRET = os.environ.get("CRON_SECRET", "")
 QSTASH_TOKEN = os.environ.get("QSTASH_TOKEN", "")
@@ -242,10 +242,9 @@ local user_raw = redis.call('GET', KEYS[3])
 if not user_raw then return -3 end
 local user = cjson.decode(user_raw)
 if user.country_confirmed ~= true
-    or string.upper(tostring(user.country_code or '')) ~= 'EG'
-    or tostring(user.wallet_currency or '') ~= 'EGP'
-    or user.wallet_currency_migration_required == true then return -4 end
-local credit = tonumber(pending.credit_egp) or 0
+    or tostring(user.wallet_currency or '') ~= tostring(pending.wallet_currency or '')
+    or (user.wallet_currency_migration_required == true) then return -4 end
+local credit = tonumber(pending.credit_amount) or 0
 if credit <= 0 or credit ~= credit or credit == math.huge then return -5 end
 user.topup = (tonumber(user.topup) or 0) + credit
 redis.call('SET', KEYS[3], cjson.encode(user))
@@ -284,28 +283,35 @@ def _read_binance_pending(uid):
         return None
 
 
-def create_binance_topup_request(uid, egp_amount):
-    """Create one 24-hour USDT payment request, storing its FX snapshot atomically."""
+def create_binance_topup_request(uid, wallet_amount):
+    """Create a 24-hour USDT request for either an EGP or USD wallet."""
     if not redis or REDIS_DOWN:
         return False, "database", None
     if not BINANCE_PAY_RECIPIENT_ID:
         return False, "recipient_not_configured", None
-    if not BinancePayClient().configured:
+    if not build_binance_pay_client().configured:
         return False, "api_not_configured", None
-    if get_user_currency(uid) != "EGP":
+    currency = get_user_currency(uid)
+    if currency not in ("EGP", "USD"):
         return False, "currency", None
-    amount = money_amount(egp_amount)
-    if amount is None or amount < get_minimum_topup("EGP"):
+    amount = money_amount(wallet_amount)
+    if amount is None or amount < get_minimum_topup(currency):
         return False, "amount", None
-    quote = get_usd_egp_rate_cached(max_age_seconds=300)
-    if not quote:
-        return False, "fx_unavailable", None
     try:
-        rate = Decimal(str(quote["rate"]))
         credit = Decimal(str(amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        usdt = (credit / rate).quantize(Decimal("0.01"), rounding=ROUND_UP)
-        if not rate.is_finite() or rate <= 0 or usdt <= 0:
-            return False, "fx_unavailable", None
+        if currency == "EGP":
+            quote = get_usd_egp_rate_cached(max_age_seconds=300)
+            if not quote:
+                return False, "fx_unavailable", None
+            rate = Decimal(str(quote["rate"]))
+            if not rate.is_finite() or rate <= 0:
+                return False, "fx_unavailable", None
+            usdt = (credit / rate).quantize(Decimal("0.01"), rounding=ROUND_UP)
+        else:
+            rate = Decimal("1")
+            usdt = credit
+        if not credit.is_finite() or credit <= 0 or not usdt.is_finite() or usdt <= 0:
+            return False, "amount", None
     except (InvalidOperation, TypeError, ValueError, OverflowError):
         return False, "fx_unavailable", None
     now_ms = int(time.time() * 1000)
@@ -313,7 +319,8 @@ def create_binance_topup_request(uid, egp_amount):
     pending = {
         "request_id": request_id,
         "uid": str(uid),
-        "credit_egp": format(credit, ".2f"),
+        "wallet_currency": currency,
+        "credit_amount": format(credit, ".2f"),
         "expected_amount": format(usdt, ".2f"),
         "expected_currency": "USDT",
         "recipient_id": BINANCE_PAY_RECIPIENT_ID,
@@ -419,7 +426,8 @@ def verify_and_credit_binance_topup(uid, order_id):
         "order_id": order_id,
         "uid": str(uid),
         "request_id": str(pending["request_id"]),
-        "credit_egp": str(pending["credit_egp"]),
+        "wallet_currency": str(pending["wallet_currency"]),
+        "credit_amount": str(pending["credit_amount"]),
         "paid_amount": str(pending["expected_amount"]),
         "paid_currency": str(pending["expected_currency"]),
         "recipient_id": str(pending["recipient_id"]),
@@ -445,6 +453,41 @@ def verify_and_credit_binance_topup(uid, order_id):
             -5: "invalid_credit"}.get(result_code, "database")
 
 
+def send_binance_payment_qr(chat_id, pending):
+    currency = str(pending.get("wallet_currency") or "")
+    credit = str(pending.get("credit_amount") or "")
+    usdt = str(pending.get("expected_amount") or "")
+    fx_line = ("سعر التحويل المحفوظ: " + esc(pending.get("fx_rate", "")) + " EGP/USD\\n") if currency == "EGP" else "سعر التحويل: 1 USD = 1 USDT\\n"
+    caption = (
+        "TopReach:\\n"
+        "🟡 <b>Binance Pay</b>\\n"
+        "امسح الكود من تطبيق Binance لإتمام الدفع.\\n"
+        "👤 الحساب: <code>" + esc(BINANCE_PAY_RECIPIENT_NAME) + "</code>\\n"
+        "أو إرسال على\\n"
+        "🔑 UID: <code>" + esc(BINANCE_PAY_RECIPIENT_ID) + "</code>\\n"
+        "💱 عملة محفظتك: <b>" + esc(currency) + "</b>\\n"
+        + fx_line + "\\n"
+        "تأكد من بيانات الدفع والمبلغ داخل تطبيق Binance قبل التأكيد.\\n\\n"
+        "حوّل مبلغ <b>" + esc(usdt) + " USDT</b> بالضبط إلى حساب Binance الظاهر في صورة QR وتفاصيل الدفع بالأعلى.\\n\\n"
+        "بعد اكتمال التحويل، ابعت <b>Order ID</b> الظاهر في تفاصيل العملية داخل Binance."
+    )
+    qr_url = "https://api.qrserver.com/v1/create-qr-code/?size=800x800&format=png&data=" + quote(BINANCE_PAY_DEEP_LINK, safe="")
+    try:
+        response = requests.post(
+            f"{API}/sendPhoto",
+            json={"chat_id": chat_id, "photo": qr_url, "caption": caption, "parse_mode": "HTML"},
+            timeout=20,
+        )
+        payload = response.json() if response.content else {}
+        if response.ok and payload.get("ok") is True:
+            return True
+        print("TELEGRAM API ERROR: sendPhoto HTTP", response.status_code, str(payload.get("description", ""))[:200])
+        return False
+    except Exception as exc:
+        print("TELEGRAM REQUEST ERROR: sendPhoto", type(exc).__name__)
+        return False
+
+
 def handle_binance_topup_amount(uid, chat_id, text):
     amount = valid_amount(text.strip().replace(",", "."))
     if amount is None:
@@ -460,22 +503,21 @@ def handle_binance_topup_amount(uid, chat_id, text):
             "database": "⚠️ قاعدة البيانات غير متاحة. لم يتم إنشاء طلب دفع.",
             "recipient_not_configured": "⚠️ Binance Pay غير متاح حاليًا؛ إعداد مستلم الدفع غير مكتمل.",
             "api_not_configured": "⚠️ خدمة Binance Pay لم تُجهز بعد. حاول لاحقًا.",
-            "currency": "⚠️ Binance Pay متاح لمحافظ الجنيه المصري المؤكدة فقط.",
+            "currency": "⚠️ Binance Pay متاح للمحافظ المؤكدة بالجنيه المصري أو الدولار فقط.",
             "amount": "❌ المبلغ أقل من الحد الأدنى أو غير صالح.",
             "fx_unavailable": "⚠️ سعر تحويل USD/EGP غير متاح حاليًا. لم يتم إنشاء طلب دفع.",
             "pending_exists": "⏳ لديك طلب Binance Pay مفتوح بالفعل. أرسل Order ID الخاص به أولًا أو انتظر انتهاء صلاحيته.",
         }
         screen_send(chat_id, localize_telegram_payload(uid, messages.get(error, "⚠️ تعذر إنشاء طلب الدفع.")))
         return
+    if not send_binance_payment_qr(chat_id, pending):
+        screen_send(chat_id, "⚠️ تعذر عرض QR الخاص بـ Binance حاليًا. طلب الدفع ما زال محفوظًا؛ حاول مرة أخرى أو تواصل مع الدعم.")
+        return
+    wallet_currency = str(pending["wallet_currency"])
+    save_state(uid, {"step": "binance_topup_order_id", "payment_request_id": pending["request_id"]})
     screen_send(
         chat_id,
-        localize_telegram_payload(uid, "💳 <b>طلب شحن Binance Pay</b>") + "\\n\\n"
-        + localize_telegram_payload(uid, "حوّل المبلغ التالي بالضبط عبر Binance Pay (USDT):") + "\\n"
-        + "<b>" + esc(pending["expected_amount"]) + " USDT</b>\\n"
-        + localize_telegram_payload(uid, "إلى Binance Pay ID:") + " <code>" + esc(pending["recipient_id"]) + "</code>\\n\\n"
-        + localize_telegram_payload(uid, "رصيد المحفظة الذي سيُضاف بعد التحقق:") + " <b>" + esc(pending["credit_egp"]) + " EGP</b>\\n"
-        + localize_telegram_payload(uid, "سعر التحويل المحفوظ للطلب:") + " " + esc(pending["fx_rate"]) + " EGP/USD\\n\\n"
-        + localize_telegram_payload(uid, "بعد إتمام التحويل، أرسل Order ID كما يظهر في سجل Binance Pay. الطلب صالح لمدة 24 ساعة. لا ترسل Transaction ID."),
+        localize_telegram_payload(uid, "بعد إتمام التحويل، ابعت Order ID الظاهر في تفاصيل العملية داخل Binance. لم يتم إضافة الرصيد بعد."),
     )
 
 
@@ -509,8 +551,9 @@ def handle_binance_topup_order_id(uid, chat_id, order_id):
     }
     if result == "credited":
         clear_state(uid)
-        credited_amount = str((pending_before_check or {}).get("credit_egp") or "")
-        screen_send(chat_id, localize_telegram_payload(uid, "✅ تم التحقق من Binance Pay وإضافة ") + "<b>" + esc(credited_amount) + " EGP</b>")
+        credited_amount = str((pending_before_check or {}).get("credit_amount") or "")
+        credited_currency = str((pending_before_check or {}).get("wallet_currency") or "")
+        screen_send(chat_id, localize_telegram_payload(uid, "✅ تم التحقق من Binance Pay وإضافة ") + "<b>" + esc(credited_amount) + " " + esc(credited_currency) + "</b>")
         send(ADMIN_ID, "💳 Binance Pay top-up credited\\nUser: <code>" + esc(uid) + "</code>\\nOrder ID: <code>" + esc(order_id) + "</code>")
         return
     if result == "expired" and pending_before_check and pending_before_check.get("request_id"):
@@ -5840,23 +5883,29 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\\n\\n🛒 {esc(order['name'])}\\n💰 {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
             send(ADMIN_ID, f"📦 <b>طلب شراء جديد</b>\\n\\n🆔 <b>ID المشتري:</b> <code>{esc(uid)}</code>\\n🛒 {esc(order['name'])}\\n💰 المشتري: {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\\n💵 البائع: {esc(format_currency_amount(order.get('seller_gross',order['price']), order.get('seller_currency','EGP')))}\\n🆔 ID العميل: {esc(uid)}\\n📦 ID المنتج: {esc(pid)}")
     elif data=="menu_topup":
-        if get_user_currency(uid) != "EGP":
-            edit(chat_id, msg_id, "🌍 شحن المحافظ بالدولار غير متاح حاليًا؛ لم يتم عرض وسائل شحن مصرية على حسابك."); return
-        topup_kb = [[{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}]]
+        wallet_currency = get_user_currency(uid)
+        if wallet_currency not in ("EGP", "USD"):
+            edit(chat_id, msg_id, "⚠️ يجب تأكيد الدولة والعملة قبل الشحن."); return
+        topup_kb = []
+        if wallet_currency == "EGP":
+            topup_kb.append([{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}])
         if BINANCE_PAY_RECIPIENT_ID:
             topup_kb.append([{"text":"🟡 Binance Pay","callback_data":"topup_binance"}])
-        edit(chat_id, msg_id, "➕ <b>شحن رصيد بالجنيه المصري</b>", topup_kb)
+        title = "➕ <b>شحن رصيد بالجنيه المصري</b>" if wallet_currency == "EGP" else "➕ <b>شحن رصيد بالدولار الأمريكي</b>"
+        edit(chat_id, msg_id, title, topup_kb)
     elif data=="topup_binance":
         if chat_type != "private":
             edit(chat_id, msg_id, "🔒 شحن Binance Pay متاح في المحادثة الخاصة فقط."); return
-        if get_user_currency(uid) != "EGP":
-            edit(chat_id, msg_id, "⚠️ Binance Pay متاح لمحافظ الجنيه المصري المؤكدة فقط."); return
+        if get_user_currency(uid) not in ("EGP", "USD"):
+            edit(chat_id, msg_id, "⚠️ Binance Pay متاح للمحافظ المؤكدة بالجنيه المصري أو الدولار فقط."); return
         if not BINANCE_PAY_RECIPIENT_ID:
             edit(chat_id, msg_id, "⚠️ إعداد مستلم Binance Pay غير مكتمل."); return
-        if not BinancePayClient().configured:
+        if not build_binance_pay_client().configured:
             edit(chat_id, msg_id, "⚠️ إعداد Binance API غير مكتمل. لم يبدأ أي طلب دفع."); return
+        wallet_currency = get_user_currency(uid)
         save_state(uid, {"step":"binance_topup_amount"})
-        edit(chat_id, msg_id, "🟡 <b>شحن عبر Binance Pay</b>\\n\\nاكتب المبلغ بالجنيه المصري الذي تريد إضافته إلى محفظتك:")
+        prompt = "اكتب المبلغ بالجنيه المصري (EGP) الذي تريد إضافته إلى محفظتك:" if wallet_currency == "EGP" else "اكتب المبلغ بالدولار الأمريكي (USD) الذي تريد إضافته إلى محفظتك:"
+        edit(chat_id, msg_id, "🟡 <b>شحن عبر Binance</b>\\n\\n" + prompt)
     elif data in ("topup_vod","topup_ets"):
         if get_user_currency(uid) != "EGP":
             edit(chat_id, msg_id, "⚠️ وسائل الشحن دي متاحة لمحافظ الجنيه المصري فقط."); return
@@ -6421,8 +6470,8 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         send(chat_id, f"✅ تم تحديث الحد الأدنى للشحن إلى <b>{format_currency_amount(amount, currency)}</b>.", [[{"text":"💳 إعدادات الحد الأدنى","callback_data":"admin_topup_limits"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
         return
     if step=="binance_topup_amount":
-        if chat_type != "private" or get_user_currency(uid) != "EGP":
-            clear_state(uid); screen_send(chat_id, "⚠️ شحن Binance Pay متاح في المحادثة الخاصة لمحافظ الجنيه المصري فقط."); return
+        if chat_type != "private" or get_user_currency(uid) not in ("EGP", "USD"):
+            clear_state(uid); screen_send(chat_id, "⚠️ شحن Binance Pay متاح في المحادثة الخاصة للمحافظ المؤكدة بالجنيه أو الدولار فقط."); return
         handle_binance_topup_amount(uid, chat_id, text)
         return
     if step=="binance_topup_order_id":
@@ -10672,23 +10721,29 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\\n\\n🛒 {esc(order['name'])}\\n💰 {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
             send(ADMIN_ID, f"📦 <b>طلب شراء جديد</b>\\n\\n🆔 <b>ID المشتري:</b> <code>{esc(uid)}</code>\\n🛒 {esc(order['name'])}\\n💰 المشتري: {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\\n💵 البائع: {esc(format_currency_amount(order.get('seller_gross',order['price']), order.get('seller_currency','EGP')))}\\n🆔 ID العميل: {esc(uid)}\\n📦 ID المنتج: {esc(pid)}")
     elif data=="menu_topup":
-        if get_user_currency(uid) != "EGP":
-            edit(chat_id, msg_id, "🌍 شحن المحافظ بالدولار غير متاح حاليًا؛ لم يتم عرض وسائل شحن مصرية على حسابك."); return
-        topup_kb = [[{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}]]
+        wallet_currency = get_user_currency(uid)
+        if wallet_currency not in ("EGP", "USD"):
+            edit(chat_id, msg_id, "⚠️ يجب تأكيد الدولة والعملة قبل الشحن."); return
+        topup_kb = []
+        if wallet_currency == "EGP":
+            topup_kb.append([{"text":"🟣 فودافون كاش","callback_data":"topup_vod"},{"text":"🟢 اتصالات كاش","callback_data":"topup_ets"}])
         if BINANCE_PAY_RECIPIENT_ID:
             topup_kb.append([{"text":"🟡 Binance Pay","callback_data":"topup_binance"}])
-        edit(chat_id, msg_id, "➕ <b>شحن رصيد بالجنيه المصري</b>", topup_kb)
+        title = "➕ <b>شحن رصيد بالجنيه المصري</b>" if wallet_currency == "EGP" else "➕ <b>شحن رصيد بالدولار الأمريكي</b>"
+        edit(chat_id, msg_id, title, topup_kb)
     elif data=="topup_binance":
         if chat_type != "private":
             edit(chat_id, msg_id, "🔒 شحن Binance Pay متاح في المحادثة الخاصة فقط."); return
-        if get_user_currency(uid) != "EGP":
-            edit(chat_id, msg_id, "⚠️ Binance Pay متاح لمحافظ الجنيه المصري المؤكدة فقط."); return
+        if get_user_currency(uid) not in ("EGP", "USD"):
+            edit(chat_id, msg_id, "⚠️ Binance Pay متاح للمحافظ المؤكدة بالجنيه المصري أو الدولار فقط."); return
         if not BINANCE_PAY_RECIPIENT_ID:
             edit(chat_id, msg_id, "⚠️ إعداد مستلم Binance Pay غير مكتمل."); return
-        if not BinancePayClient().configured:
+        if not build_binance_pay_client().configured:
             edit(chat_id, msg_id, "⚠️ إعداد Binance API غير مكتمل. لم يبدأ أي طلب دفع."); return
+        wallet_currency = get_user_currency(uid)
         save_state(uid, {"step":"binance_topup_amount"})
-        edit(chat_id, msg_id, "🟡 <b>شحن عبر Binance Pay</b>\\n\\nاكتب المبلغ بالجنيه المصري الذي تريد إضافته إلى محفظتك:")
+        prompt = "اكتب المبلغ بالجنيه المصري (EGP) الذي تريد إضافته إلى محفظتك:" if wallet_currency == "EGP" else "اكتب المبلغ بالدولار الأمريكي (USD) الذي تريد إضافته إلى محفظتك:"
+        edit(chat_id, msg_id, "🟡 <b>شحن عبر Binance</b>\\n\\n" + prompt)
     elif data in ("topup_vod","topup_ets"):
         if get_user_currency(uid) != "EGP":
             edit(chat_id, msg_id, "⚠️ وسائل الشحن دي متاحة لمحافظ الجنيه المصري فقط."); return
@@ -11340,8 +11395,8 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         screen_send(chat_id, f"✅ تم تحديث الحد الأدنى للشحن إلى <b>{format_currency_amount(amount, currency)}</b>.", [[{"text":"💳 إعدادات الحد الأدنى","callback_data":"admin_topup_limits"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
         return
     if step=="binance_topup_amount":
-        if chat_type != "private" or get_user_currency(uid) != "EGP":
-            clear_state(uid); screen_send(chat_id, "⚠️ شحن Binance Pay متاح في المحادثة الخاصة لمحافظ الجنيه المصري فقط."); return
+        if chat_type != "private" or get_user_currency(uid) not in ("EGP", "USD"):
+            clear_state(uid); screen_send(chat_id, "⚠️ شحن Binance Pay متاح في المحادثة الخاصة للمحافظ المؤكدة بالجنيه أو الدولار فقط."); return
         handle_binance_topup_amount(uid, chat_id, text)
         return
     if step=="binance_topup_order_id":
