@@ -198,6 +198,28 @@ class TelegramLocalizationTests(unittest.TestCase):
         self.assertIn("Compte Muse prêt — 30 milliards de jetons", title)
         self.assertNotIn("الحساب مستقر", translated)
 
+    def test_dynamic_boompay_description_uses_ai_translation_and_cache(self):
+        source = "حساب جديد مع ضمان لمدة 30 يومًا"
+        translated = "New account with a 30-day warranty"
+        cache = {}
+        with patch.object(bot, "get_user", return_value={"telegram_language_code": "en"}), \\
+             patch.object(bot, "db_get", side_effect=lambda key, default=None: cache.get(key, default)), \\
+             patch.object(bot, "db_set", side_effect=lambda key, value: cache.update({key: value})) as save, \\
+             patch.object(bot.ai_support, "_groq_completion", return_value=translated) as completion:
+            first = bot.localize_boompay_content("123", source)
+            second = bot.localize_boompay_content("123", source)
+        self.assertEqual(first, translated)
+        self.assertEqual(second, translated)
+        completion.assert_called_once()
+        save.assert_called_once()
+
+    def test_dynamic_boompay_translation_keeps_arabic_user_locale_unchanged(self):
+        source = "وصف المنتج بالعربية"
+        with patch.object(bot, "get_user", return_value={"telegram_language_code": "ar"}), \\
+             patch.object(bot.ai_support, "_groq_completion") as completion:
+            self.assertEqual(bot.localize_boompay_content("123", source), source)
+        completion.assert_not_called()
+
     def test_unknown_provider_description_remains_unchanged(self):
         description = "وصف عربي غير موجود في قاموس الترجمة"
         with patch.object(bot, "get_user", return_value={"telegram_language_code": "en"}):
