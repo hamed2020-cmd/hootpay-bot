@@ -1,5 +1,5 @@
 import os, sys, json, requests, re, html, time, hmac, uuid, hashlib, base64, unicodedata
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, ROUND_UP
 from urllib.parse import urlsplit, quote, parse_qsl
 import ipaddress
 import math
@@ -67,13 +67,34 @@ def collect_runtime_network_diagnostics():
             candidate = payload.get("ip") if isinstance(payload, dict) else None
             try:
                 result["ip"] = str(ipaddress.ip_address(candidate))
-            except ValueError:
+            except (TypeError, ValueError):
                 result["notes"].append("IP source ipify returned an invalid address")
         else:
             result["notes"].append("IP source ipify: HTTP " + str(response.status_code))
     except Exception as exc:
         result["notes"].append("IP source ipify: " + type(exc).__name__)
 
+    if not result["ip"]:
+        ip_sources = (
+            ("api64.ipify.org", "https://api64.ipify.org?format=json", "json"),
+            ("ifconfig.me", "https://ifconfig.me/ip", "text"),
+            ("icanhazip.com", "https://icanhazip.com/", "text"),
+        )
+        for source, url, response_type in ip_sources:
+            try:
+                response = session.get(url, timeout=(3, 6))
+                if response.status_code == 429:
+                    result["notes"].append(source + ": HTTP 429")
+                    continue
+                if not response.ok:
+                    result["notes"].append(source + ": HTTP " + str(response.status_code))
+                    continue
+                candidate = response.json().get("ip") if response_type == "json" else response.text.strip()
+                result["ip"] = str(ipaddress.ip_address(candidate))
+                result["notes"].append("External IP source: " + source)
+                break
+            except Exception as exc:
+                result["notes"].append(source + ": " + type(exc).__name__)
     if not result["ip"]:
         result["notes"].append("External IP could not be determined; geolocation was skipped")
         return result
@@ -270,7 +291,7 @@ def create_binance_topup_request(uid, egp_amount):
     try:
         rate = Decimal(str(quote["rate"]))
         credit = Decimal(str(amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        usdt = (credit / rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        usdt = (credit / rate).quantize(Decimal("0.01"), rounding=ROUND_UP)
         if not rate.is_finite() or rate <= 0 or usdt <= 0:
             return False, "fx_unavailable", None
     except (InvalidOperation, TypeError, ValueError, OverflowError):
