@@ -8,6 +8,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured, BoomPayUncertainResult, BoomPayConflict, extract_product_list, normalize_product, extract_balance_usd, provider_idempotency_key, customer_input_fields, extract_order, classify_order_status, build_order_payload, fetch_usd_egp_rate
 import ai_support
 from binance_pay_client import BinancePayClient, BinancePayError, BinancePayNotConfigured, validate_pay_transaction
+from sha7nawy_client import Sha7nawyClient, Sha7nawyError, Sha7nawyNotConfigured, METHODS as SHA7NAWY_METHODS, normalize_amount as sha7nawy_normalize_amount, normalize_phone as sha7nawy_normalize_phone, verify_webhook_signature as sha7nawy_verify_webhook_signature
 app = Flask(__name__)
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 ADMIN_ID = os.environ.get("ADMIN_ID", "")
@@ -761,6 +762,72 @@ def delete_binance_api_credentials():
 def build_binance_pay_client():
     api_key, api_secret = load_binance_api_credentials()
     return BinancePayClient(api_key=api_key, api_secret=api_secret)
+
+
+def sha7nawy_fernet():
+    if not BOOMPAY_ENCRYPTION_SECRET or len(BOOMPAY_ENCRYPTION_SECRET) < 32:
+        return None
+    derived = base64.urlsafe_b64encode(hashlib.sha256(
+        ("hootpay-sha7nawy-credentials:" + BOOMPAY_ENCRYPTION_SECRET).encode("utf-8")
+    ).digest())
+    return Fernet(derived)
+
+
+def _save_sha7nawy_credential(redis_key, value):
+    if not redis or REDIS_DOWN or not isinstance(value, str) or not value.strip():
+        return False
+    cipher = sha7nawy_fernet()
+    if cipher is None:
+        return False
+    try:
+        redis.set(redis_key, cipher.encrypt(value.strip().encode("utf-8")).decode("ascii"))
+        return True
+    except Exception:
+        return False
+
+
+def _load_sha7nawy_credential(redis_key):
+    if not redis or REDIS_DOWN or sha7nawy_fernet() is None:
+        return None
+    try:
+        value = redis.get(redis_key)
+        if not value:
+            return None
+        if isinstance(value, bytes):
+            value = value.decode("ascii")
+        return sha7nawy_fernet().decrypt(value.encode("ascii")).decode("utf-8")
+    except Exception:
+        return None
+
+
+def load_sha7nawy_credentials():
+    return (
+        _load_sha7nawy_credential("hootpay:settings:sha7nawy_public_key_enc") or "",
+        _load_sha7nawy_credential("hootpay:settings:sha7nawy_secret_key_enc") or "",
+    )
+
+
+def save_sha7nawy_credential(kind, value):
+    key = {
+        "public": "hootpay:settings:sha7nawy_public_key_enc",
+        "secret": "hootpay:settings:sha7nawy_secret_key_enc",
+    }.get(kind)
+    return bool(key and _save_sha7nawy_credential(key, value))
+
+
+def delete_sha7nawy_credentials():
+    if not redis or REDIS_DOWN:
+        return False
+    try:
+        redis.delete("hootpay:settings:sha7nawy_public_key_enc", "hootpay:settings:sha7nawy_secret_key_enc")
+        return True
+    except Exception:
+        return False
+
+
+def build_sha7nawy_client():
+    public_key, secret_key = load_sha7nawy_credentials()
+    return Sha7nawyClient(public_key=public_key, secret_key=secret_key)
 
 
 def get_boompay_auth_scheme():
@@ -5054,6 +5121,38 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         edit(chat_id, msg_id, "✅ تم حذف بيانات Binance المحفوظة من Redis.", [
             [{"text":"⬅ إعدادات Binance Pay","callback_data":"admin_binance","style":"primary"}],
         ])
+    elif data=="admin_sha7nawy":
+        if chat_type != "private" or str(chat_id) != str(uid):
+            edit(chat_id, msg_id, "🔒 إعدادات شحناوي متاحة للأدمن في المحادثة الخاصة فقط."); return
+        public_key, secret_key = load_sha7nawy_credentials()
+        edit(chat_id, msg_id,
+             "💳 <b>إعدادات شحناوي جيت — بوابة واحدة</b>\\n\\n"
+             + "Public Key: " + ("🔐 محفوظ ومشفّر" if public_key else "⚪ غير محفوظ") + "\\n"
+             + "Secret Key: " + ("🔐 محفوظ ومشفّر" if secret_key else "⚪ غير محفوظ") + "\\n"
+             + "وسائل الدفع داخل نفس البوابة: فودافون كاش + اتصالات كاش\\n"
+             + "API: https://gate.sha7nawy.com/api/v2\\n"
+             + "التشفير: " + ("جاهز" if sha7nawy_fernet() else "غير جاهز — راجع BOOMPAY_ENCRYPTION_SECRET") + "\\n\\n"
+             + "لن يتم عرض المفاتيح بعد حفظها. أرسل كل مفتاح في رسالة خاصة منفصلة.",
+             [
+                 [{"text":"➕ إضافة / تغيير Public Key","callback_data":"admin_sha7nawy_set_public"}],
+                 [{"text":"➕ إضافة / تغيير Secret Key","callback_data":"admin_sha7nawy_set_secret"}],
+                 [{"text":"🗑 حذف مفاتيح البوابة","callback_data":"admin_sha7nawy_clear"}],
+                 [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}],
+             ])
+    elif data in ("admin_sha7nawy_set_public", "admin_sha7nawy_set_secret"):
+        if chat_type != "private" or str(chat_id) != str(uid):
+            edit(chat_id, msg_id, "🔒 أرسل مفاتيح شحناوي في المحادثة الخاصة فقط."); return
+        if not redis or REDIS_DOWN or sha7nawy_fernet() is None:
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات أو التشفير غير جاهز. لم نطلب أي مفتاح."); return
+        step = "sha7nawy_public_key" if data.endswith("public") else "sha7nawy_secret_key"
+        save_state(uid, {"step": step})
+        edit(chat_id, msg_id, "🔑 ابعت " + ("Public Key" if step.endswith("public_key") else "Secret Key") + " في الرسالة التالية فقط. سيتم تشفيره وحذف رسالة الإدخال فور قراءتها.")
+    elif data=="admin_sha7nawy_clear":
+        if chat_type != "private" or str(chat_id) != str(uid):
+            edit(chat_id, msg_id, "🔒 حذف مفاتيح شحناوي متاح للأدمن في المحادثة الخاصة فقط."); return
+        if not delete_sha7nawy_credentials():
+            edit(chat_id, msg_id, "⚠️ تعذر حذف مفاتيح شحناوي."); return
+        edit(chat_id, msg_id, "✅ تم حذف مفاتيح شحناوي المحفوظة.", [[{"text":"⬅ إعدادات شحناوي","callback_data":"admin_sha7nawy","style":"primary"}]])
     elif data=="admin_boompay":
         configured = load_boompay_api_key() is not None
         status = "🔐 مفتاح محفوظ ومشفّر" if configured else "⚪ لم يتم ضبط المفتاح"
@@ -6295,6 +6394,23 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             return
         clear_state(uid)
         screen_send(chat_id, "✅ تم حفظ " + label + " مشفّرًا. افتح إعدادات Binance Pay واستخدم اختبار الاتصال (قراءة فقط).")
+        return
+    if step in ("sha7nawy_public_key", "sha7nawy_secret_key"):
+        if chat_type != "private" or str(chat_id) != str(uid) or not is_admin(uid):
+            clear_state(uid)
+            if message_id: telegram_delete_message(chat_id, message_id)
+            return
+        credential = text.strip()
+        if message_id: telegram_delete_message(chat_id, message_id)
+        if not credential or len(credential) > 4096 or any(ch.isspace() for ch in credential):
+            screen_send(chat_id, "❌ المفتاح غير صالح. ابعت قيمة واحدة بدون مسافات أو أسطر.")
+            return
+        kind = "public" if step.endswith("public_key") else "secret"
+        if not save_sha7nawy_credential(kind, credential):
+            screen_send(chat_id, "⚠️ لم يتم حفظ المفتاح. تأكد من Redis وإعداد BOOMPAY_ENCRYPTION_SECRET.")
+            return
+        clear_state(uid)
+        screen_send(chat_id, "✅ تم حفظ " + ("Public Key" if kind == "public" else "Secret Key") + " مشفّرًا. افتح إعدادات شحناوي لمراجعة الحالة.")
         return
     if step=="boompay_base_url":
         if not is_admin(uid) or str(chat_id) != str(uid):
@@ -9700,6 +9816,7 @@ def admin_panel(chat_id):
         [{"text":tr("🗂 تصنيف منتجات المتجر"),"callback_data":"admin_boompay_categories"}],
         [{"text":tr("🔐 إعدادات مزود BoomPay"),"callback_data":"admin_boompay"}],
         [{"text":tr("🔐 إعدادات Binance Pay"),"callback_data":"admin_binance"}],
+        [{"text":tr("💳 إعدادات شحناوي جيت"),"callback_data":"admin_sha7nawy"}],
         [{"text":tr("🔍 بحث ب ID مستخدم"),"callback_data":"admin_search"}],
         [{"text":tr("🔔 إرسال إشعار لمستخدم"),"callback_data":"admin_notify_user"}],
         [{"text":tr("📣 إعلان منتج متاح من جديد"),"callback_data":"admin_manage"}],
