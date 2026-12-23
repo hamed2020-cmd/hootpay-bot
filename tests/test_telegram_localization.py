@@ -199,17 +199,23 @@ class TelegramLocalizationTests(unittest.TestCase):
         source = "حساب جديد مع ضمان لمدة 30 يومًا"
         translated = "New account with a 30-day warranty"
         cache = {}
+        response = type("Response", (), {
+            "ok": True,
+            "json": lambda self: {"choices": [{"message": {"content": translated}}]},
+        })()
         with (
             patch.object(bot, "get_user", return_value={"telegram_language_code": "en"}),
             patch.object(bot, "db_get", side_effect=lambda key, default=None: cache.get(key, default)),
             patch.object(bot, "db_set", side_effect=lambda key, value: cache.update({key: value})) as save,
-            patch.object(bot.ai_support, "_groq_completion", return_value=translated) as completion,
+            patch.object(bot.requests, "post", return_value=response) as completion,
+            patch.dict("os.environ", {"GROQ_API_KEY": "test-key", "AI_SUPPORT_PROVIDER": "groq"}),
         ):
             first = bot.localize_boompay_content("123", source)
             second = bot.localize_boompay_content("123", source)
         self.assertEqual(first, translated)
         self.assertEqual(second, translated)
         completion.assert_called_once()
+        self.assertEqual(completion.call_args.kwargs["timeout"], (5, 20))
         save.assert_called_once()
 
     def test_dynamic_boompay_translation_keeps_arabic_user_locale_unchanged(self):
