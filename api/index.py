@@ -9615,7 +9615,6 @@ def admin_panel(chat_id):
         [{"text":tr("🗂 تصنيف منتجات المتجر"),"callback_data":"admin_boompay_categories"}],
         [{"text":tr("🔐 إعدادات مزود BoomPay"),"callback_data":"admin_boompay"}],
         [{"text":tr("🔐 إعدادات Binance Pay"),"callback_data":"admin_binance"}],
-        [{"text":tr("🔐 إعدادات Binance Pay"),"callback_data":"admin_binance"}],
         [{"text":tr("🔍 بحث ب ID مستخدم"),"callback_data":"admin_search"}],
         [{"text":tr("🔔 إرسال إشعار لمستخدم"),"callback_data":"admin_notify_user"}],
         [{"text":tr("📣 إعلان منتج متاح من جديد"),"callback_data":"admin_manage"}],
