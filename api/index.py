@@ -3,6 +3,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, ROUND_UP
 from urllib.parse import urlsplit, quote, parse_qsl
 import ipaddress
 import math
+from datetime import datetime, timezone
 from flask import Flask, request, jsonify, make_response, g
 from cryptography.fernet import Fernet, InvalidToken
 from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured, BoomPayUncertainResult, BoomPayConflict, extract_product_list, normalize_product, extract_balance_usd, provider_idempotency_key, customer_input_fields, extract_order, classify_order_status, build_order_payload, fetch_usd_egp_rate
@@ -828,6 +829,159 @@ def delete_sha7nawy_credentials():
 def build_sha7nawy_client():
     public_key, secret_key = load_sha7nawy_credentials()
     return Sha7nawyClient(public_key=public_key, secret_key=secret_key)
+
+
+SHA7NAWY_CREDIT_LUA = """
+local pending_raw = redis.call('GET', KEYS[1])
+if not pending_raw then return -1 end
+local pending = cjson.decode(pending_raw)
+if tostring(pending.reference or '') ~= ARGV[1] then return -2 end
+if tostring(pending.order_id or '') ~= ARGV[2] then return -3 end
+if redis.call('EXISTS', KEYS[2]) == 1 then return 2 end
+local user_raw = redis.call('GET', KEYS[3])
+if not user_raw then return -4 end
+local user = cjson.decode(user_raw)
+if tostring(user.wallet_currency or '') ~= 'EGP' then return -5 end
+local amount = tonumber(pending.amount) or 0
+if amount <= 0 or amount ~= amount or amount == math.huge then return -6 end
+user.topup = (tonumber(user.topup) or 0) + amount
+redis.call('SET', KEYS[3], cjson.encode(user))
+redis.call('SET', KEYS[2], ARGV[3], 'EX', 31536000)
+pending.status = 'completed'
+pending.completed_at = ARGV[4]
+redis.call('SET', KEYS[1], cjson.encode(pending), 'EX', 2592000)
+return 1
+"""
+
+
+def _sha7nawy_pending_key(reference):
+    return "hootpay:sha7nawy:pending:" + hashlib.sha256(str(reference).encode("utf-8")).hexdigest()
+
+
+def _sha7nawy_used_key(reference):
+    return "hootpay:sha7nawy:used:" + hashlib.sha256(str(reference).encode("utf-8")).hexdigest()
+
+
+def create_sha7nawy_payment(uid, method, amount, phone):
+    if not redis or REDIS_DOWN:
+        return False, "database", None
+    try:
+        amount = sha7nawy_normalize_amount(amount)
+        phone = sha7nawy_normalize_phone(phone)
+    except ValueError as exc:
+        return False, str(exc), None
+    if method not in ("vf_cash", "et_cash"):
+        return False, "method", None
+    if get_user_currency(uid) != "EGP":
+        return False, "currency", None
+    order_id = "HP-" + uuid.uuid4().hex
+    webhook_url = "https://hootpay-bot.vercel.app/api/webhooks/sha7nawy"
+    try:
+        response = build_sha7nawy_client().create_payment(
+            order_id=order_id, number=phone, amount=amount, method=method,
+            webhook_url=webhook_url, user_id=uid,
+        )
+        data = response.get("data") if isinstance(response.get("data"), dict) else {}
+        reference = str(data.get("reference") or "").strip()
+        if not reference or str(data.get("order_id") or order_id) != order_id:
+            return False, "invalid_provider_response", None
+        pending = {
+            "reference": reference, "order_id": order_id, "uid": str(uid),
+            "amount": amount, "currency": "EGP", "method": method,
+            "number": phone, "status": "pending", "created_at": int(time.time()),
+        }
+        redis.set(_sha7nawy_pending_key(reference), json.dumps(pending, ensure_ascii=False), ex=2592000)
+        return True, None, pending
+    except Sha7nawyNotConfigured:
+        return False, "not_configured", None
+    except Sha7nawyError as exc:
+        return False, "provider_error", {"provider_code": exc.code, "provider_status": exc.status_code}
+    except Exception as exc:
+        print("SHA7NAWY PAYMENT CREATE FAILED: " + type(exc).__name__)
+        return False, "internal", None
+
+
+@app.route("/api/webhooks/sha7nawy", methods=["POST"])
+def sha7nawy_webhook():
+    if not redis or REDIS_DOWN:
+        return jsonify({"ok": False, "error": "database_unavailable"}), 503
+    try:
+        payload = request.get_json(force=True, silent=False)
+    except Exception:
+        return jsonify({"ok": False, "error": "invalid_json"}), 400
+    if not isinstance(payload, dict) or not isinstance(payload.get("data"), dict):
+        return jsonify({"ok": False, "error": "invalid_payload"}), 400
+    data = payload["data"]
+    public_key, secret_key = load_sha7nawy_credentials()
+    signature = request.headers.get("X-Sha7nawy-Signature-256", "")
+    if not secret_key or not sha7nawy_verify_webhook_signature(secret_key, signature, data):
+        return jsonify({"ok": False, "error": "invalid_signature"}), 401
+    timestamp = request.headers.get("X-Sha7nawy-Timestamp", "")
+    try:
+        stamp = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+        if stamp.tzinfo is None or abs(time.time() - stamp.timestamp()) > 300:
+            return jsonify({"ok": False, "error": "stale_timestamp"}), 401
+    except (ValueError, TypeError):
+        return jsonify({"ok": False, "error": "invalid_timestamp"}), 401
+    event = str(request.headers.get("X-Sha7nawy-Event", payload.get("event", "")))
+    reference = str(data.get("reference") or "")
+    if not reference:
+        return jsonify({"ok": False, "error": "missing_reference"}), 400
+    raw = redis.get(_sha7nawy_pending_key(reference))
+    if isinstance(raw, bytes):
+        raw = raw.decode("utf-8")
+    try:
+        pending = json.loads(raw) if isinstance(raw, str) else raw
+    except Exception:
+        pending = None
+    if not isinstance(pending, dict):
+        # A repeated, already credited delivery is acknowledged without credit.
+        if redis.get(_sha7nawy_used_key(reference)):
+            return jsonify({"ok": True, "duplicate": True}), 200
+        return jsonify({"ok": False, "error": "unknown_reference"}), 404
+    expected = {
+        "order_id": str(pending.get("order_id")),
+        "amount": int(pending.get("amount") or 0),
+        "currency": "EGP",
+        "method": str(pending.get("method")),
+        "number": str(pending.get("number")),
+    }
+    checks = (
+        str(data.get("order_id") or "") == expected["order_id"],
+        str(data.get("currency") or "").upper() == "EGP",
+        str(data.get("method") or "") == expected["method"],
+        str(data.get("number") or "") == expected["number"],
+        sha7nawy_normalize_amount(data.get("amount")) == expected["amount"],
+    )
+    if not all(checks):
+        return jsonify({"ok": False, "error": "payment_mismatch"}), 409
+    if event == "transaction.rejected" or str(data.get("status") or "").lower() in ("rejected", "failed"):
+        pending["status"] = "rejected"
+        redis.set(_sha7nawy_pending_key(reference), json.dumps(pending, ensure_ascii=False), ex=2592000)
+        return jsonify({"ok": True, "rejected": True}), 200
+    if event != "transaction.completed" or str(data.get("status") or "").lower() != "completed":
+        return jsonify({"ok": True, "ignored": True}), 200
+    delivery = request.headers.get("X-Sha7nawy-Delivery", "")
+    if not delivery or len(delivery) > 128:
+        return jsonify({"ok": False, "error": "invalid_delivery_id"}), 400
+    try:
+        code = int(redis.eval(
+            SHA7NAWY_CREDIT_LUA,
+            keys=[_sha7nawy_pending_key(reference), _sha7nawy_used_key(reference), "hootpay:user:" + str(pending["uid"])],
+            args=[reference, expected["order_id"], delivery, datetime.now(timezone.utc).isoformat()],
+        ))
+    except Exception:
+        print("SHA7NAWY CREDIT ATOMIC SCRIPT FAILED")
+        return jsonify({"ok": False, "error": "credit_failed"}), 503
+    if code == 1:
+        try:
+            send(pending["uid"], "✅ تم تأكيد الدفع عبر شحناوي جيت وإضافة " + format_currency_amount(expected["amount"], "EGP") + " إلى رصيدك.")
+        except Exception:
+            pass
+        return jsonify({"ok": True, "credited": True}), 200
+    if code == 2:
+        return jsonify({"ok": True, "duplicate": True}), 200
+    return jsonify({"ok": False, "error": "credit_state_" + str(code)}), 409
 
 
 def get_boompay_auth_scheme():
@@ -6042,9 +6196,17 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             title = "🟡 <b>Top up via Binance</b>"
         edit(chat_id, msg_id, title + "\n\n" + prompt)
     elif data in ("topup_vod","topup_ets"):
+        if chat_type != "private":
+            edit(chat_id, msg_id, "🔒 الشحن عبر المحافظ متاح في المحادثة الخاصة فقط."); return
         if get_user_currency(uid) != "EGP":
-            edit(chat_id, msg_id, "⚠️ وسائل الشحن دي متاحة لمحافظ الجنيه المصري فقط."); return
-        method="فودافون كاش" if data=="topup_vod" else "اتصالات كاش"; num=VOD_NUMBER if data=="topup_vod" else ETS_NUMBER; save_state(uid, {"step":"topup_amount","method":method}); edit(chat_id, msg_id, f"حول على الرقم ده:\n{num}\n\nاكتب المبلغ اللي عايز تشحنه بـ {method}:")
+            edit(chat_id, msg_id, "⚠️ شحناوي متاح لمحافظ الجنيه المصري فقط."); return
+        public_key, secret_key = load_sha7nawy_credentials()
+        if not public_key or not secret_key:
+            edit(chat_id, msg_id, "⚠️ بوابة شحناوي غير مفعّلة حاليًا. لم يتم إنشاء طلب دفع."); return
+        method = "vf_cash" if data == "topup_vod" else "et_cash"
+        label = "فودافون كاش" if method == "vf_cash" else "اتصالات كاش"
+        save_state(uid, {"step":"sha7nawy_amount", "method":method})
+        edit(chat_id, msg_id, "💳 <b>شحن عبر شحناوي جيت</b>\\n\\nالوسيلة: " + label + "\\nاكتب مبلغ الشحن بالجنيه المصري (من 5 إلى 10,000 جنيه، رقم صحيح بدون كسور).")
     elif data=="menu_sell":
         if not can_user_sell(uid) or not get_user_currency(uid):
             scope_message = "🇪🇬 خدمة بيع الحسابات متاحة للمصريين فقط حاليًا." if get_marketplace_selling_scope() == 'egypt_only' else "⚠️ لازم تأكد دولة حسابك قبل استخدام البيع."
@@ -6620,6 +6782,42 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             send(chat_id, "❌ المبلغ غير صالح أو تعذر حفظه. ابعت رقمًا أكبر من صفر، بحد أقصى 1,000,000,000."); return
         clear_state(uid)
         send(chat_id, f"✅ تم تحديث الحد الأدنى للشحن إلى <b>{format_currency_amount(amount, currency)}</b>.", [[{"text":"💳 إعدادات الحد الأدنى","callback_data":"admin_topup_limits"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
+        return
+    if step == "sha7nawy_amount":
+        if chat_type != "private" or get_user_currency(uid) != "EGP":
+            clear_state(uid); screen_send(chat_id, "⚠️ شحن شحناوي متاح للمحافظ المصرية في المحادثة الخاصة فقط."); return
+        try:
+            amount = sha7nawy_normalize_amount(text.strip())
+        except ValueError:
+            screen_send(chat_id, "❌ المبلغ لازم يكون رقمًا صحيحًا من 5 إلى 10,000 جنيه بدون كسور. حاول مرة أخرى."); return
+        st["amount"] = amount
+        st["step"] = "sha7nawy_phone"
+        save_state(uid, st)
+        screen_send(chat_id, "📱 ابعت رقم المحفظة اللي هتدفع منها (11 رقم ويبدأ بـ 010 أو 011 أو 012 أو 015).")
+        return
+    if step == "sha7nawy_phone":
+        if chat_type != "private" or get_user_currency(uid) != "EGP":
+            clear_state(uid); screen_send(chat_id, "⚠️ تم إلغاء الطلب. أعد المحاولة من المحادثة الخاصة."); return
+        try:
+            phone = sha7nawy_normalize_phone(text.strip())
+        except ValueError:
+            screen_send(chat_id, "❌ رقم المحفظة غير صحيح. ابعت رقمًا مصريًا من 11 رقمًا يبدأ بـ 010 أو 011 أو 012 أو 015."); return
+        ok, error, pending = create_sha7nawy_payment(uid, st.get("method"), st.get("amount"), phone)
+        if not ok:
+            if error in ("amount_must_be_integer", "amount_out_of_range", "invalid_amount", "invalid_phone"):
+                screen_send(chat_id, "❌ بيانات الدفع غير صحيحة. أعد إدخال الطلب من زر الشحن."); clear_state(uid); return
+            screen_send(chat_id, "⚠️ تعذر إنشاء طلب الدفع لدى شحناوي. لم يتم إضافة أي رصيد. حاول لاحقًا أو تواصل مع الدعم.")
+            clear_state(uid); return
+        clear_state(uid)
+        label = "فودافون كاش" if pending["method"] == "vf_cash" else "اتصالات كاش"
+        screen_send(chat_id,
+            "💳 <b>طلب دفع شحناوي اتعمل بنجاح</b>\\n\\n"
+            + "الوسيلة: " + label + "\\n"
+            + "رقم المحفظة: <code>" + esc(pending["number"]) + "</code>\\n"
+            + "المبلغ: <b>" + esc(format_currency_amount(pending["amount"], "EGP")) + "</b>\\n"
+            + "رقم الطلب: <code>" + esc(pending["order_id"]) + "</code>\\n"
+            + "مرجع البوابة: <code>" + esc(pending["reference"]) + "</code>\\n\\n"
+            + "افتح إشعار المحفظة واتبع تعليمات التأكيد. الرصيد هيتضاف تلقائيًا بعد تأكيد البوابة.")
         return
     if step=="binance_topup_amount":
         if chat_type != "private" or get_user_currency(uid) not in ("EGP", "USD"):
