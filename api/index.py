@@ -483,7 +483,7 @@ def handle_binance_topup_order_id(uid, chat_id, order_id):
         "invalid_order_id": "❌ صيغة Order ID غير صحيحة. ابعت Order ID فقط كما يظهر في Binance Pay.",
         "no_pending_request": "⚠️ لا يوجد طلب Binance Pay مفتوح. ابدأ طلب شحن جديد.",
         "expired": "⌛ انتهت صلاحية طلب الدفع. ابدأ طلب شحن جديد.",
-        "already_used": "⛔ Order ID ده تم استخدامه قبل كده. لم يتم إضافة رصيد.",
+        "already_used": "⛔ Order ID ده تم استخدامه قبل كده. ابعت Order ID الخاص بعملية الدفع الحالية؛ لم يتم إضافة رصيد إضافي.",
         "api_not_configured": "⚠️ إعداد Binance API غير مكتمل. لم يتم إضافة أي رصيد.",
         "rate_limited": "⏳ تم فحص Binance مؤخرًا. انتظر قليلًا ثم أرسل Order ID مرة أخرى. لم يتم إضافة أي رصيد.",
         "api_unavailable": "⚠️ تعذر الاتصال بسجل Binance Pay. لم يتم إضافة أي رصيد؛ حاول لاحقًا بنفس Order ID.",
