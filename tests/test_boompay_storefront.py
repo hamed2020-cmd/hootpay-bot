@@ -195,6 +195,33 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
         self.assertEqual(bot.boompay_category_labels(snapshot)["provider_crunchyroll"], "Crunchyroll")
 
 
+    def test_opaque_category_key_displays_real_facebook_ads_category_in_list_and_header(self):
+        item = {
+            "provider_id": "214",
+            "name": "Facebook Ads Account 30 Days",
+            "category_name": "938E9045842D",
+            "category": "938E9045842D",
+            "price_usd": "1.00",
+            "customer_price_egp": 54.14,
+            "available": True,
+        }
+        snapshot = {"version": "v1", "updated_at": int(bot.time.time()), "products": [item]}
+        category = bot.boompay_product_category(item, {})
+        self.assertEqual(bot.safe_boompay_category_label(snapshot, category, {}), "💎 الحسابات الإعلانية")
+        with patch.object(bot, "get_products", return_value=[]), \\
+             patch.object(bot, "get_hidden_cats", return_value=[]), \\
+             patch.object(bot, "get_custom_cats", return_value={}), \\
+             patch.object(bot, "get_boompay_catalog", return_value=snapshot), \\
+             patch.object(bot, "get_boompay_category_overrides", return_value={}):
+            keyboard = bot.cats_kb()
+        button_texts = [button["text"] for row in keyboard for button in row]
+        self.assertTrue(any("💎 الحسابات الإعلانية" in value for value in button_texts))
+        self.assertFalse(any("938E9045842D" in value for value in button_texts))
+        with patch.object(bot, "get_boompay_catalog", return_value=snapshot), patch.object(bot, "edit") as edit:
+            bot.handle_cb("100", 100, 1, "bp_cat:" + category)
+        self.assertIn("💎 الحسابات الإعلانية", edit.call_args.args[2])
+        self.assertNotIn("938E9045842D", edit.call_args.args[2])
+
     def test_hex_provider_values_never_become_category_or_product_labels(self):
         item = {"provider_id": "938E9045842D", "name": "938E9045842D",
                 "category_name": "938E9045842D", "category": "938E9045842D"}
