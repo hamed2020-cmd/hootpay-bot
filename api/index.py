@@ -3801,8 +3801,9 @@ def account_product_card(product, viewer_uid):
             "🔒 بيانات الدخول وكلمات المرور وبيانات الاسترداد غير معروضة للمشترين.")
 
 
-def safe_boompay_category_label(snapshot, category, overrides=None):
-    """Return a customer-facing category title; never leak provider/category IDs."""
+def safe_boompay_category_label(snapshot, category, overrides=None, viewer_uid=None):
+    """Return a customer-facing category title localized for the viewing Telegram user."""
+
     products = (snapshot or {}).get("products", [])
     matching = [item for item in products
                 if isinstance(item, dict)
@@ -3814,16 +3815,17 @@ def safe_boompay_category_label(snapshot, category, overrides=None):
         "meta ads", "advertising account", "ads account",
         "حسابات إعلانية", "حسابات اعلانية", "حساب إعلاني", "حساب اعلاني",
     )):
-        return "💎 الحسابات الإعلانية"
-    label = boompay_category_labels(snapshot, overrides).get(category)
-    if isinstance(label, str) and label.strip() and not is_opaque_provider_identifier(label):
-        return label.strip()
-    for name in names:
-        if name and not is_opaque_provider_identifier(name):
-            return name
-    return "📦 خدمات أخرى"
+        label = "💎 الحسابات الإعلانية"
+    else:
+        label = boompay_category_labels(snapshot, overrides).get(category)
+        if not (isinstance(label, str) and label.strip() and not is_opaque_provider_identifier(label)):
+            label = next((name for name in names if name and not is_opaque_provider_identifier(name)), "📦 خدمات أخرى")
+        label = label.strip() if isinstance(label, str) else "📦 خدمات أخرى"
+    # Category titles are provider-derived content too; localize them just like
+    # product names, both in the category keyboard and the category page header.
+    return localize_boompay_content(viewer_uid, label, is_title=True) if viewer_uid is not None else label
 
-def cats_kb():
+def cats_kb(viewer_uid=None):
     prods=[p for p in get_products() if not p.get("seller")]; cats=[]
     hidden=get_hidden_cats()
     custom_cats=get_custom_cats()
@@ -3839,7 +3841,7 @@ def cats_kb():
         labels = boompay_category_labels(boompay_snapshot, overrides)
         for category, count in boompay_categories_for_snapshot(boompay_snapshot, overrides).items():
             if count:
-                cats.append(("boompay", category, count, safe_boompay_category_label(boompay_snapshot, category, overrides)))
+                cats.append(("boompay", category, count, safe_boompay_category_label(boompay_snapshot, category, overrides, viewer_uid)))
     kb=[]; row=[]
     for c in cats:
         if isinstance(c, tuple) and c[0] == "boompay":
@@ -4461,7 +4463,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ الصفحة المطلوبة لم تعد متاحة.")
             return
         edit(chat_id, msg_id,
-             f"💎 {esc(safe_boompay_category_label(snapshot, category))}\\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}",
+             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}",
              boompay_store_keyboard(snapshot, page, category, uid))
     elif data.startswith("bp_cat:"):
         snapshot = get_boompay_catalog()
@@ -5107,7 +5109,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data=="menu_home":
         edit(chat_id, msg_id, "🏠 <b>القائمة الرئيسية</b>\\nاستخدم الأزرار بالأسفل لاختيار الخدمة.")
     elif data=="menu_shop":
-        kb=cats_kb()
+        kb=cats_kb(uid)
         if not kb:
             message = "🛍 <b>كتالوج المتجر غير متاح حاليًا.</b>\n"
             message += "على الأدمن مزامنة كتالوج BoomPay من إعدادات المزود أولًا."
