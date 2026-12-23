@@ -3371,7 +3371,12 @@ def boompay_category_labels(snapshot, overrides=None):
     for item in products:
         key = boompay_product_category(item, overrides)
         provider_name = provider_category_name(item)
-        labels[key] = provider_name or display_names.get(key) or ("Other services" if key == "provider_other" else key.removeprefix("provider_").replace("_", " ").title())
+        product_name = provider_product_name(item)
+        # If a non-Latin category name was converted to a hash-only internal key,
+        # preserve the human-readable source name instead of exposing that hash.
+        hashed_key = bool(re.fullmatch(r"provider_[0-9a-fA-F]{8,}", key))
+        fallback_label = product_name if hashed_key else key.removeprefix("provider_").replace("_", " ").title()
+        labels[key] = provider_name or display_names.get(key) or ("Other services" if key == "provider_other" else fallback_label)
     return labels
 
 def get_boompay_category_overrides():
@@ -7708,7 +7713,12 @@ def boompay_category_labels(snapshot, overrides=None):
     for item in products:
         key = boompay_product_category(item, overrides)
         provider_name = provider_category_name(item)
-        labels[key] = provider_name or display_names.get(key) or ("Other services" if key == "provider_other" else key.removeprefix("provider_").replace("_", " ").title())
+        product_name = provider_product_name(item)
+        # If a non-Latin category name was converted to a hash-only internal key,
+        # preserve the human-readable source name instead of exposing that hash.
+        hashed_key = bool(re.fullmatch(r"provider_[0-9a-fA-F]{8,}", key))
+        fallback_label = product_name if hashed_key else key.removeprefix("provider_").replace("_", " ").title()
+        labels[key] = provider_name or display_names.get(key) or ("Other services" if key == "provider_other" else fallback_label)
     return labels
 
 def get_boompay_category_overrides():
