@@ -1021,7 +1021,13 @@ def sha7nawy_webhook():
                     reason = candidate_text[:300]
                     break
         if not reason:
-            reason = "لم يوضح مزود المحفظة سبب الرفض."
+            # Sha7nawy may send the transaction title instead of the actual
+            # timeout reason for this expired wallet-confirmation event.
+            generic_title = str(data.get("message") or data.get("description") or "").strip().casefold()
+            if generic_title == "hoot pay wallet top-up" and str(data.get("status") or "").lower() == "expired":
+                reason = "انتهت مهلة تأكيد السحب (60 ثانية)"
+            else:
+                reason = "لم يوضح مزود المحفظة سبب الرفض."
         pending["rejection_reason"] = reason
         redis.set(_sha7nawy_pending_key(reference), json.dumps(pending, ensure_ascii=False), ex=2592000)
         try:
