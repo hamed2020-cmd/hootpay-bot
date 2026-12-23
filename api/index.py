@@ -11581,6 +11581,23 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         clear_state(uid)
         screen_send(chat_id, "✅ تم حفظ " + label + " مشفّرًا. افتح إعدادات Binance Pay واستخدم اختبار الاتصال (قراءة فقط).")
         return
+    if step in ("sha7nawy_public_key", "sha7nawy_secret_key"):
+        if chat_type != "private" or str(chat_id) != str(uid) or not is_admin(uid):
+            clear_state(uid)
+            if message_id: telegram_delete_message(chat_id, message_id)
+            return
+        credential = text.strip()
+        if message_id: telegram_delete_message(chat_id, message_id)
+        if not credential or len(credential) > 4096 or any(ch.isspace() for ch in credential):
+            screen_send(chat_id, "❌ المفتاح غير صالح. ابعت قيمة واحدة بدون مسافات أو أسطر.")
+            return
+        kind = "public" if step.endswith("public_key") else "secret"
+        if not save_sha7nawy_credential(kind, credential):
+            screen_send(chat_id, "⚠️ لم يتم حفظ المفتاح. تأكد من Redis وإعداد BOOMPAY_ENCRYPTION_SECRET.")
+            return
+        clear_state(uid)
+        screen_send(chat_id, "✅ تم حفظ " + ("Public Key" if kind == "public" else "Secret Key") + " مشفّرًا. افتح إعدادات شحناوي لمراجعة الحالة.")
+        return
     if step=="boompay_base_url":
         if not is_admin(uid) or str(chat_id) != str(uid):
             clear_state(uid)
