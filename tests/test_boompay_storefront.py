@@ -221,7 +221,7 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
         self.assertFalse(any("938E9045842D" in value for value in button_texts))
         with patch.object(bot, "get_boompay_catalog", return_value=snapshot), patch.object(bot, "edit") as edit:
             bot.handle_cb("100", 100, 1, "bp_cat:" + category)
-        self.assertIn("💎 الحسابات الإعلانية", edit.call_args.args[2])
+        self.assertIn("💎 Advertising accounts", edit.call_args.args[2])
         self.assertNotIn("938E9045842D", edit.call_args.args[2])
 
     def test_hex_provider_values_never_become_category_or_product_labels(self):
