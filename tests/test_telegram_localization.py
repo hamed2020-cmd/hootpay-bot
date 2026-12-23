@@ -91,9 +91,8 @@ class TelegramLocalizationTests(unittest.TestCase):
         description = "حساب ممتاز - contact me at example@example.com"
         with patch.object(bot, "get_user", return_value={"telegram_language_code": "en"}):
             localized = bot.localize_telegram_payload("123", description)
-        self.assertNotIn("حساب", localized)
-        self.assertIn("[Text unavailable in this language]", localized)
-        self.assertIn("contact me at example@example.com", localized)
+        self.assertEqual(localized, description)
+        self.assertNotIn("[Text unavailable in this language]", localized)
 
 
     def test_final_telegram_sender_applies_localization_and_newline_normalization(self):
@@ -135,10 +134,8 @@ class TelegramLocalizationTests(unittest.TestCase):
         description = "This is a customer description containing 💰 الرصيد and مكتمل."
         with patch.object(bot, "get_user", return_value={"telegram_language_code": "en"}):
             localized = bot.localize_telegram_payload("123", description)
-        self.assertNotIn("الرصيد", localized)
-        self.assertNotIn("مكتمل", localized)
-        self.assertIn("[Text unavailable in this language]", localized)
-        self.assertIn("This is a customer description containing", localized)
+        self.assertEqual(localized, description)
+        self.assertNotIn("[Text unavailable in this language]", localized)
 
 
     def test_common_store_and_account_messages_localize_in_all_supported_languages(self):
@@ -340,20 +337,7 @@ class TelegramLocalizationTests(unittest.TestCase):
 
 
 
-    def test_non_arabic_payloads_never_contain_arabic_script(self):
-        samples = {
-            "en": "[Text unavailable in this language]",
-            "fr": "[Texte indisponible dans cette langue]",
-            "de": "[Text in dieser Sprache nicht verfügbar]",
-            "es": "[Texto no disponible en este idioma]",
-            "tr": "[Bu dilde metin mevcut değil]",
-            "pt": "[Texto indisponível neste idioma]",
-            "ru": "[Текст недоступен на этом языке]",
-        }
-        arabic_script = re.compile(
-            r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF"
-            r"\uFB50-\uFDFF\uFE70-\uFEFF\U0001EE00-\U0001EEFF]"
-        )
+    def test_untranslated_provider_text_is_preserved_without_placeholder(self):
         payload = {
             "text": "💎 Muse — 30 مليار توكن | Warranty: 3 ايام",
             "reply_markup": {"inline_keyboard": [[
@@ -361,15 +345,17 @@ class TelegramLocalizationTests(unittest.TestCase):
                 {"text": "Buy now", "callback_data": "buy:123"},
             ]]},
         }
-        for language, fallback in samples.items():
+        for language in ("en", "fr", "de", "es", "tr", "pt", "ru"):
             with self.subTest(language=language), patch.object(
                 bot, "get_user", return_value={"telegram_language_code": language}
             ):
                 localized = bot.localize_telegram_payload("123", payload)
                 rendered = json.dumps(localized, ensure_ascii=False)
-                self.assertIsNone(arabic_script.search(rendered))
-                self.assertIn(fallback, rendered)
+                self.assertIn("30 مليار توكن", rendered)
+                self.assertIn("3 ايام", rendered)
                 self.assertIn("purchase:123", rendered)
+                self.assertNotIn("unavailable in this language", rendered)
+                self.assertNotIn("indisponible dans cette langue", rendered)
 
     def test_arabic_locale_keeps_arabic_payload_unchanged(self):
         payload = {"text": "المنتجات المتاحة: 3"}
