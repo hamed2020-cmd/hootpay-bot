@@ -3350,7 +3350,13 @@ def normalize_provider_service_text(value):
 
 def is_opaque_provider_identifier(value):
     text = str(value or "").strip()
-    return bool(text and (text.isdigit() or re.fullmatch(r"[0-9a-fA-F]{8,}", text)))
+    # Provider category keys may wrap the raw hexadecimal ID with a prefix.
+    candidate = text.removeprefix("provider_")
+    return bool(text and (
+        text.isdigit()
+        or re.fullmatch(r"[0-9a-fA-F]{8,}", text)
+        or (candidate != text and re.fullmatch(r"[0-9a-fA-F]{8,}", candidate))
+    ))
 
 
 def provider_product_name(item):
@@ -7692,7 +7698,13 @@ def normalize_provider_service_text(value):
 
 def is_opaque_provider_identifier(value):
     text = str(value or "").strip()
-    return bool(text and (text.isdigit() or re.fullmatch(r"[0-9a-fA-F]{8,}", text)))
+    # Provider category keys may wrap the raw hexadecimal ID with a prefix.
+    candidate = text.removeprefix("provider_")
+    return bool(text and (
+        text.isdigit()
+        or re.fullmatch(r"[0-9a-fA-F]{8,}", text)
+        or (candidate != text and re.fullmatch(r"[0-9a-fA-F]{8,}", candidate))
+    ))
 
 
 def provider_product_name(item):
