@@ -11186,7 +11186,25 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                          + "قيمة الشحن: " + esc(format_currency_amount(amount, "EGP")) + "\\n"
                          + "المبلغ المطلوب: " + esc(format_currency_amount(item.get("payable_amount", amount), "EGP")) + "\\n"
                          + "المرجع: <code>" + esc(ref) + "</code>")
-        edit(chat_id, msg_id, "\\n".join(lines), [[{"text":"⬅️ رجوع للرصيد","callback_data":"menu_balance"}]])
+        edit(chat_id, msg_id, "\\n".join(lines), [[{"text":"⬅️ رجوع للرصيد","callback_data":"balance_back"}]])
+    elif data=="balance_back":
+        u = get_user(uid)
+        currency = get_user_currency(uid) or "غير محددة"
+        if currency not in ("EGP", "USD"):
+            edit(chat_id, msg_id, "⚠️ عملة محفظتك غير مؤكدة. تواصل مع الدعم قبل أي عملية مالية."); return
+        withdrawal_scope = "لجميع المستخدمين" if get_withdrawal_scope() == "all" else "للمصريين فقط"
+        balance_text = (
+            "💰 <b>رصيدك</b> — العملة: <b>" + currency + "</b>\\n\\n"
+            + "🟣 شحن متاح: " + format_currency_amount(u["topup"], currency) + "\\n"
+            + "🟢 أرباح متاحة: " + format_currency_amount(u["earnings"], currency) + "\\n"
+            + "🔒 محجوز لطلبات معلقة: " + format_currency_amount(u.get("held", 0), currency) + "\\n\\n"
+            + "🛒 المتاح للشراء = شحن + أرباح\\n"
+            + "🏧 السحب: " + withdrawal_scope + ". وسائل السحب الحالية بالجنيه المصري فقط."
+        )
+        edit(chat_id, msg_id, balance_text, [
+            [{"text":"➕ طلب شحن رصيد","callback_data":"menu_topup"}],
+            [{"text":"📜 سجل الشحن","callback_data":"sha7nawy_history"}],
+        ])
     elif data=="menu_topup":
         wallet_currency = get_user_currency(uid)
         if wallet_currency not in ("EGP", "USD"):
