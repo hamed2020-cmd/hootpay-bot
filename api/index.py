@@ -6497,9 +6497,15 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         save_state(uid, {"step":"withdraw_amount"}); send(chat_id, "🏧 اكتب المبلغ:"); return
     if text in ("🆘 الدعم","الدعم"): send(chat_id, f"🆘 الدعم: {SUPPORT}"); return
     st=get_state(uid); step=st.get("step")
+    def input_reply(*args, **kwargs):
+        # User-entered data must receive a fresh reply below the user's message.
+        # Keep the new reply as the active screen for subsequent menu navigation.
+        kwargs["force_new"] = True
+        return screen_send(chat_id, *args, **kwargs)
+
     if step in ("sha7nawy_amount", "sha7nawy_phone") and text.strip().lower() in ("cancel", "/cancel", "الغاء", "إلغاء"):
         clear_state(uid)
-        screen_send(chat_id, "❌ تم إلغاء طلب الشحن. لم يتم إنشاء أي عملية دفع.")
+        input_reply( "❌ تم إلغاء طلب الشحن. لم يتم إنشاء أي عملية دفع.")
         return
     if step in ("sell_username","sell_password","sell_recovery") and message_id:
         telegram_delete_message(chat_id,message_id)
@@ -6582,7 +6588,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         if message.get("chat", {}).get("type") != "private" or str(chat_id) != str(uid):
             clear_state(uid)
             telegram_delete_message(chat_id, incoming_message_id)
-            screen_send(chat_id, "⚠️ لا ترسل بيانات Binance في مجموعة. أعد العملية من المحادثة الخاصة مع البوت.")
+            input_reply( "⚠️ لا ترسل بيانات Binance في مجموعة. أعد العملية من المحادثة الخاصة مع البوت.")
             return
         if not is_admin(uid):
             clear_state(uid)
@@ -6591,15 +6597,15 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         credential = text.strip()
         telegram_delete_message(chat_id, incoming_message_id)
         if not credential or len(credential) > 4096 or any(ch.isspace() for ch in credential):
-            screen_send(chat_id, "❌ القيمة غير صالحة. ابعت قيمة المفتاح فقط بدون مسافات أو أسطر.")
+            input_reply( "❌ القيمة غير صالحة. ابعت قيمة المفتاح فقط بدون مسافات أو أسطر.")
             return
         saver = save_binance_api_key if step == "binance_api_key" else save_binance_api_secret
         label = "API Key" if step == "binance_api_key" else "API Secret"
         if not saver(credential):
-            screen_send(chat_id, "⚠️ لم يتم حفظ " + label + ". تأكد من اتصال Redis وإعداد BOOMPAY_ENCRYPTION_SECRET. لم يتم الاحتفاظ بالقيمة في الذاكرة.")
+            input_reply( "⚠️ لم يتم حفظ " + label + ". تأكد من اتصال Redis وإعداد BOOMPAY_ENCRYPTION_SECRET. لم يتم الاحتفاظ بالقيمة في الذاكرة.")
             return
         clear_state(uid)
-        screen_send(chat_id, "✅ تم حفظ " + label + " مشفّرًا. افتح إعدادات Binance Pay واستخدم اختبار الاتصال (قراءة فقط).")
+        input_reply( "✅ تم حفظ " + label + " مشفّرًا. افتح إعدادات Binance Pay واستخدم اختبار الاتصال (قراءة فقط).")
         return
     if step in ("binance_api_key", "binance_api_secret"):
         update = request.get_json(silent=True) or {}
@@ -6608,7 +6614,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         if message.get("chat", {}).get("type") != "private" or str(chat_id) != str(uid):
             clear_state(uid)
             telegram_delete_message(chat_id, incoming_message_id)
-            screen_send(chat_id, "⚠️ لا ترسل بيانات Binance في مجموعة. أعد العملية من المحادثة الخاصة مع البوت.")
+            input_reply( "⚠️ لا ترسل بيانات Binance في مجموعة. أعد العملية من المحادثة الخاصة مع البوت.")
             return
         if not is_admin(uid):
             clear_state(uid)
@@ -6617,15 +6623,15 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         credential = text.strip()
         telegram_delete_message(chat_id, incoming_message_id)
         if not credential or len(credential) > 4096 or any(ch.isspace() for ch in credential):
-            screen_send(chat_id, "❌ القيمة غير صالحة. ابعت قيمة المفتاح فقط بدون مسافات أو أسطر.")
+            input_reply( "❌ القيمة غير صالحة. ابعت قيمة المفتاح فقط بدون مسافات أو أسطر.")
             return
         saver = save_binance_api_key if step == "binance_api_key" else save_binance_api_secret
         label = "API Key" if step == "binance_api_key" else "API Secret"
         if not saver(credential):
-            screen_send(chat_id, "⚠️ لم يتم حفظ " + label + ". تأكد من اتصال Redis وإعداد BOOMPAY_ENCRYPTION_SECRET. لم يتم الاحتفاظ بالقيمة في الذاكرة.")
+            input_reply( "⚠️ لم يتم حفظ " + label + ". تأكد من اتصال Redis وإعداد BOOMPAY_ENCRYPTION_SECRET. لم يتم الاحتفاظ بالقيمة في الذاكرة.")
             return
         clear_state(uid)
-        screen_send(chat_id, "✅ تم حفظ " + label + " مشفّرًا. افتح إعدادات Binance Pay واستخدم اختبار الاتصال (قراءة فقط).")
+        input_reply( "✅ تم حفظ " + label + " مشفّرًا. افتح إعدادات Binance Pay واستخدم اختبار الاتصال (قراءة فقط).")
         return
     if step in ("sha7nawy_public_key", "sha7nawy_secret_key"):
         if chat_type != "private" or str(chat_id) != str(uid) or not is_admin(uid):
@@ -6635,14 +6641,14 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         credential = text.strip()
         if message_id: telegram_delete_message(chat_id, message_id)
         if not credential or len(credential) > 4096 or any(ch.isspace() for ch in credential):
-            screen_send(chat_id, "❌ المفتاح غير صالح. ابعت قيمة واحدة بدون مسافات أو أسطر.")
+            input_reply( "❌ المفتاح غير صالح. ابعت قيمة واحدة بدون مسافات أو أسطر.")
             return
         kind = "public" if step.endswith("public_key") else "secret"
         if not save_sha7nawy_credential(kind, credential):
-            screen_send(chat_id, "⚠️ لم يتم حفظ المفتاح. تأكد من Redis وإعداد BOOMPAY_ENCRYPTION_SECRET.")
+            input_reply( "⚠️ لم يتم حفظ المفتاح. تأكد من Redis وإعداد BOOMPAY_ENCRYPTION_SECRET.")
             return
         clear_state(uid)
-        screen_send(chat_id, "✅ تم حفظ " + ("Public Key" if kind == "public" else "Secret Key") + " مشفّرًا. افتح إعدادات شحناوي لمراجعة الحالة.")
+        input_reply( "✅ تم حفظ " + ("Public Key" if kind == "public" else "Secret Key") + " مشفّرًا. افتح إعدادات شحناوي لمراجعة الحالة.")
         return
     if step=="boompay_base_url":
         if not is_admin(uid) or str(chat_id) != str(uid):
@@ -6855,32 +6861,32 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         return
     if step == "sha7nawy_amount":
         if chat_type != "private" or get_user_currency(uid) != "EGP":
-            clear_state(uid); screen_send(chat_id, "⚠️ شحن شحناوي متاح للمحافظ المصرية في المحادثة الخاصة فقط."); return
+            clear_state(uid); input_reply( "⚠️ شحن شحناوي متاح للمحافظ المصرية في المحادثة الخاصة فقط."); return
         try:
             amount = sha7nawy_normalize_amount(text.strip())
         except ValueError:
-            screen_send(chat_id, "❌ المبلغ لازم يكون رقمًا صحيحًا من 5 إلى 10,000 جنيه بدون كسور. حاول مرة أخرى."); return
+            input_reply( "❌ المبلغ لازم يكون رقمًا صحيحًا من 5 إلى 10,000 جنيه بدون كسور. حاول مرة أخرى."); return
         st["amount"] = amount
         st["step"] = "sha7nawy_phone"
         save_state(uid, st)
-        screen_send(chat_id, "📱 ابعت رقم المحفظة اللي هتدفع منها (11 رقم ويبدأ بـ 010 أو 011 أو 012 أو 015).")
+        input_reply( "📱 ابعت رقم المحفظة اللي هتدفع منها (11 رقم ويبدأ بـ 010 أو 011 أو 012 أو 015).")
         return
     if step == "sha7nawy_phone":
         if chat_type != "private" or get_user_currency(uid) != "EGP":
-            clear_state(uid); screen_send(chat_id, "⚠️ تم إلغاء الطلب. أعد المحاولة من المحادثة الخاصة."); return
+            clear_state(uid); input_reply( "⚠️ تم إلغاء الطلب. أعد المحاولة من المحادثة الخاصة."); return
         try:
             phone = sha7nawy_normalize_phone(text.strip())
         except ValueError:
-            screen_send(chat_id, "❌ رقم المحفظة غير صحيح. ابعت رقمًا مصريًا من 11 رقمًا يبدأ بـ 010 أو 011 أو 012 أو 015."); return
+            input_reply( "❌ رقم المحفظة غير صحيح. ابعت رقمًا مصريًا من 11 رقمًا يبدأ بـ 010 أو 011 أو 012 أو 015."); return
         ok, error, pending = create_sha7nawy_payment(uid, st.get("method"), st.get("amount"), phone)
         if not ok:
             if error in ("amount_must_be_integer", "amount_out_of_range", "invalid_amount", "invalid_phone"):
-                screen_send(chat_id, "❌ بيانات الدفع غير صحيحة. أعد إدخال الطلب من زر الشحن."); clear_state(uid); return
-            screen_send(chat_id, "⚠️ تعذر إنشاء طلب الدفع لدى شحناوي. لم يتم إضافة أي رصيد. حاول لاحقًا أو تواصل مع الدعم.")
+                input_reply( "❌ بيانات الدفع غير صحيحة. أعد إدخال الطلب من زر الشحن."); clear_state(uid); return
+            input_reply( "⚠️ تعذر إنشاء طلب الدفع لدى شحناوي. لم يتم إضافة أي رصيد. حاول لاحقًا أو تواصل مع الدعم.")
             clear_state(uid); return
         clear_state(uid)
         label = "فودافون كاش" if pending["method"] == "vf_cash" else "اتصالات كاش"
-        screen_send(chat_id,
+        input_reply(
             "💳 <b>طلب دفع شحناوي اتعمل بنجاح</b>\n\n"
             + "الوسيلة: " + label + "\n"
             + "رقم المحفظة: <code>" + esc(pending["number"]) + "</code>\n"
@@ -6891,12 +6897,12 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         return
     if step=="binance_topup_amount":
         if chat_type != "private" or get_user_currency(uid) not in ("EGP", "USD"):
-            clear_state(uid); screen_send(chat_id, "⚠️ شحن Binance Pay متاح في المحادثة الخاصة للمحافظ المؤكدة بالجنيه أو الدولار فقط."); return
+            clear_state(uid); input_reply( "⚠️ شحن Binance Pay متاح في المحادثة الخاصة للمحافظ المؤكدة بالجنيه أو الدولار فقط."); return
         handle_binance_topup_amount(uid, chat_id, text)
         return
     if step=="binance_topup_order_id":
         if chat_type != "private":
-            clear_state(uid); screen_send(chat_id, "🔒 إرسال Order ID متاح في المحادثة الخاصة فقط."); return
+            clear_state(uid); input_reply( "🔒 إرسال Order ID متاح في المحادثة الخاصة فقط."); return
         handle_binance_topup_order_id(uid, chat_id, text)
         return
     if step=="topup_amount":
