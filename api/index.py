@@ -302,9 +302,9 @@ def create_binance_topup_request(uid, wallet_amount):
     if not BINANCE_PAY_RECIPIENT_ID:
         return False, "recipient_not_configured", None
     binance_client = build_binance_pay_client()
-    if binance_client.credentials_error == "database":
+    if getattr(binance_client, "credentials_error", None) == "database":
         return False, "database", None
-    if binance_client.credentials_error or not binance_client.configured:
+    if getattr(binance_client, "credentials_error", None) or not binance_client.configured:
         return False, "api_not_configured", None
     currency = get_user_currency(uid)
     if currency not in ("EGP", "USD"):
