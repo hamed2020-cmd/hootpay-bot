@@ -4,6 +4,7 @@ from urllib.parse import urlsplit, quote, parse_qsl
 import ipaddress
 import math
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from flask import Flask, request, jsonify, make_response, g
 from cryptography.fernet import Fernet, InvalidToken
 from boompay_client import BoomPayClient, BoomPayError, BoomPayNotConfigured, BoomPayUncertainResult, BoomPayConflict, extract_product_list, normalize_product, extract_balance_usd, provider_idempotency_key, customer_input_fields, extract_order, classify_order_status, build_order_payload, fetch_usd_egp_rate
@@ -7233,7 +7234,7 @@ def process_country_webapp_message(uid, chat_id, message):
 def get_user(uid):
     u = db_get(f"hootpay:user:{uid}", None)
     if not isinstance(u, dict):
-        u = {"id":str(uid),"topup":0,"earnings":0,"held":0,"orders":[],"wallet_currency":None}
+        u = {"id":str(uid),"topup":0,"earnings":0,"held":0,"orders":[],"wallet_currency":None,"created_at":int(time.time())}
         db_set(f"hootpay:user:{uid}", u)
         return u
     if "held" not in u or not isinstance(u.get("held"), (int,float)): u["held"] = 0
@@ -10115,6 +10116,48 @@ def boompay_admin_order_status_label(order):
     return "بانتظار التنفيذ اليدوي"
 
 
+def get_user_statistics():
+    """Count registered Telegram users from Redis without relying on in-memory request state."""
+    if not redis or REDIS_DOWN:
+        return None
+    totals = {"total": 0, "egypt": 0, "foreign": 0, "unconfirmed": 0, "new_today": 0}
+    cairo_today = datetime.now(ZoneInfo("Africa/Cairo")).date()
+    cursor = 0
+    try:
+        while True:
+            cursor, keys = redis.scan(cursor=int(cursor), match="hootpay:user:*", count=500)
+            if isinstance(cursor, bytes): cursor = cursor.decode("utf-8")
+            for raw_key in keys or []:
+                if isinstance(raw_key, bytes): raw_key = raw_key.decode("utf-8")
+                uid = str(raw_key).removeprefix("hootpay:user:")
+                if not re.fullmatch(r"[1-9][0-9]{4,19}", uid): continue
+                raw = redis.get(str(raw_key))
+                if isinstance(raw, bytes): raw = raw.decode("utf-8")
+                if isinstance(raw, str):
+                    try: user = json.loads(raw)
+                    except (TypeError, ValueError): continue
+                else: user = raw
+                if not isinstance(user, dict): continue
+                totals["total"] += 1
+                country_code = str(user.get("country_code") or "").upper()
+                if user.get("country_confirmed") is True and country_code == "EG":
+                    totals["egypt"] += 1
+                elif user.get("country_confirmed") is True and re.fullmatch(r"[A-Z]{2}", country_code):
+                    totals["foreign"] += 1
+                else:
+                    totals["unconfirmed"] += 1
+                created_at = user.get("created_at")
+                if isinstance(created_at, (int, float)) and created_at > 0:
+                    try:
+                        if datetime.fromtimestamp(created_at, ZoneInfo("Africa/Cairo")).date() == cairo_today:
+                            totals["new_today"] += 1
+                    except (OverflowError, OSError, ValueError): pass
+            if str(cursor) in ("0", ""): break
+        return totals
+    except Exception:
+        print("USER STATISTICS SCAN FAILED")
+        return None
+
 def admin_panel(chat_id):
     uid=str(chat_id)
     tr=lambda phrase: localize_telegram_payload(uid, phrase)
@@ -10133,6 +10176,7 @@ def admin_panel(chat_id):
     selling_scope=tr("لجميع الدول") if get_marketplace_selling_scope()=="all" else tr("للمصريين فقط")
     withdrawal_scope=tr("لجميع المستخدمين") if get_withdrawal_scope()=="all" else tr("للمصريين فقط")
     kb=[
+        [{"text":tr("👥 إحصائيات المستخدمين"),"callback_data":"admin_user_stats"}],
         [{"text":tr("💰 أرباح المنصة"),"callback_data":"admin_profit"}],
         [{"text":tr("📦 طلبات الشراء")+f" ({len(po)})","callback_data":"admin_orders"}],
         [{"text":tr("🚨 بلاغات الحسابات")+f" ({len(account_disputes)})","callback_data":"admin_account_disputes"}],
@@ -10199,6 +10243,31 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         show_user_notification(chat_id, uid, notification_id, page, msg_id)
     elif data=="notifications_close":
         edit(chat_id, msg_id, "🏠 استخدم القائمة بالأسفل.")
+    elif data=="admin_user_stats":
+        if chat_type != "private" or str(chat_id) != str(uid):
+            edit(chat_id, msg_id, "🔒 إحصائيات المستخدمين متاحة للأدمن في المحادثة الخاصة فقط.")
+            return
+        stats = get_user_statistics()
+        if stats is None:
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة حاليًا؛ لم يتم عرض أرقام غير مؤكدة.", [
+                [{"text":"🔄 إعادة المحاولة","callback_data":"admin_user_stats"}],
+                [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}],
+            ])
+            return
+        body = (
+            "👥 <b>إحصائيات مستخدمي Hoot Pay</b>\\n\\n"
+            f"📊 إجمالي المستخدمين المسجلين: <b>{stats['total']}</b>\\n"
+            f"🇪🇬 المستخدمون من مصر: <b>{stats['egypt']}</b>\\n"
+            f"🌍 المستخدمون من الدول الأخرى: <b>{stats['foreign']}</b>\\n"
+            f"❔ لم يؤكدوا الدولة: <b>{stats['unconfirmed']}</b>\\n"
+            f"🆕 مستخدمون جدد اليوم: <b>{stats['new_today']}</b>\\n\\n"
+            "يُحسب المستخدم مرة واحدة حسب سجل Telegram ID في قاعدة البيانات.\\n"
+            "ملاحظة: تتبع تاريخ الانضمام يبدأ من هذا التحديث؛ الحسابات القديمة التي لا تملك تاريخ إنشاء محفوظًا لا تدخل في رقم المستخدمين الجدد اليوم."
+        )
+        edit(chat_id, msg_id, body, [
+            [{"text":"🔄 تحديث الإحصائيات","callback_data":"admin_user_stats"}],
+            [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}],
+        ])
     elif data=="admin_profit":
         if not redis or REDIS_DOWN:
             edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة؛ لا يمكن حساب الأرباح بأمان.", [[{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
