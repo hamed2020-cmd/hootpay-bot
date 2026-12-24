@@ -36,7 +36,7 @@ class UserNotificationBadgeTests(unittest.TestCase):
             keyboard = bot.bottom_keyboard("foreign-user")
         labels = [button["text"] for row in keyboard["keyboard"] for button in row]
         self.assertNotIn("💸 بيع", labels)
-        self.assertIn("➕ شحن", labels)
+        self.assertNotIn("➕ شحن", labels)
 
     def test_selling_button_is_visible_when_admin_scope_allows_user(self):
         with patch.object(bot, "can_user_sell", return_value=True), \
