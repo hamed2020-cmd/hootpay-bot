@@ -1467,6 +1467,26 @@ def get_all_cats():
     deleted=get_deleted_cats()
     cats=[c for c in cats if c not in deleted]
     return cats
+SOCIAL_SELL_PLATFORMS = {
+    "facebook": "Facebook", "fb": "Facebook",
+    "instagram": "Instagram", "insta": "Instagram",
+    "tiktok": "TikTok", "tik tok": "TikTok",
+    "telegram": "Telegram",
+    "x": "X", "twitter": "X",
+    "snapchat": "Snapchat",
+    "youtube": "YouTube",
+    "twitch": "Twitch",
+    "discord": "Discord",
+    "pinterest": "Pinterest",
+    "linkedin": "LinkedIn",
+    "reddit": "Reddit",
+    "threads": "Threads",
+    "whatsapp": "WhatsApp",
+}
+def normalize_social_sell_platform(raw):
+    if not raw: return None
+    return SOCIAL_SELL_PLATFORMS.get(str(raw).strip().lower())
+
 def find_cat(raw, include_hidden=False):
     if not raw: return None
     t=str(raw).strip()
@@ -1918,8 +1938,8 @@ UI_TRANSLATIONS = {
 "⚠️ لم يعد حسابك مؤهلًا للسحب أو أن وسيلة السحب بعملتك غير متاحة حاليًا.": {"en":"⚠️ Your account is no longer eligible for withdrawals, or withdrawals in your wallet currency are unavailable.","fr":"⚠️ Votre compte n’est plus autorisé à effectuer des retraits, ou les retraits dans la devise de votre portefeuille sont indisponibles.","de":"⚠️ Dein Konto ist nicht mehr für Auszahlungen berechtigt oder Auszahlungen in deiner Wallet-Währung sind nicht verfügbar.","es":"⚠️ Tu cuenta ya no puede retirar fondos o los retiros en la moneda de tu billetera no están disponibles.","tr":"⚠️ Hesabınız artık para çekmeye uygun değil veya cüzdan para biriminizde çekim yapılamıyor.","pt":"⚠️ Sua conta não está mais habilitada para saques ou saques na moeda da sua carteira não estão disponíveis.","ru":"⚠️ Ваш аккаунт больше не может выводить средства или вывод в валюте кошелька недоступен."},
 "🇪🇬 البيع متاح للمصريين فقط حاليًا، أو تأكد من دولة حسابك.": {"en":"🇪🇬 Selling is currently available to Egyptians only. Please check your account country.","fr":"🇪🇬 La vente est actuellement réservée aux Égyptiens. Vérifiez le pays de votre compte.","de":"🇪🇬 Verkäufe sind derzeit nur für Ägypter verfügbar. Bitte überprüfe das Land deines Kontos.","es":"🇪🇬 Actualmente, vender solo está disponible para usuarios egipcios. Comprueba el país de tu cuenta.","tr":"🇪🇬 Satış şu anda yalnızca Mısırlılara açıktır. Lütfen hesap ülkenizi kontrol edin.","pt":"🇪🇬 A venda está disponível apenas para egípcios no momento. Verifique o país da sua conta.","ru":"🇪🇬 Сейчас продавать могут только пользователи из Египта. Проверьте страну аккаунта."},
 "💸 <b>بيع حساب</b>": {"en":"💸 <b>Sell an account</b>","fr":"💸 <b>Vendre un compte</b>","de":"💸 <b>Konto verkaufen</b>","es":"💸 <b>Vender una cuenta</b>","tr":"💸 <b>Hesap sat</b>","pt":"💸 <b>Vender uma conta</b>","ru":"💸 <b>Продать аккаунт</b>"},
-"<b>1/6 - اكتب اسم المنصة بالانجليزي؟</b>": {"en":"<b>1/6 - Enter the platform name in English.</b>","fr":"<b>1/6 - Saisissez le nom de la plateforme en anglais.</b>","de":"<b>1/6 - Gib den Plattformnamen auf Englisch ein.</b>","es":"<b>1/6 - Escribe el nombre de la plataforma en inglés.</b>","tr":"<b>1/6 - Platform adını İngilizce yazın.</b>","pt":"<b>1/6 - Digite o nome da plataforma em inglês.</b>","ru":"<b>1/6 - Введите название платформы на английском.</b>"},
-"مثال: TikTok / Canva / Netflix": {"en":"Example: TikTok / Canva / Netflix","fr":"Exemple : TikTok / Canva / Netflix","de":"Beispiel: TikTok / Canva / Netflix","es":"Ejemplo: TikTok / Canva / Netflix","tr":"Örnek: TikTok / Canva / Netflix","pt":"Exemplo: TikTok / Canva / Netflix","ru":"Например: TikTok / Canva / Netflix"},
+"<b>1/6 - اختر منصة التواصل الاجتماعي بالإنجليزي:</b>": {"en":"<b>1/6 - Enter the platform name in English.</b>","fr":"<b>1/6 - Saisissez le nom de la plateforme en anglais.</b>","de":"<b>1/6 - Gib den Plattformnamen auf Englisch ein.</b>","es":"<b>1/6 - Escribe el nombre de la plataforma en inglés.</b>","tr":"<b>1/6 - Platform adını İngilizce yazın.</b>","pt":"<b>1/6 - Digite o nome da plataforma em inglês.</b>","ru":"<b>1/6 - Введите название платформы на английском.</b>"},
+"Facebook / Instagram / TikTok / Telegram / X (Twitter) / Snapchat / YouTube": {"en":"Example: TikTok / Canva / Netflix","fr":"Exemple : TikTok / Canva / Netflix","de":"Beispiel: TikTok / Canva / Netflix","es":"Ejemplo: TikTok / Canva / Netflix","tr":"Örnek: TikTok / Canva / Netflix","pt":"Exemplo: TikTok / Canva / Netflix","ru":"Например: TikTok / Canva / Netflix"},
 "❌ مش لاقي قسم للمنصة دي.": {"en":"❌ This platform category was not found.","fr":"❌ Cette catégorie de plateforme est introuvable.","de":"❌ Diese Plattformkategorie wurde nicht gefunden.","es":"❌ No se encontró la categoría de esta plataforma.","tr":"❌ Bu platform kategorisi bulunamadı.","pt":"❌ Esta categoria de plataforma não foi encontrada.","ru":"❌ Категория этой платформы не найдена."},
 "اكتب اسم منصة موجودة من الأقسام المتاحة:": {"en":"Enter a platform name from the available categories:","fr":"Saisissez le nom d’une plateforme parmi les catégories disponibles :","de":"Gib einen Plattformnamen aus den verfügbaren Kategorien ein:","es":"Escribe el nombre de una plataforma de las categorías disponibles:","tr":"Mevcut kategorilerden bir platform adı yazın:","pt":"Digite o nome de uma plataforma entre as categorias disponíveis:","ru":"Введите название платформы из доступных категорий:"},
 "<b>1/6 - الحساب تابع لأي منصة؟</b>": {"en":"<b>1/6 - Which platform does the account belong to?</b>","fr":"<b>1/6 - À quelle plateforme le compte appartient-il ?</b>","de":"<b>1/6 - Zu welcher Plattform gehört das Konto?</b>","es":"<b>1/6 - ¿A qué plataforma pertenece la cuenta?</b>","tr":"<b>1/6 - Hesap hangi platforma ait?</b>","pt":"<b>1/6 - A qual plataforma a conta pertence?</b>","ru":"<b>1/6 - К какой платформе относится аккаунт?</b>"},
@@ -6326,7 +6346,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id,msg_id,"🔒 بيع الحسابات متاح في المحادثة الخاصة فقط."); return
         if account_credentials_fernet() is None:
             edit(chat_id,msg_id,"⚠️ تشفير بيانات الحساب غير مضبوط. لم نبدأ جمع بياناتك؛ تواصل مع الدعم."); return
-        save_state(uid, {"step":"sell_platform"}); edit(chat_id, msg_id, "💸 <b>بيع حساب</b>\n\n<b>1/6 - الحساب تابع لأي منصة؟</b>\nاكتب اسم المنصة عشان الحساب ينزل في قسمها الصحيح.\nمثال: Facebook أو Instagram أو Gmail أو TikTok.")
+        save_state(uid, {"step":"sell_platform"}); edit(chat_id, msg_id, "💸 <b>بيع حساب</b>\n\n<b>1/6 - الحساب تابع لأي منصة؟</b>\nاكتب اسم المنصة عشان الحساب ينزل في قسمها الصحيح.\nFacebook / Instagram / TikTok / Telegram / X (Twitter) / Snapchat / YouTube")
     elif data=="menu_withdraw":
         if not can_access_withdrawal(uid): edit(chat_id, msg_id, "🇪🇬 السحب متاح للمصريين فقط حسب إعدادات الإدارة الحالية."); return
         if get_user_currency(uid) != "EGP": edit(chat_id, msg_id, "🌍 زر السحب متاح حسب إعدادات الإدارة، لكن السحب بالدولار غير مدعوم حاليًا. وسائل السحب المتاحة حاليًا فودافون كاش واتصالات كاش بالجنيه المصري."); return
@@ -12148,13 +12168,11 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         screen_send(chat_id, localize_telegram_payload(uid, "⏳ اتبعت للأدمن وفي انتظار التأكيد.") + "\n\n" + localize_telegram_payload(uid, "لو مستعجل تواصل مع الدعم: ") + SUPPORT)
         send(ADMIN_ID, f"💰 شحن جديد\n🆔 <b>ID المستخدم:</b> <code>{esc(uid)}</code>\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nإثبات: {esc(text[:100])}")
     elif step=="sell_platform":
-        found=find_cat(text, include_hidden=False)
+        found=normalize_social_sell_platform(text)
         if not found:
-            cats=[str(category).strip() for category in get_all_cats()]
-            screen_send(chat_id, localize_telegram_payload(uid, "❌ مش لاقي قسم للمنصة دي.") + "\n\n"
-                 + localize_telegram_payload(uid, "اكتب اسم منصة موجودة من الأقسام المتاحة:") + " "
-                 + esc(", ".join(cats)) + "\n\n"
-                 + localize_telegram_payload(uid, "<b>1/6 - الحساب تابع لأي منصة؟</b>"))
+            screen_send(chat_id, localize_telegram_payload(uid, "❌ المنصة دي مش مدعومة للبيع. البيع مخصص لحسابات التواصل الاجتماعي فقط.") + "\n\n"
+                 + localize_telegram_payload(uid, "المنصات المتاحة:") + " Facebook / Instagram / TikTok / Telegram / X (Twitter) / Snapchat / YouTube / Twitch / Discord / Pinterest / LinkedIn / Reddit / Threads / WhatsApp" + "\n\n"
+                 + localize_telegram_payload(uid, "<b>1/6 - اختر منصة التواصل الاجتماعي بالإنجليزي:</b>"))
             return
         st["platform"]=found; st["step"]="sell_username"; save_state(uid, st)
         screen_send(chat_id, localize_telegram_payload(uid, "تمام.") + "\n\n" + localize_telegram_payload(uid, "<b>2/6 - اليوزر أو الإيميل؟</b>"))
