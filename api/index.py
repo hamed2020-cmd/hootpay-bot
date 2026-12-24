@@ -10014,6 +10014,18 @@ def handle(upd):
             screen_send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>", force_new=True); clear_state(uid)
         elif not is_country_confirmed(uid):
             send_country_prompt(chat_id)
+        elif (text.strip().split() or [""])[0].split("@")[0] == "/follow":
+            ai_support.end_session(redis, uid)
+            send(
+                chat_id,
+                "📢 <b>تابع Hoot Pay</b>\\n\\n"
+                "تابع صفحاتنا الرسمية لمعرفة آخر الأخبار والعروض والتحديثات.\\n"
+                "Follow our official pages for the latest news, offers, and updates.",
+                [
+                    [{"text": "🇪🇬 Hoot Pay Egypt", "url": "https://www.facebook.com/HootPayEgypt"}],
+                    [{"text": "🌍 Hoot Pay Global", "url": "https://www.facebook.com/HootPayGlobal"}],
+                ],
+            )
         elif (text.strip().split() or [""])[0].split("@")[0] == "/netcheck":
             ai_support.end_session(redis, uid)
             if not _private_admin_chat(uid, chat_id, m.get("chat", {}).get("type", "")):
