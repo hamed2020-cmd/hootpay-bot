@@ -10018,8 +10018,8 @@ def handle(upd):
             ai_support.end_session(redis, uid)
             send(
                 chat_id,
-                "📢 <b>تابع Hoot Pay</b>\\n\\n"
-                "تابع صفحاتنا الرسمية لمعرفة آخر الأخبار والعروض والتحديثات.\\n"
+                "📢 <b>تابع Hoot Pay</b>\n\n"
+                "تابع صفحاتنا الرسمية لمعرفة آخر الأخبار والعروض والتحديثات.\n"
                 "Follow our official pages for the latest news, offers, and updates.",
                 [
                     [{"text": "🇪🇬 Hoot Pay Egypt", "url": "https://www.facebook.com/HootPayEgypt"}],
