@@ -10003,6 +10003,10 @@ def country_confirmation_route():
         uid = ''
     if not uid or not verify_telegram_webapp_init_data(init_data, uid):
         return jsonify({'ok':False,'message':'invalid_session'}), 403
+    try:
+        was_country_confirmed = get_user(uid).get('country_confirmed') is True
+    except Exception:
+        was_country_confirmed = False
     # Trust only Vercel's edge-derived country header, never the client-supplied country code.
     trusted_country_code = str(request.headers.get('x-vercel-ip-country', '')).strip().upper()
     if not re.fullmatch(r'[A-Z]{2}', trusted_country_code):
@@ -10014,7 +10018,29 @@ def country_confirmation_route():
     }
     if not save_confirmed_country(uid, country):
         return jsonify({'ok':False,'message':'save_failed'}), 503
-    send(int(uid), '✅ <b>تم تأكيد دولتك وحفظها بنجاح!</b>\n\nالدولة: ' + esc(str(country['country_name'])) + '\nعملة محفظة Hoot Pay: <b>' + esc(get_user_currency(uid) or 'غير متاحة') + '</b>\n\nتقدر تستخدم Hoot Pay دلوقتي، ومش هنطلب منك تأكيد الدولة مرة تانية.', bottom=True)
+    wallet_currency = get_user_currency(uid) or 'غير متاحة'
+    send(int(uid), '✅ <b>تم تأكيد دولتك وحفظها بنجاح!</b>\\n\\nالدولة: ' + esc(str(country['country_name'])) + '\\nعملة محفظة Hoot Pay: <b>' + esc(wallet_currency) + '</b>\\n\\nتقدر تستخدم Hoot Pay دلوقتي، ومش هنطلب منك تأكيد الدولة مرة تانية.', bottom=True)
+    if not was_country_confirmed and ADMIN_ID:
+        notification_key = 'hootpay:admin:new_country_confirmation:' + uid
+        try:
+            claimed = redis.set(notification_key, '1', nx=True)
+            if claimed:
+                username = str(user_data.get('username') or '').strip()
+                first_name = str(user_data.get('first_name') or '').strip()
+                last_name = str(user_data.get('last_name') or '').strip()
+                display_name = (first_name + ' ' + last_name).strip() or 'غير متاح'
+                admin_message = (
+                    '🆕 <b>مستخدم جديد أكد دولته في Hoot Pay</b>\\n\\n'
+                    + '👤 <b>الاسم:</b> ' + esc(display_name) + '\\n'
+                    + ('🔗 <b>اسم المستخدم:</b> @' + esc(username) + '\\n' if username else '')
+                    + '🆔 <b>Telegram ID:</b> <code>' + esc(uid) + '</code>\\n'
+                    + '🌍 <b>الدولة:</b> ' + esc(str(country['country_name'])) + ' (' + esc(trusted_country_code) + ')\\n'
+                    + '💱 <b>عملة المحفظة:</b> ' + esc(wallet_currency)
+                )
+                if not send(int(ADMIN_ID), admin_message):
+                    redis.delete(notification_key)
+        except Exception as exc:
+            print('ADMIN COUNTRY CONFIRMATION NOTIFICATION FAILED: ' + type(exc).__name__)
     return jsonify({'ok':True})
 
 
