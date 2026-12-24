@@ -60,6 +60,65 @@ class CountryAccessTests(unittest.TestCase):
             self.assertFalse(bot.is_egyptian_user("user"))
 
 
+    def test_first_country_confirmation_notifies_admin_once(self):
+        client = bot.app.test_client()
+        class FakeRedis:
+            def __init__(self):
+                self.values = {}
+            def set(self, key, value, nx=False):
+                if nx and key in self.values:
+                    return None
+                self.values[key] = value
+                return True
+            def delete(self, key):
+                self.values.pop(key, None)
+        fake_redis = FakeRedis()
+        with (
+            patch.object(bot, "verify_telegram_webapp_init_data", return_value=True),
+            patch.object(bot, "get_user", return_value={"country_confirmed": False}),
+            patch.object(bot, "save_confirmed_country", return_value=True),
+            patch.object(bot, "get_user_currency", return_value="USD"),
+            patch.object(bot, "redis", fake_redis),
+            patch.object(bot, "REDIS_DOWN", False),
+            patch.object(bot, "ADMIN_ID", 999),
+            patch.object(bot, "send", return_value=True) as send_message,
+        ):
+            response = client.post("/country-confirmation", json={
+                "init_data": "user=%7B%22id%22%3A%22123%22%2C%22first_name%22%3A%22Test%22%2C%22username%22%3A%22tester%22%7D&hash=x&auth_date=1",
+                "country_name": "United States",
+                "currency": "USD",
+            }, headers={"X-Vercel-IP-Country": "US"})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json["ok"])
+        admin_calls = [call for call in send_message.call_args_list if call.args[0] == 999]
+        self.assertEqual(len(admin_calls), 1)
+        self.assertIn("123", admin_calls[0].args[1])
+        self.assertIn("United States", admin_calls[0].args[1])
+
+    def test_existing_confirmed_user_does_not_trigger_new_user_alert(self):
+        client = bot.app.test_client()
+        class FakeRedis:
+            def set(self, *args, **kwargs):
+                raise AssertionError("notification marker should not be written")
+        with (
+            patch.object(bot, "verify_telegram_webapp_init_data", return_value=True),
+            patch.object(bot, "get_user", return_value={"country_confirmed": True}),
+            patch.object(bot, "save_confirmed_country", return_value=True),
+            patch.object(bot, "get_user_currency", return_value="USD"),
+            patch.object(bot, "redis", FakeRedis()),
+            patch.object(bot, "REDIS_DOWN", False),
+            patch.object(bot, "ADMIN_ID", 999),
+            patch.object(bot, "send", return_value=True) as send_message,
+        ):
+            response = client.post("/country-confirmation", json={
+                "init_data": "user=%7B%22id%22%3A%22123%22%7D&hash=x&auth_date=1",
+                "country_name": "United States",
+                "currency": "USD",
+            }, headers={"X-Vercel-IP-Country": "US"})
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(any(call.args[0] == 999 for call in send_message.call_args_list))
+
+
 class MarketplaceSellingScopeTests(unittest.TestCase):
     def test_scope_defaults_to_egypt_only_when_missing(self):
         class FakeRedis:
