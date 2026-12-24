@@ -10026,7 +10026,7 @@ def country_confirmation_route():
         admin_id_text = str(ADMIN_ID or '').strip()
         if not admin_id_text:
             print('ADMIN COUNTRY CONFIRMATION NOTIFICATION SKIPPED: ADMIN_ID is not configured')
-        elif not re.fullmatch(r'-?\\d+', admin_id_text):
+        elif not re.fullmatch(r'-?\d+', admin_id_text):
             print('ADMIN COUNTRY CONFIRMATION NOTIFICATION SKIPPED: ADMIN_ID is invalid')
         else:
             notification_key = 'hootpay:admin:new_country_confirmation:' + uid
