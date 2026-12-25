@@ -5729,7 +5729,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         mode_label = "⚡ أوتوماتيك" if mode == "automatic" else "🖐️ يدوي — بموافقة الإدارة"
         auto_label = "⚡ الأوتوماتيك ✓ (مفعّل)" if mode == "automatic" else "⚡ تفعيل الأوتوماتيك"
         manual_label = "🖐️ اليدوي ✓ (مفعّل)" if mode == "manual" else "🖐️ تفعيل اليدوي"
-        refresh_status = format_boompay_catalog_refresh_status()\n        edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\n\n{refresh_status}\n\nالحالة: {status}\nوضع التنفيذ الحالي: <b>{mode_label}</b>\n\n⚡ الأوتوماتيك: إرسال الطلب تلقائيًا بعد إنشائه.\n🖐️ اليدوي: ينتظر موافقتك ثم يرسله البوت ويتابع حالته داخليًا.\n\nالمصادقة: {esc(get_boompay_auth_scheme())}\nرابط API: {esc(get_boompay_base_url())}\nالمفتاح لا يظهر بعد الحفظ.\n\nاختر وضع التنفيذ:", [
+        refresh_status = format_boompay_catalog_refresh_status()
+        edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\n\n{refresh_status}\n\nالحالة: {status}\nوضع التنفيذ الحالي: <b>{mode_label}</b>\n\n⚡ الأوتوماتيك: إرسال الطلب تلقائيًا بعد إنشائه.\n🖐️ اليدوي: ينتظر موافقتك ثم يرسله البوت ويتابع حالته داخليًا.\n\nالمصادقة: {esc(get_boompay_auth_scheme())}\nرابط API: {esc(get_boompay_base_url())}\nالمفتاح لا يظهر بعد الحفظ.\n\nاختر وضع التنفيذ:", [
             [{"text":auto_label,"callback_data":"admin_boompay_mode_auto","style":"success" if mode == "automatic" else "primary"}],
             [{"text":manual_label,"callback_data":"admin_boompay_mode_manual","style":"success" if mode == "manual" else "primary"}],
             [{"text":"➕ إضافة / تغيير مفتاح API","callback_data":"admin_boompay_set"}],
