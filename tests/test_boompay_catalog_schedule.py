@@ -160,6 +160,16 @@ class BoomPayCatalogScheduleTests(unittest.TestCase):
             "provider_canva",
         )
 
+    def test_unknown_brand_is_taken_verbatim_from_product_title_without_brand_aliases(self):
+        self.assertEqual(
+            app.boompay_service_details({"name": "Canva Pro 1 Month FW"}),
+            ("Canva", "📦"),
+        )
+        self.assertEqual(
+            app.boompay_service_details({"name": "Apple Music Family 12 Months"}),
+            ("Apple Music", "📦"),
+        )
+
     def test_arabic_service_name_is_used_when_no_english_name_exists(self):
         self.assertEqual(
             app.boompay_service_details({"name": "اشتراك منصة تعليمية شهر"}),
@@ -177,7 +187,7 @@ class BoomPayCatalogScheduleTests(unittest.TestCase):
         )
         self.assertEqual(
             app.boompay_category_labels(snapshot)["provider_elevenlabs"],
-            "🔊 ElevenLabs",
+            "📦 ElevenLabs",
         )
 
     def test_boompay_product_and_category_buttons_use_primary_style(self):
@@ -190,8 +200,8 @@ class BoomPayCatalogScheduleTests(unittest.TestCase):
         }
         with patch.object(app, "boompay_display_price", return_value="275.00 ج.م"):
             keyboard = app.boompay_store_keyboard(snapshot, category="provider_elevenlabs")
-        self.assertEqual(keyboard[0][0]["style"], "primary")
-        self.assertEqual(keyboard[-1][0]["style"], "primary")
+        self.assertNotIn("style", keyboard[0][0])
+        self.assertNotIn("style", keyboard[-1][0])
 
     def test_category_keyboard_buttons_use_primary_style(self):
         snapshot = {"updated_at": int(app.time.time()), "products": [
@@ -203,8 +213,8 @@ class BoomPayCatalogScheduleTests(unittest.TestCase):
              patch.object(app, "get_boompay_catalog", return_value=snapshot), \
              patch.object(app, "get_boompay_category_overrides", return_value={}):
             keyboard = app.cats_kb()
-        self.assertEqual(keyboard[0][0]["style"], "primary")
-        self.assertIn("🧩 Envato Elements", keyboard[0][0]["text"])
+        self.assertNotIn("style", keyboard[0][0])
+        self.assertIn("📦 Envato Elements", keyboard[0][0]["text"] )
 
 if __name__ == "__main__":
     unittest.main()
