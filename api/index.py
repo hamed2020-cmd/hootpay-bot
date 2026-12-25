@@ -3732,7 +3732,7 @@ def ensure_boompay_catalog_schedule():
                 "Upstash-Cron": "0 */6 * * *",
                 "Upstash-Schedule-Id": BOOMPAY_CATALOG_SCHEDULE_ID,
                 "Upstash-Retries": "3",
-                "Upstash-Label": "Hoot Pay BoomPay FX + catalog refresh",
+                "Upstash-Label": "Hoot-Pay-BoomPay-FX-catalog-refresh",
             },
             timeout=10,
             allow_redirects=False,
