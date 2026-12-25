@@ -194,10 +194,11 @@ class BoomPayCatalogScheduleTests(unittest.TestCase):
         rendered = app.boompay_provider_description_html(
             "<b>Benefits</b><blockquote>Great value<br>Over 100 items</blockquote>"
         )
-        self.assertIn("<b>Benefits</b>", rendered)
-        self.assertIn("<blockquote>", rendered)
+        self.assertNotIn("<b>", rendered)
+        self.assertNotIn("</b>", rendered)
+        self.assertNotIn("<blockquote>", rendered)
+        self.assertIn("Benefits", rendered)
         self.assertIn("Over 100 items", rendered)
-        self.assertNotIn("&lt;b&gt;", rendered)
 
     def test_product_display_overrides_replace_name_and_emoji(self):
         with patch.object(app, "get_boompay_product_display_overrides", return_value={
@@ -220,7 +221,7 @@ class BoomPayCatalogScheduleTests(unittest.TestCase):
         }
         with patch.object(app, "boompay_display_price", return_value="275.00 ج.م"):
             keyboard = app.boompay_store_keyboard(snapshot, category="provider_elevenlabs")
-        self.assertNotIn("style", keyboard[0][0])
+        self.assertEqual(keyboard[0][0]["style"], "primary")
         self.assertEqual(keyboard[-1][0]["style"], "primary")
 
     def test_category_keyboard_buttons_use_primary_style(self):
