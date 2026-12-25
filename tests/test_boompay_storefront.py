@@ -280,7 +280,7 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
         self.assertIn("Benefits", rendered)
         self.assertIn("Over 100 songs", rendered)
         self.assertIn("Ad-free listening", rendered)
-        self.assertIn("\\n", rendered)
+        self.assertIn("\n", rendered)
 
 if __name__ == "__main__":
     unittest.main()
