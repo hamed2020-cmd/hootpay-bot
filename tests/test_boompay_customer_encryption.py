@@ -36,6 +36,49 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
             self.assertEqual(bot.get_boompay_fulfillment_mode(), "manual")
             self.assertIsNone(bot.claim_boompay_provider_submission_atomic("bp-1", now=1000))
 
+    def test_admin_approval_can_submit_once_while_global_mode_remains_manual(self):
+        order = {
+            "oid": "bp-admin-approved", "provider_id": "product-approval",
+            "provider_idempotency_key": "saved-approval-key",
+            "delivery_type": "supplier", "input_key": "email",
+            "required_fields": ["email"], "required_fields_json": "[\"email\"]",
+            "customer_data_enc": "encrypted",
+        }
+        class Client:
+            def __init__(self):
+                self.calls = []
+            def create_order(self, payload, key):
+                self.calls.append((payload, key))
+                return {"order": {"code": "BP-APPROVED", "status": "QUEUED"}}
+        client = Client()
+        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="manual"), \
+             patch.object(bot, "_qstash_configuration_ready", return_value=True), \
+             patch.object(bot, "claim_boompay_provider_submission_atomic", return_value=order) as claim, \
+             patch.object(bot, "decrypt_boompay_customer_data", return_value={"email": "buyer@example.com"}), \
+             patch.object(bot, "build_boompay_client", return_value=client), \
+             patch.object(bot, "mark_boompay_submission_accepted_atomic", return_value=True), \
+             patch.object(bot, "publish_boompay_qstash_tick", return_value="accepted") as publish:
+            result = bot.submit_boompay_provider_order("bp-admin-approved", admin_approved=True)
+        self.assertEqual(result, {
+            "status": "accepted", "provider_status": "QUEUED", "poll_scheduled": True
+        })
+        claim.assert_called_once_with("bp-admin-approved", admin_approved=True)
+        self.assertEqual(client.calls, [(
+            {"product_id": "product-approval", "quantity": 1, "input": "buyer@example.com"},
+            "saved-approval-key",
+        )])
+        publish.assert_called_once()
+
+    def test_admin_approval_fails_closed_without_qstash_before_provider_post(self):
+        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="manual"), \
+             patch.object(bot, "_qstash_configuration_ready", return_value=False), \
+             patch.object(bot, "claim_boompay_provider_submission_atomic") as claim, \
+             patch.object(bot, "build_boompay_client") as client:
+            result = bot.submit_boompay_provider_order("bp-no-scheduler", admin_approved=True)
+        self.assertEqual(result, {"status": "scheduler_not_configured"})
+        claim.assert_not_called()
+        client.assert_not_called()
+
     def test_submission_result_updates_fail_closed_without_redis(self):
         with patch.object(bot, "redis", None), patch.object(bot, "REDIS_DOWN", False):
             self.assertFalse(bot.mark_boompay_submission_uncertain_atomic("bp-1", now=1000))
