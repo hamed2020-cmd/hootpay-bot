@@ -28,6 +28,7 @@ class BoomPayPollingSafetyTests(unittest.TestCase):
         client = FakeProviderClient(provider_payload)
         with patch.object(bot, "redis", object()), \
              patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), \
              patch.object(bot, "get_boompay_pending", return_value=[self.order]), \
              patch.object(bot, "claim_boompay_poll_atomic", return_value=self.order), \
              patch.object(bot, "build_boompay_client", return_value=client), \
@@ -84,6 +85,7 @@ class BoomPayPollingSafetyTests(unittest.TestCase):
         })
         with patch.object(bot, "redis", object()), \
              patch.object(bot, "REDIS_DOWN", False), \
+             patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), \
              patch.object(bot, "get_boompay_pending", return_value=[self.order]), \
              patch.object(bot, "claim_boompay_poll_atomic", return_value=self.order), \
              patch.object(bot, "build_boompay_client", return_value=client), \
