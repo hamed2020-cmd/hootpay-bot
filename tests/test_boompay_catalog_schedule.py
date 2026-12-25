@@ -50,6 +50,19 @@ class BoomPayCatalogScheduleTests(unittest.TestCase):
         self.assertEqual(kwargs["headers"]["Upstash-Schedule-Id"], app.BOOMPAY_CATALOG_SCHEDULE_ID)
         db_set.assert_called_once()
 
+    def test_schedule_http_error_exposes_only_a_safe_normalized_diagnostic(self):
+        response = type("Response", (), {
+            "status_code": 400,
+            "json": lambda self: {"error": "Invalid cron expression!"},
+        })()
+        with patch.object(app, "_qstash_configuration_ready", return_value=True), \
+             patch.object(app, "QSTASH_TOKEN", "qstash-test-token"), \
+             patch.object(app, "QSTASH_WORKER_URL", "https://example.com/internal/boompay/qstash-worker"), \
+             patch.object(app.requests, "post", return_value=response):
+            result = app.ensure_boompay_catalog_schedule()
+        self.assertEqual(result["reason"], "qstash_http_400_invalid_cron_expression")
+        self.assertNotIn("token", result["reason"])
+
     def test_scheduled_refresh_runs_catalog_refresh_and_records_success(self):
         fake_redis = FakeRedis()
         snapshot = {"updated_at": 1800000000, "fx_rate": "54.25", "fx_date": "2026-12-25", "products": [{"id": "p1"}]}
