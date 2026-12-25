@@ -5633,6 +5633,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         else:
             edit(chat_id,msg_id,"⚠️ لم يتم إرسال الطلب. قد يكون قيد المعالجة بالفعل أو لم تعد حالته تسمح بالموافقة.")
     elif data.startswith("bp_admin_done:"):
+        edit(chat_id,msg_id,"⛔ تم إيقاف تسجيل التسليم اليدوي. متابعة التسليم تتم من الخدمة التي تنفذ الطلب."); return
         if chat_type != "private":
             edit(chat_id,msg_id,"⚠️ معالجة بيانات التسليم متاحة في المحادثة الخاصة مع البوت فقط."); return
         oid=data.split(":",1)[1]
@@ -6879,6 +6880,9 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         if not order:
             clear_state(uid); send(chat_id,"الطلب غير موجود أو اتعالج بالفعل."); return
         if step=="boompay_fulfill":
+            clear_state(uid)
+            screen_send(chat_id,"⛔ تم إيقاف إدخال بيانات التسليم اليدوي. متابعة التسليم تتم من الخدمة التي تنفذ الطلب.")
+            return
             if "|" not in text:
                 send(chat_id,"الصيغة غير صحيحة. ابعت: مرجع المزود | بيانات التسليم"); return
             reference,delivery=[part.strip() for part in text.split("|",1)]
@@ -10714,6 +10718,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         else:
             edit(chat_id,msg_id,"⚠️ لم يتم إرسال الطلب. قد يكون قيد المعالجة بالفعل أو لم تعد حالته تسمح بالموافقة.")
     elif data.startswith("bp_admin_done:"):
+        edit(chat_id,msg_id,"⛔ تم إيقاف تسجيل التسليم اليدوي. متابعة التسليم تتم من الخدمة التي تنفذ الطلب."); return
         if chat_type != "private":
             edit(chat_id,msg_id,"⚠️ معالجة بيانات التسليم متاحة في المحادثة الخاصة مع البوت فقط."); return
         oid=data.split(":",1)[1]
@@ -12154,6 +12159,9 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         if not order:
             clear_state(uid); screen_send(chat_id,"الطلب غير موجود أو اتعالج بالفعل."); return
         if step=="boompay_fulfill":
+            clear_state(uid)
+            screen_send(chat_id,"⛔ تم إيقاف إدخال بيانات التسليم اليدوي. متابعة التسليم تتم من الخدمة التي تنفذ الطلب.")
+            return
             if "|" not in text:
                 screen_send(chat_id,"الصيغة غير صحيحة. ابعت: مرجع المزود | بيانات التسليم"); return
             reference,delivery=[part.strip() for part in text.split("|",1)]
