@@ -39,7 +39,7 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
     def test_admin_approval_can_submit_once_while_global_mode_remains_manual(self):
         order = {
             "oid": "bp-admin-approved", "provider_id": "product-approval",
-            "provider_idempotency_key": "saved-approval-key",
+            "provider_usd": "2.00", "provider_idempotency_key": "saved-approval-key",
             "delivery_type": "supplier", "input_key": "email",
             "required_fields": ["email"], "required_fields_json": "[\"email\"]",
             "customer_data_enc": "encrypted",
