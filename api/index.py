@@ -4343,8 +4343,14 @@ def poll_boompay_provider_orders(limit=50):
                 elif classification == "completed":
                     delivery = provider_order.get("delivery")
                     if delivery is None or delivery == "" or delivery == {} or delivery == []:
-                        result["delivery_missing"] += 1
-                        continue
+                        # In admin-approved mode, the provider may deliver directly
+                        # to the customer; provider COMPLETED is sufficient for the
+                        # internal ledger release even when no delivery payload is returned.
+                        if order.get("fulfillment_mode") == "admin_approved":
+                            delivery = ""
+                        else:
+                            result["delivery_missing"] += 1
+                            continue
                     if not isinstance(delivery, str):
                         delivery = json.dumps(delivery, ensure_ascii=False, separators=(",", ":"))
                     if settle_boompay_order_atomic(oid, "completed",
@@ -9107,8 +9113,14 @@ def poll_boompay_provider_orders(limit=50):
                 elif classification == "completed":
                     delivery = provider_order.get("delivery")
                     if delivery is None or delivery == "" or delivery == {} or delivery == []:
-                        result["delivery_missing"] += 1
-                        continue
+                        # In admin-approved mode, the provider may deliver directly
+                        # to the customer; provider COMPLETED is sufficient for the
+                        # internal ledger release even when no delivery payload is returned.
+                        if order.get("fulfillment_mode") == "admin_approved":
+                            delivery = ""
+                        else:
+                            result["delivery_missing"] += 1
+                            continue
                     if not isinstance(delivery, str):
                         delivery = json.dumps(delivery, ensure_ascii=False, separators=(",", ":"))
                     if settle_boompay_order_atomic(oid, "completed",
