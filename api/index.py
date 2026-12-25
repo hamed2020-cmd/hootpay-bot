@@ -4747,7 +4747,7 @@ def save_boompay_product_display_overrides(value):
 
 def boompay_product_display(item):
     # Product identity always comes from BoomPay; category display settings are separate.
-    return str(provider_product_name(item) or "Product name unavailable").strip(), ""
+    return str(provider_product_name(item) or "Product name unavailable"), ""
 
 
 def boompay_provider_value_html(value):
@@ -4835,7 +4835,7 @@ def provider_product_name(item):
         if isinstance(value, dict):
             value = value.get("name") or value.get("title") or value.get("label")
         if isinstance(value, str) and value.strip() and not is_opaque_provider_identifier(value):
-            return value.strip()
+            return value
     return None
 
 
@@ -9607,7 +9607,7 @@ def provider_product_name(item):
         if isinstance(value, dict):
             value = value.get("name") or value.get("title") or value.get("label")
         if isinstance(value, str) and value.strip() and not is_opaque_provider_identifier(value):
-            return value.strip()
+            return value
     return None
 
 
