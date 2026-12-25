@@ -1746,14 +1746,14 @@ def localized_boompay_action_labels(uid, item, display_price=None):
     except Exception:
         language = "en"
     labels = {
-        "ar": ("🛒 شراء الآن", "⬅️ رجوع للقسم"),
-        "en": ("🛒 Buy now", "⬅️ Back to category"),
-        "fr": ("🛒 Acheter", "⬅️ Retour à la catégorie"),
-        "es": ("🛒 Comprar ahora", "⬅️ Volver a la categoría"),
-        "de": ("🛒 Jetzt kaufen", "⬅️ Zur Kategorie"),
-        "tr": ("🛒 Şimdi satın al", "⬅️ Kategoriye dön"),
-        "pt": ("🛒 Comprar agora", "⬅️ Voltar à categoria"),
-        "ru": ("🛒 Купить", "⬅️ Назад к категории"),
+        "ar": ("🛒 شراء الآن", "📂 الأقسام"),
+        "en": ("🛒 Buy now", "📂 Categories"),
+        "fr": ("🛒 Acheter", "📂 Catégories"),
+        "es": ("🛒 Comprar ahora", "📂 Categorías"),
+        "de": ("🛒 Jetzt kaufen", "📂 Kategorien"),
+        "tr": ("🛒 Şimdi satın al", "📂 Kategoriler"),
+        "pt": ("🛒 Comprar agora", "📂 Categorias"),
+        "ru": ("🛒 Купить", "📂 Категории"),
     }
     # Reuse the already-rendered price; do not independently recalculate or
     # hide the button merely because a second wallet-currency lookup differs.
@@ -6138,7 +6138,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         ])
         edit(chat_id, msg_id, "\n".join(detail_lines), [
             [{"text":"🛒 شراء الآن","callback_data":f"bp_buy:{index}:{version}","style":"success"}],
-            [{"text":"⬅️ رجوع للقسم","callback_data":f"bp_cat_page:{page}:{version}:{category}" if category != "all" else "menu_shop","style":"primary"}],
+            [{"text":"📂 الأقسام","callback_data":f"bp_cat_page:{page}:{version}:{category}" if category != "all" else "menu_shop","style":"primary"}],
         ])
     elif data.startswith("bp_buy:"):
         if chat_type != "private":
@@ -11248,7 +11248,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         buy_label, back_label = localized_boompay_action_labels(uid, item, display_price)
         if not buy_label:
             edit(chat_id, msg_id, "\n".join(detail_lines) + "\n\n⚠️ تعذر تحديد عملة حسابك أو سعر التحويل. لم يتم عرض زر شراء بسعر غير مؤكد.",
-                 [[{"text":"⬅️ رجوع للقسم","callback_data":f"bp_cat_page:{page}:{version}:{category}" if category != "all" else "menu_shop","style":"primary"}]])
+                 [[{"text":"📂 الأقسام","callback_data":f"bp_cat_page:{page}:{version}:{category}" if category != "all" else "menu_shop","style":"primary"}]])
             return
         product_keyboard = [
             [{"text": buy_label, "callback_data": f"bp_buy:{index}:{version}", "style": "success"}],
