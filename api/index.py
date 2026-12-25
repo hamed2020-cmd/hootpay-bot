@@ -1943,7 +1943,7 @@ UI_TRANSLATIONS = {
 "📚 معاينة كتالوج BoomPay":{"en":"📚 Preview BoomPay catalog","fr":"📚 Aperçu du catalogue BoomPay","de":"📚 BoomPay-Katalog ansehen","es":"📚 Vista previa del catálogo BoomPay","tr":"📚 BoomPay kataloğunu önizle","pt":"📚 Pré-visualizar catálogo BoomPay","ru":"📚 Просмотр каталога BoomPay"},
 "🧪 فحص جاهزية التشغيل":{"en":"🧪 Check launch readiness","fr":"🧪 Vérifier l’état de préparation","de":"🧪 Betriebsbereitschaft prüfen","es":"🧪 Comprobar preparación","tr":"🧪 Çalışmaya hazır mı kontrol et","pt":"🧪 Verificar prontidão","ru":"🧪 Проверить готовность к запуску"},
 "🔄 مزامنة كتالوج المتجر":{"en":"🔄 Sync store catalog","fr":"🔄 Synchroniser le catalogue","de":"🔄 Shop-Katalog synchronisieren","es":"🔄 Sincronizar catálogo","tr":"🔄 Mağaza kataloğunu eşitle","pt":"🔄 Sincronizar catálogo","ru":"🔄 Синхронизировать каталог"},
-"📦 طلبات BoomPay اليدوية":{"en":"📦 Manual BoomPay orders","fr":"📦 Commandes BoomPay manuelles","de":"📦 Manuelle BoomPay-Bestellungen","es":"📦 Pedidos manuales de BoomPay","tr":"📦 Manuel BoomPay siparişleri","pt":"📦 Pedidos manuais BoomPay","ru":"📦 Ручные заказы BoomPay"},
+"📦 طلبات BoomPay في انتظار الموافقة":{"en":"📦 Manual BoomPay orders","fr":"📦 Commandes BoomPay manuelles","de":"📦 Manuelle BoomPay-Bestellungen","es":"📦 Pedidos manuales de BoomPay","tr":"📦 Manuel BoomPay siparişleri","pt":"📦 Pedidos manuais BoomPay","ru":"📦 Ручные заказы BoomPay"},
 "🌐 تغيير رابط API":{"en":"🌐 Change API URL","fr":"🌐 Modifier l’URL de l’API","de":"🌐 API-URL ändern","es":"🌐 Cambiar URL de API","tr":"🌐 API URL'sini değiştir","pt":"🌐 Alterar URL da API","ru":"🌐 Изменить URL API"},
 "🗑 حذف المفتاح":{"en":"🗑 Delete key","fr":"🗑 Supprimer la clé","de":"🗑 Schlüssel löschen","es":"🗑 Eliminar clave","tr":"🗑 Anahtarı sil","pt":"🗑 Excluir chave","ru":"🗑 Удалить ключ"},
 "📂 عرض الأقسام":{"en":"📂 Browse categories","fr":"📂 Voir les catégories","de":"📂 Kategorien anzeigen","es":"📂 Ver categorías","tr":"📂 Kategorilere göz at","pt":"📂 Ver categorias","ru":"📂 Показать категории"},
@@ -5532,15 +5532,15 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         configured = load_boompay_api_key() is not None
         status = "🔐 مفتاح محفوظ ومشفّر" if configured else "⚪ لم يتم ضبط المفتاح"
         mode = get_boompay_fulfillment_mode()
-        mode_label = "يدوي — نشط" if mode == "manual" else "تلقائي"
-        edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\n\nالحالة: {status}\nوضع التنفيذ العام: <b>{mode_label}</b>\nالتلقائي مقفول لحين اكتمال الإرسال الآمن والمتابعة والاسترجاع.\nالمصادقة: {esc(get_boompay_auth_scheme())}\nرابط API: {esc(get_boompay_base_url())}\nالمفتاح لا يظهر بعد الحفظ.\n\nاختر الإجراء:", [
+        mode_label = "موافقة الإدارة ثم الإرسال" if mode == "manual" else "تلقائي"
+        edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\n\nالحالة: {status}\nوضع التنفيذ: <b>{mode_label}</b>\nالطلب لا يُرسل إلا بعد موافقتك من قائمة الطلبات.\nالمصادقة: {esc(get_boompay_auth_scheme())}\nرابط API: {esc(get_boompay_base_url())}\nالمفتاح لا يظهر بعد الحفظ.\n\nاختر الإجراء:", [
             [{"text":"⚙️ وضع التنفيذ: يدوي (التلقائي مقفول)","callback_data":"admin_boompay_mode_auto"}],
             [{"text":"➕ إضافة / تغيير مفتاح API","callback_data":"admin_boompay_set"}],
             [{"text":"🔎 اختبار الاتصال","callback_data":"admin_boompay_test"}],
             [{"text":"📚 معاينة كتالوج BoomPay","callback_data":"admin_boompay_catalog"}],
             [{"text":"🧪 فحص جاهزية التشغيل","callback_data":"admin_boompay_readiness"}],
             [{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}],
-            [{"text":"📦 طلبات BoomPay اليدوية","callback_data":"admin_boompay_orders"}],
+            [{"text":"📦 طلبات BoomPay في انتظار الموافقة","callback_data":"admin_boompay_orders"}],
             [{"text":"🔑 طريقة المصادقة: " + get_boompay_auth_scheme(),"callback_data":"admin_boompay_auth"}],
             [{"text":"🌐 تغيير رابط API","callback_data":"admin_boompay_url"}],
             [{"text":"🗑 حذف المفتاح","callback_data":"admin_boompay_clear"}],
@@ -10613,15 +10613,15 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         configured = load_boompay_api_key() is not None
         status = "🔐 مفتاح محفوظ ومشفّر" if configured else "⚪ لم يتم ضبط المفتاح"
         mode = get_boompay_fulfillment_mode()
-        mode_label = "يدوي — نشط" if mode == "manual" else "تلقائي"
-        edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\n\nالحالة: {status}\nوضع التنفيذ العام: <b>{mode_label}</b>\nالتلقائي مقفول لحين اكتمال الإرسال الآمن والمتابعة والاسترجاع.\nالمصادقة: {esc(get_boompay_auth_scheme())}\nرابط API: {esc(get_boompay_base_url())}\nالمفتاح لا يظهر بعد الحفظ.\n\nاختر الإجراء:", [
+        mode_label = "موافقة الإدارة ثم الإرسال" if mode == "manual" else "تلقائي"
+        edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\n\nالحالة: {status}\nوضع التنفيذ: <b>{mode_label}</b>\nالطلب لا يُرسل إلا بعد موافقتك من قائمة الطلبات.\nالمصادقة: {esc(get_boompay_auth_scheme())}\nرابط API: {esc(get_boompay_base_url())}\nالمفتاح لا يظهر بعد الحفظ.\n\nاختر الإجراء:", [
             [{"text":"⚙️ وضع التنفيذ: يدوي (التلقائي مقفول)","callback_data":"admin_boompay_mode_auto"}],
             [{"text":"➕ إضافة / تغيير مفتاح API","callback_data":"admin_boompay_set"}],
             [{"text":"🔎 اختبار الاتصال","callback_data":"admin_boompay_test"}],
             [{"text":"📚 معاينة كتالوج BoomPay","callback_data":"admin_boompay_catalog"}],
             [{"text":"🧪 فحص جاهزية التشغيل","callback_data":"admin_boompay_readiness"}],
             [{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}],
-            [{"text":"📦 طلبات BoomPay اليدوية","callback_data":"admin_boompay_orders"}],
+            [{"text":"📦 طلبات BoomPay في انتظار الموافقة","callback_data":"admin_boompay_orders"}],
             [{"text":"🔑 طريقة المصادقة: " + get_boompay_auth_scheme(),"callback_data":"admin_boompay_auth"}],
             [{"text":"🌐 تغيير رابط API","callback_data":"admin_boompay_url"}],
             [{"text":"🗑 حذف المفتاح","callback_data":"admin_boompay_clear"}],
