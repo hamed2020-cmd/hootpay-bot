@@ -5640,7 +5640,10 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             state = str(order.get("provider_submission_state") or "not_submitted").strip().lower()
             can_complete, can_reject = boompay_admin_order_actions(order)
             label=f"{name} — {format_currency_amount(order.get('price',0),order.get('price_currency','EGP'))} — {order.get('uid','')}"
-            if state == "not_submitted" and order.get("fulfillment_mode") == "admin_approval":
+            if state == "not_submitted" and (
+                order.get("fulfillment_mode") == "admin_approval"
+                or get_boompay_fulfillment_mode() == "manual"
+            ):
                 kb.append([{"text":"✅ موافقة وإرسال الطلب: "+label[:30],"callback_data":"bp_admin_approve:"+oid}])
                 kb.append([{"text":"❌ رفض واسترجاع: "+oid,"callback_data":"bp_admin_no:"+oid}])
             elif state != "not_submitted" and can_reject:
@@ -10773,7 +10776,10 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             state = str(order.get("provider_submission_state") or "not_submitted").strip().lower()
             can_complete, can_reject = boompay_admin_order_actions(order)
             label=f"{name} — {format_currency_amount(order.get('price',0),order.get('price_currency','EGP'))} — {order.get('uid','')}"
-            if state == "not_submitted" and order.get("fulfillment_mode") == "admin_approval":
+            if state == "not_submitted" and (
+                order.get("fulfillment_mode") == "admin_approval"
+                or get_boompay_fulfillment_mode() == "manual"
+            ):
                 kb.append([{"text":"✅ موافقة وإرسال الطلب: "+label[:30],"callback_data":"bp_admin_approve:"+oid}])
                 kb.append([{"text":"❌ رفض واسترجاع: "+oid,"callback_data":"bp_admin_no:"+oid}])
             elif state != "not_submitted" and can_reject:
