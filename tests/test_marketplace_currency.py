@@ -524,7 +524,7 @@ class MarketplaceCurrencyTests(unittest.TestCase):
             order, error = bot.reserve_boompay_order_atomic("buyer", product, "o1", "v1")
         self.assertIsNone(error)
         self.assertEqual(order["price_currency"], "USD")
-        self.assertEqual(fake.args[-3:], ["USD", "50", "2026-12-21"])
+        self.assertEqual(fake.args[-4:], ["USD", "50", "2026-12-21", "manual"])
 
 
     def test_seller_platform_names_map_to_the_correct_existing_account_category(self):
