@@ -5643,7 +5643,7 @@ def handle(upd):
         if not check_rate(uid): return
         remember_telegram_language(uid, m.get("from", {}))
         if text.startswith("/start"):
-            screen_send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>\n\n" + localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة."), bottom=True); clear_state(uid)
+            screen_send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>", bottom=True); clear_state(uid)
         elif not is_country_confirmed(uid):
             send_country_prompt(chat_id)
         elif text.startswith("/wipe"):
