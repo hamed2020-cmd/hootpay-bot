@@ -4787,7 +4787,7 @@ def boompay_service_details(item):
     # Category grouping stays tied to the provider's original product title;
     # the editable display name only changes the product button and detail header.
     raw = provider_product_name(item) or display_name
-    raw = re.sub(r"\s+", " ", normalize_provider_service_text(raw)).strip()
+    raw = re.sub(r"\s+", " ", raw).strip()
     if not raw or raw.casefold() == "product name unavailable" or is_opaque_provider_identifier(raw):
         return "Other services", custom_emoji
     english_words = re.findall(r"[A-Za-z][A-Za-z0-9.+#_-]*", raw)
@@ -11144,7 +11144,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         version = parts[2] if len(parts) > 2 else ""
         category = parts[3] if len(parts) > 3 else "all"
         valid_categories = boompay_categories_for_snapshot(snapshot) if snapshot else {}
-        if (not snapshot or version != str(snapshot.get("version", "")) or category not in valid_categories
+        visible_categories = boompay_category_labels(snapshot) if snapshot else {}
+        if (not snapshot or version != str(snapshot.get("version", "")) or category not in valid_categories or category not in visible_categories
                 or page < 0 or time.time() - int(snapshot.get("updated_at", 0)) > 21600):
             edit(chat_id, msg_id, "⚠️ قائمة المنتجات غير متاحة أو انتهت صلاحيتها.")
             return
