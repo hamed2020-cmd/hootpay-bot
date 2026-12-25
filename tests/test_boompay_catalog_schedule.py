@@ -1,0 +1,99 @@
+import json
+import os
+import unittest
+from unittest.mock import patch
+
+from api import index as app
+
+
+class FakeRedis:
+    def __init__(self):
+        self.values = {}
+
+    def set(self, key, value, nx=False, ex=None):
+        if nx and key in self.values:
+            return False
+        self.values[key] = value
+        return "OK"
+
+    def get(self, key):
+        return self.values.get(key)
+
+    def delete(self, key):
+        self.values.pop(key, None)
+        return 1
+
+
+class BoomPayCatalogScheduleTests(unittest.TestCase):
+    def test_qstash_api_uses_existing_regional_qstash_url(self):
+        with patch.dict(os.environ, {"QSTASH_URL": "https://qstash-eu-central-1.upstash.io"}, clear=False):
+            self.assertEqual(app._qstash_api_base_url(), "https://qstash-eu-central-1.upstash.io")
+
+    def test_schedule_is_created_with_stable_id_and_six_hour_cron(self):
+        response = type("Response", (), {
+            "status_code": 200,
+            "json": lambda self: {"scheduleId": app.BOOMPAY_CATALOG_SCHEDULE_ID},
+        })()
+        with patch.object(app, "_qstash_configuration_ready", return_value=True), \
+             patch.object(app, "QSTASH_TOKEN", "qstash-test-token"), \
+             patch.object(app, "QSTASH_WORKER_URL", "https://example.com/internal/boompay/qstash-worker"), \
+             patch.dict(os.environ, {"QSTASH_URL": "https://qstash-eu-central-1.upstash.io"}, clear=False), \
+             patch.object(app.requests, "post", return_value=response) as post, \
+             patch.object(app, "db_get", return_value={}), \
+             patch.object(app, "db_set") as db_set:
+            result = app.ensure_boompay_catalog_schedule()
+
+        self.assertTrue(result["ok"])
+        args, kwargs = post.call_args
+        self.assertEqual(args[0], "https://qstash-eu-central-1.upstash.io/v2/schedules/https://example.com/internal/boompay/qstash-worker")
+        self.assertEqual(kwargs["headers"]["Upstash-Cron"], "0 */6 * * *")
+        self.assertEqual(kwargs["headers"]["Upstash-Schedule-Id"], app.BOOMPAY_CATALOG_SCHEDULE_ID)
+        db_set.assert_called_once()
+
+    def test_scheduled_refresh_runs_catalog_refresh_and_records_success(self):
+        fake_redis = FakeRedis()
+        snapshot = {"updated_at": 1800000000, "fx_rate": "54.25", "fx_date": "2026-12-25", "products": [{"id": "p1"}]}
+        with patch.object(app, "redis", fake_redis), \
+             patch.object(app, "REDIS_DOWN", False), \
+             patch.object(app, "refresh_boompay_catalog", return_value=snapshot) as refresh, \
+             patch.object(app, "record_boompay_catalog_refresh", return_value=True) as record:
+            result = app.run_scheduled_boompay_catalog_refresh()
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["products"], 1)
+        self.assertEqual(result["fx_rate"], "54.25")
+        refresh.assert_called_once_with()
+        record.assert_called_once_with(snapshot, source="scheduled")
+        self.assertIsNone(fake_redis.get(app.BOOMPAY_CATALOG_REFRESH_LOCK_KEY))
+
+    def test_scheduled_refresh_fails_closed_when_another_refresh_holds_lock(self):
+        fake_redis = FakeRedis()
+        fake_redis.values[app.BOOMPAY_CATALOG_REFRESH_LOCK_KEY] = "existing-lock"
+        with patch.object(app, "redis", fake_redis), \
+             patch.object(app, "REDIS_DOWN", False), \
+             patch.object(app, "refresh_boompay_catalog") as refresh:
+            result = app.run_scheduled_boompay_catalog_refresh()
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "refresh_already_running")
+        refresh.assert_not_called()
+        self.assertEqual(fake_redis.get(app.BOOMPAY_CATALOG_REFRESH_LOCK_KEY), "existing-lock")
+
+    def test_qstash_worker_routes_catalog_refresh_payload(self):
+        client = app.app.test_client()
+        with patch.object(app, "_qstash_configuration_ready", return_value=True), \
+             patch.object(app, "verify_qstash_request", return_value=True), \
+             patch.object(app, "run_scheduled_boompay_catalog_refresh", return_value={
+                 "ok": True, "source": "scheduled", "products": 12,
+             }) as refresh:
+            response = client.post(
+                "/internal/boompay/qstash-worker",
+                data=json.dumps({"type": "boompay_fx_catalog_refresh"}),
+                headers={"Upstash-Signature": "verified-test-signature"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["products"], 12)
+        refresh.assert_called_once_with()
+
+
+if __name__ == "__main__":
+    unittest.main()
