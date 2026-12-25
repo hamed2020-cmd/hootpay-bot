@@ -380,8 +380,41 @@ def normalize_product(product: Dict[str, Any]) -> Dict[str, Any]:
         "input_key": product.get("input_key"),
         "required_fields": product.get("required_fields") or [],
     }
+    # BoomPay's dashboard can expose localized product copy. Prefer the
+    # Arabic provider-authored variant when it is present, then fall back to
+    # the generic description exactly as returned by the API.
+    description = None
+    for key in ("description_ar", "description_arabic", "arabic_description"):
+        candidate = product.get(key)
+        if isinstance(candidate, str) and candidate.strip():
+            description = candidate
+            break
+    if description is None:
+        localized = product.get("translations") or product.get("localized") or product.get("localizations")
+        if isinstance(localized, dict):
+            for key in ("ar", "ar-EG", "ar_EG", "arabic"):
+                entry = localized.get(key)
+                if isinstance(entry, dict):
+                    candidate = entry.get("description")
+                else:
+                    candidate = entry
+                if isinstance(candidate, str) and candidate.strip():
+                    description = candidate
+                    break
+    generic_description = product.get("description")
+    if description is None and isinstance(generic_description, dict):
+        for key in ("ar", "ar-EG", "ar_EG", "arabic"):
+            candidate = generic_description.get(key)
+            if isinstance(candidate, str) and candidate.strip():
+                description = candidate
+                break
+    if description is None and generic_description is not None and generic_description != "":
+        description = generic_description
+    if description is not None and description != "":
+        normalized["description"] = description
+
     for field in (
-        "description", "duration", "warranty", "category", "category_name",
+        "duration", "warranty", "category", "category_name",
         "instructions", "delivery_instructions", "usage_instructions",
         "how_to_use", "terms", "notes",
     ):
