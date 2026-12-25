@@ -3589,6 +3589,10 @@ def finish_marketplace_settlement(oid):
 
 # BoomPay customer storefront: cached provider catalog + Manual-only order flow.
 BOOMPAY_CATALOG_KEY = "hootpay:boompay:catalog"
+BOOMPAY_FX_REFERENCE_KEY = "hootpay:fx:usd_egp_reference"
+BOOMPAY_CATALOG_REFRESH_STATUS_KEY = "hootpay:boompay:catalog_refresh_status"
+BOOMPAY_CATALOG_REFRESH_LOCK_KEY = "hootpay:boompay:catalog_refresh_lock"
+BOOMPAY_CATALOG_SCHEDULE_ID = "hootpay-boompay-fx-catalog-6h"
 BOOMPAY_PENDING_KEY = "hootpay:boompay:pending_orders"
 BOOMPAY_HISTORY_KEY = "hootpay:boompay:orders"
 
@@ -3641,12 +3645,16 @@ def boompay_catalog_metadata_diagnostic(payload):
 
 
 def refresh_boompay_catalog():
+    """Fetch a fresh FX quote and provider catalog, then publish one priced snapshot."""
     if not redis or REDIS_DOWN:
         raise BoomPayError("Durable storage is unavailable.")
     from boompay_client import fetch_usd_egp_rate, calculate_customer_price, margin_for_channel
     payload = build_boompay_client().get_products()
     raw_products = [normalize_product(item) for item in extract_product_list(payload)]
     rate, rate_date = fetch_usd_egp_rate()
+    rate_value = float(rate)
+    if not math.isfinite(rate_value) or rate_value <= 0:
+        raise BoomPayError("The exchange-rate service returned an invalid quote.")
     items = []
     for product in raw_products:
         if product["available"] is not True:
@@ -3665,10 +3673,174 @@ def refresh_boompay_catalog():
         product["fx_rate"] = str(rate)
         product["fx_date"] = rate_date
         items.append(product)
-    snapshot = {"updated_at": int(time.time()), "version": uuid.uuid4().hex[:8], "fx_rate": str(rate),
+    now = int(time.time())
+    snapshot = {"updated_at": now, "version": uuid.uuid4().hex[:8], "fx_rate": str(rate),
                 "fx_date": rate_date, "products": items}
+    # Persist the new FX reference and catalog snapshot before reporting success.
+    fx_quote = {"rate": rate_value, "date": str(rate_date), "fetched_at": now}
+    redis.set(BOOMPAY_FX_REFERENCE_KEY, json.dumps(fx_quote, ensure_ascii=False))
     redis.set(BOOMPAY_CATALOG_KEY, json.dumps(snapshot, ensure_ascii=False))
+    stored_catalog = redis.get(BOOMPAY_CATALOG_KEY)
+    if isinstance(stored_catalog, bytes):
+        stored_catalog = stored_catalog.decode("utf-8")
+    if isinstance(stored_catalog, str):
+        stored_catalog = json.loads(stored_catalog)
+    if not isinstance(stored_catalog, dict) or stored_catalog.get("version") != snapshot["version"]:
+        raise BoomPayError("The refreshed catalog could not be verified in durable storage.")
+    try:
+        cache = _request_db_cache()
+        if cache is not None:
+            cache[BOOMPAY_FX_REFERENCE_KEY] = fx_quote
+            cache[BOOMPAY_CATALOG_KEY] = snapshot
+    except Exception:
+        pass
     return snapshot
+
+
+def _qstash_api_base_url():
+    """Use the configured regional QStash endpoint when QSTASH_URL is a QStash host."""
+    candidate = (os.getenv("QSTASH_API_URL") or os.getenv("QSTASH_URL") or "").strip().rstrip("/")
+    if candidate:
+        try:
+            parsed = urlsplit(candidate)
+            if (parsed.scheme == "https" and parsed.hostname
+                    and parsed.hostname.endswith(".upstash.io")
+                    and not parsed.path and not parsed.query and not parsed.fragment):
+                return candidate
+        except Exception:
+            pass
+    return "https://qstash.upstash.io"
+
+
+def ensure_boompay_catalog_schedule():
+    """Create or update the stable six-hour QStash catalog refresh schedule."""
+    if not _qstash_configuration_ready() or not QSTASH_TOKEN:
+        return {"ok": False, "reason": "qstash_not_configured"}
+    destination = quote(QSTASH_WORKER_URL, safe=":/")
+    url = _qstash_api_base_url() + "/v2/schedules/" + destination
+    try:
+        response = requests.post(
+            url,
+            data=b'{"type":"boompay_fx_catalog_refresh"}',
+            headers={
+                "Authorization": "Bearer " + QSTASH_TOKEN,
+                "Content-Type": "application/json",
+                "Upstash-Cron": "0 */6 * * *",
+                "Upstash-Schedule-Id": BOOMPAY_CATALOG_SCHEDULE_ID,
+                "Upstash-Retries": "3",
+                "Upstash-Label": "Hoot Pay BoomPay FX + catalog refresh",
+            },
+            timeout=10,
+            allow_redirects=False,
+        )
+        if not 200 <= response.status_code < 300:
+            print("BOOMPAY CATALOG SCHEDULE CREATE FAILED: HTTP " + str(response.status_code))
+            return {"ok": False, "reason": "qstash_http_" + str(response.status_code)}
+        try:
+            payload = response.json()
+        except Exception:
+            payload = {}
+        if not isinstance(payload, dict) or not payload.get("scheduleId"):
+            return {"ok": False, "reason": "qstash_schedule_id_missing"}
+        status = db_get(BOOMPAY_CATALOG_REFRESH_STATUS_KEY, {})
+        if not isinstance(status, dict):
+            status = {}
+        status.update({
+            "schedule_id": str(payload["scheduleId"]),
+            "schedule_cron": "0 */6 * * *",
+            "schedule_configured_at": int(time.time()),
+            "schedule_error": "",
+        })
+        db_set(BOOMPAY_CATALOG_REFRESH_STATUS_KEY, status)
+        return {"ok": True, "schedule_id": str(payload["scheduleId"])}
+    except requests.exceptions.RequestException:
+        print("BOOMPAY CATALOG SCHEDULE REQUEST FAILED")
+        return {"ok": False, "reason": "qstash_network_error"}
+    except Exception as exc:
+        print("BOOMPAY CATALOG SCHEDULE INTERNAL ERROR: " + type(exc).__name__)
+        return {"ok": False, "reason": type(exc).__name__}
+
+
+def record_boompay_catalog_refresh(snapshot, source="manual"):
+    if not redis or REDIS_DOWN or not isinstance(snapshot, dict):
+        return False
+    status = db_get(BOOMPAY_CATALOG_REFRESH_STATUS_KEY, {})
+    if not isinstance(status, dict):
+        status = {}
+    status.update({
+        "last_success_at": int(snapshot.get("updated_at") or time.time()),
+        "last_fx_rate": str(snapshot.get("fx_rate") or ""),
+        "last_fx_date": str(snapshot.get("fx_date") or ""),
+        "last_product_count": len(snapshot.get("products") or []),
+        "last_source": "scheduled" if source == "scheduled" else "manual",
+        "last_error": "",
+    })
+    db_set(BOOMPAY_CATALOG_REFRESH_STATUS_KEY, status)
+    return not REDIS_DOWN
+
+
+def format_boompay_catalog_refresh_status():
+    status = db_get(BOOMPAY_CATALOG_REFRESH_STATUS_KEY, {})
+    if not isinstance(status, dict):
+        status = {}
+    lines = ["🔄 <b>تحديث الدولار والكتالوج</b>"]
+    rate = status.get("last_fx_rate")
+    rate_date = status.get("last_fx_date")
+    if rate:
+        lines.append("آخر سعر دولار: <b>" + esc(rate) + " ج.م</b> (" + esc(rate_date or "تاريخ غير متاح") + ")")
+    else:
+        catalog = get_boompay_catalog()
+        if catalog:
+            lines.append("آخر سعر دولار: <b>" + esc(catalog.get("fx_rate", "غير متاح")) + " ج.م</b>")
+        else:
+            lines.append("آخر سعر دولار: لم تتم المزامنة بعد")
+    updated = status.get("last_success_at")
+    if updated:
+        try:
+            local_time = datetime.fromtimestamp(int(updated), ZoneInfo("Africa/Cairo")).strftime("%Y-%m-%d %H:%M")
+        except Exception:
+            local_time = str(updated)
+        lines.append("آخر مزامنة ناجحة: <code>" + esc(local_time) + "</code>")
+        lines.append("المنتجات المتاحة: <b>" + str(int(status.get("last_product_count") or 0)) + "</b>")
+    else:
+        lines.append("آخر مزامنة ناجحة: غير مسجلة")
+    lines.append("الجدولة كل 6 ساعات: " + ("✅ مفعّلة" if status.get("schedule_id") else "⚠️ لم يتم إعدادها بعد"))
+    if status.get("last_error"):
+        lines.append("آخر خطأ: " + esc(str(status["last_error"])[:120]))
+    return "\n".join(lines)
+
+
+def run_scheduled_boompay_catalog_refresh():
+    """QStash entry point: refresh FX and the complete BoomPay catalog as one job."""
+    if not redis or REDIS_DOWN:
+        return {"ok": False, "error": "durable_storage_unavailable"}
+    lock_token = uuid.uuid4().hex
+    try:
+        acquired = redis.set(BOOMPAY_CATALOG_REFRESH_LOCK_KEY, lock_token, nx=True, ex=900)
+        if not acquired:
+            return {"ok": False, "error": "refresh_already_running"}
+        snapshot = refresh_boompay_catalog()
+        if not record_boompay_catalog_refresh(snapshot, source="scheduled"):
+            return {"ok": False, "error": "refresh_status_persist_failed"}
+        return {"ok": True, "source": "scheduled", "products": len(snapshot["products"]),
+                "fx_rate": str(snapshot["fx_rate"]), "fx_date": str(snapshot["fx_date"])}
+    except BoomPayNotConfigured:
+        return {"ok": False, "error": "boompay_not_configured"}
+    except BoomPayError as exc:
+        print("BOOMPAY SCHEDULED CATALOG REFRESH FAILED: " + str(exc)[:200])
+        return {"ok": False, "error": "catalog_refresh_failed"}
+    except Exception as exc:
+        print("BOOMPAY SCHEDULED CATALOG REFRESH INTERNAL ERROR: " + type(exc).__name__)
+        return {"ok": False, "error": "internal_refresh_error"}
+    finally:
+        try:
+            current = redis.get(BOOMPAY_CATALOG_REFRESH_LOCK_KEY)
+            if isinstance(current, bytes):
+                current = current.decode("utf-8")
+            if current == lock_token:
+                redis.delete(BOOMPAY_CATALOG_REFRESH_LOCK_KEY)
+        except Exception:
+            pass
 
 def get_boompay_catalog():
     value = db_get(BOOMPAY_CATALOG_KEY, None)
@@ -5156,6 +5328,9 @@ def boompay_qstash_worker_endpoint():
         worker_payload=json.loads(raw_body.decode("utf-8") or "{}")
     except Exception:
         return jsonify({"ok":False,"error":"invalid_worker_payload"}), 400
+    if isinstance(worker_payload, dict) and worker_payload.get("type") == "boompay_fx_catalog_refresh":
+        result = run_scheduled_boompay_catalog_refresh()
+        return jsonify(result), (200 if result.get("ok") else 503)
     if isinstance(worker_payload,dict) and worker_payload.get("type")=="marketplace_account_escrow":
         result=process_marketplace_account_escrow_order(str(worker_payload.get("oid","")))
         return jsonify(result),(200 if result.get("ok") else 503)
@@ -5554,7 +5729,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         mode_label = "⚡ أوتوماتيك" if mode == "automatic" else "🖐️ يدوي — بموافقة الإدارة"
         auto_label = "⚡ الأوتوماتيك ✓ (مفعّل)" if mode == "automatic" else "⚡ تفعيل الأوتوماتيك"
         manual_label = "🖐️ اليدوي ✓ (مفعّل)" if mode == "manual" else "🖐️ تفعيل اليدوي"
-        edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\n\nالحالة: {status}\nوضع التنفيذ الحالي: <b>{mode_label}</b>\n\n⚡ الأوتوماتيك: إرسال الطلب تلقائيًا بعد إنشائه.\n🖐️ اليدوي: ينتظر موافقتك ثم يرسله البوت ويتابع حالته داخليًا.\n\nالمصادقة: {esc(get_boompay_auth_scheme())}\nرابط API: {esc(get_boompay_base_url())}\nالمفتاح لا يظهر بعد الحفظ.\n\nاختر وضع التنفيذ:", [
+        refresh_status = format_boompay_catalog_refresh_status()\n        edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\n\n{refresh_status}\n\nالحالة: {status}\nوضع التنفيذ الحالي: <b>{mode_label}</b>\n\n⚡ الأوتوماتيك: إرسال الطلب تلقائيًا بعد إنشائه.\n🖐️ اليدوي: ينتظر موافقتك ثم يرسله البوت ويتابع حالته داخليًا.\n\nالمصادقة: {esc(get_boompay_auth_scheme())}\nرابط API: {esc(get_boompay_base_url())}\nالمفتاح لا يظهر بعد الحفظ.\n\nاختر وضع التنفيذ:", [
             [{"text":auto_label,"callback_data":"admin_boompay_mode_auto","style":"success" if mode == "automatic" else "primary"}],
             [{"text":manual_label,"callback_data":"admin_boompay_mode_manual","style":"success" if mode == "manual" else "primary"}],
             [{"text":"➕ إضافة / تغيير مفتاح API","callback_data":"admin_boompay_set"}],
@@ -5610,7 +5785,11 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data=="admin_boompay_sync":
         try:
             snapshot=refresh_boompay_catalog()
-            edit(chat_id,msg_id,f"✅ تمت مزامنة كتالوج BoomPay.\n\nالمنتجات المتاحة: {len(snapshot['products'])}\nسعر الصرف المرجعي: {esc(snapshot['fx_rate'])} ج لكل دولار\nتاريخ السعر: {esc(snapshot['fx_date'])}\n\nتم استبعاد المنتجات غير المتاحة أو غير المؤكدة، ولم يتم إنشاء أي طلب لدى المزود.",[[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}]])
+            record_boompay_catalog_refresh(snapshot, source="manual")
+            schedule = ensure_boompay_catalog_schedule()
+            schedule_line = ("\n\n✅ التحديث التلقائي كل 6 ساعات مفعّل." if schedule.get("ok")
+                             else "\n\n⚠️ تمت المزامنة اليدوية، لكن تعذر إعداد التحديث التلقائي. راجع إعدادات QStash.")
+            edit(chat_id,msg_id,f"✅ تم تحديث سعر الدولار ومزامنة كتالوج BoomPay.\n\nالمنتجات المتاحة: {len(snapshot['products'])}\nسعر الصرف المرجعي: {esc(snapshot['fx_rate'])} ج لكل دولار\nتاريخ السعر: {esc(snapshot['fx_date'])}" + schedule_line + "\n\nتم استبعاد المنتجات غير المتاحة أو غير المؤكدة، ولم يتم إنشاء أي طلب لدى المزود.",[[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}]])
         except BoomPayNotConfigured:
             edit(chat_id,msg_id,"⚠️ أضف مفتاح BoomPay أولاً.")
         except BoomPayError as exc:
