@@ -8639,12 +8639,16 @@ def boompay_catalog_metadata_diagnostic(payload):
 
 
 def refresh_boompay_catalog():
+    """Fetch a fresh FX quote and provider catalog, then publish one priced snapshot."""
     if not redis or REDIS_DOWN:
         raise BoomPayError("Durable storage is unavailable.")
     from boompay_client import fetch_usd_egp_rate, calculate_customer_price, margin_for_channel
     payload = build_boompay_client().get_products()
     raw_products = [normalize_product(item) for item in extract_product_list(payload)]
     rate, rate_date = fetch_usd_egp_rate()
+    rate_value = float(rate)
+    if not math.isfinite(rate_value) or rate_value <= 0:
+        raise BoomPayError("The exchange-rate service returned an invalid quote.")
     items = []
     for product in raw_products:
         if product["available"] is not True:
@@ -8663,11 +8667,27 @@ def refresh_boompay_catalog():
         product["fx_rate"] = str(rate)
         product["fx_date"] = rate_date
         items.append(product)
-    snapshot = {"updated_at": int(time.time()), "version": uuid.uuid4().hex[:8], "fx_rate": str(rate),
+    now = int(time.time())
+    snapshot = {"updated_at": now, "version": uuid.uuid4().hex[:8], "fx_rate": str(rate),
                 "fx_date": rate_date, "products": items}
+    fx_quote = {"rate": rate_value, "date": str(rate_date), "fetched_at": now}
+    redis.set(BOOMPAY_FX_REFERENCE_KEY, json.dumps(fx_quote, ensure_ascii=False))
     redis.set(BOOMPAY_CATALOG_KEY, json.dumps(snapshot, ensure_ascii=False))
+    stored_catalog = redis.get(BOOMPAY_CATALOG_KEY)
+    if isinstance(stored_catalog, bytes):
+        stored_catalog = stored_catalog.decode("utf-8")
+    if isinstance(stored_catalog, str):
+        stored_catalog = json.loads(stored_catalog)
+    if not isinstance(stored_catalog, dict) or stored_catalog.get("version") != snapshot["version"]:
+        raise BoomPayError("The refreshed catalog could not be verified in durable storage.")
+    try:
+        cache = _request_db_cache()
+        if cache is not None:
+            cache[BOOMPAY_FX_REFERENCE_KEY] = fx_quote
+            cache[BOOMPAY_CATALOG_KEY] = snapshot
+    except Exception:
+        pass
     return snapshot
-
 def get_boompay_catalog():
     value = db_get(BOOMPAY_CATALOG_KEY, None)
     return value if isinstance(value, dict) else None
@@ -10372,7 +10392,7 @@ def boompay_qstash_worker_endpoint():
         worker_payload=json.loads(raw_body.decode("utf-8") or "{}")
     except Exception:
         return jsonify({"ok":False,"error":"invalid_worker_payload"}), 400
-    if isinstance(worker_payload,dict) and worker_payload.get("type")=="marketplace_account_escrow":
+    if isinstance(worker_payload, dict) and worker_payload.get("type") == "boompay_fx_catalog_refresh":\n        result = run_scheduled_boompay_catalog_refresh()\n        return jsonify(result), (200 if result.get("ok") else 503)\n    if isinstance(worker_payload,dict) and worker_payload.get("type")=="marketplace_account_escrow":
         result=process_marketplace_account_escrow_order(str(worker_payload.get("oid","")))
         return jsonify(result),(200 if result.get("ok") else 503)
     if isinstance(worker_payload, dict) and worker_payload.get("type") == "product_restock_broadcast":
@@ -10873,7 +10893,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         mode_label = "⚡ أوتوماتيك" if mode == "automatic" else "🖐️ يدوي — بموافقة الإدارة"
         auto_label = "⚡ الأوتوماتيك ✓ (مفعّل)" if mode == "automatic" else "⚡ تفعيل الأوتوماتيك"
         manual_label = "🖐️ اليدوي ✓ (مفعّل)" if mode == "manual" else "🖐️ تفعيل اليدوي"
-        edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\n\nالحالة: {status}\nوضع التنفيذ الحالي: <b>{mode_label}</b>\n\n⚡ الأوتوماتيك: إرسال الطلب تلقائيًا بعد إنشائه.\n🖐️ اليدوي: ينتظر موافقتك ثم يرسله البوت ويتابع حالته داخليًا.\n\nالمصادقة: {esc(get_boompay_auth_scheme())}\nرابط API: {esc(get_boompay_base_url())}\nالمفتاح لا يظهر بعد الحفظ.\n\nاختر وضع التنفيذ:", [
+        refresh_status = format_boompay_catalog_refresh_status()\n        edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\n\n{refresh_status}\n\nالحالة: {status}\nوضع التنفيذ الحالي: <b>{mode_label}</b>\n\n⚡ الأوتوماتيك: إرسال الطلب تلقائيًا بعد إنشائه.\n🖐️ اليدوي: ينتظر موافقتك ثم يرسله البوت ويتابع حالته داخليًا.\n\nالمصادقة: {esc(get_boompay_auth_scheme())}\nرابط API: {esc(get_boompay_base_url())}\nالمفتاح لا يظهر بعد الحفظ.\n\nاختر وضع التنفيذ:", [
             [{"text":auto_label,"callback_data":"admin_boompay_mode_auto","style":"success" if mode == "automatic" else "primary"}],
             [{"text":manual_label,"callback_data":"admin_boompay_mode_manual","style":"success" if mode == "manual" else "primary"}],
             [{"text":"➕ إضافة / تغيير مفتاح API","callback_data":"admin_boompay_set"}],
@@ -10929,7 +10949,11 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data=="admin_boompay_sync":
         try:
             snapshot=refresh_boompay_catalog()
-            edit(chat_id,msg_id,f"✅ تمت مزامنة كتالوج BoomPay.\n\nالمنتجات المتاحة: {len(snapshot['products'])}\nسعر الصرف المرجعي: {esc(snapshot['fx_rate'])} ج لكل دولار\nتاريخ السعر: {esc(snapshot['fx_date'])}\n\nتم استبعاد المنتجات غير المتاحة أو غير المؤكدة، ولم يتم إنشاء أي طلب لدى المزود.",[[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}]])
+            record_boompay_catalog_refresh(snapshot, source="manual")
+            schedule = ensure_boompay_catalog_schedule()
+            schedule_line = ("\n\n✅ التحديث التلقائي كل 6 ساعات مفعّل." if schedule.get("ok")
+                             else "\n\n⚠️ تمت المزامنة اليدوية، لكن تعذر إعداد التحديث التلقائي. راجع إعدادات QStash.")
+            edit(chat_id,msg_id,f"✅ تم تحديث سعر الدولار ومزامنة كتالوج BoomPay.\n\nالمنتجات المتاحة: {len(snapshot['products'])}\nسعر الصرف المرجعي: {esc(snapshot['fx_rate'])} ج لكل دولار\nتاريخ السعر: {esc(snapshot['fx_date'])}" + schedule_line + "\n\nتم استبعاد المنتجات غير المتاحة أو غير المؤكدة، ولم يتم إنشاء أي طلب لدى المزود.",[[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}]])
         except BoomPayNotConfigured:
             edit(chat_id,msg_id,"⚠️ أضف مفتاح BoomPay أولاً.")
         except BoomPayError as exc:
