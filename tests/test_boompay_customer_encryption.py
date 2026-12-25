@@ -363,6 +363,17 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         submit.assert_not_called()
         poll.assert_not_called()
 
+    def test_manual_worker_polls_only_orders_already_approved_by_admin(self):
+        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="manual"), \
+             patch.object(bot, "_boompay_has_automatic_work", return_value=True), \
+             patch.object(bot, "poll_boompay_provider_orders", return_value={"ok": True, "checked": 1}) as poll, \
+             patch.object(bot, "submit_boompay_provider_order") as submit:
+            result = bot.run_boompay_worker()
+        self.assertEqual(result["mode"], "admin_approved")
+        self.assertEqual(result["poll"], {"ok": True, "checked": 1})
+        poll.assert_called_once()
+        submit.assert_not_called()
+
     def test_provider_submission_dispatcher_is_locked_in_manual_mode(self):
         with patch.object(bot, "get_boompay_fulfillment_mode", return_value="manual"), \
              patch.object(bot, "build_boompay_client") as build_client:
@@ -392,6 +403,7 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
                 "oid": "bp-terminal-" + status.lower(),
                 "provider_submission_state": "accepted",
                 "provider_order_code": "BP-" + status,
+                "fulfillment_mode": "admin_approved",
                 "provider_order_status": status,
             }
             with self.subTest(status=status), \
@@ -405,7 +417,7 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
 
     def test_polling_completes_and_encrypts_delivery_once(self):
         order = {"oid": "bp-2", "provider_submission_state": "accepted",
-                 "provider_order_code": "provider-2"}
+                 "provider_order_code": "provider-2", "fulfillment_mode": "admin_approved"}
         class Client:
             def get_order(self, code):
                 return {"order": {"code": code, "status": "COMPLETED", "delivery": "DELIVERY-123"}}
@@ -417,20 +429,23 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
             delivery="DELIVERY-123", provider_code="provider-2"
         )
 
-    def test_polling_does_not_settle_completed_order_without_delivery(self):
+    def test_admin_approved_polling_releases_hold_when_provider_delivers_directly(self):
         order = {"oid": "bp-3", "provider_submission_state": "accepted",
-                 "provider_order_code": "provider-3"}
+                 "provider_order_code": "provider-3", "fulfillment_mode": "admin_approved"}
         class Client:
             def get_order(self, code):
                 return {"order": {"code": code, "status": "COMPLETED"}}
         with patch.object(bot, "redis", object()), patch.object(bot, "REDIS_DOWN", False), patch.object(bot, "get_boompay_pending", return_value=[order]), patch.object(bot, "claim_boompay_poll_atomic", return_value=order), patch.object(bot, "build_boompay_client", return_value=Client()), patch.object(bot, "update_boompay_provider_status_atomic", return_value=True), patch.object(bot, "settle_boompay_order_atomic") as settle:
             result = bot.poll_boompay_provider_orders()
-        self.assertEqual(result["delivery_missing"], 1)
-        settle.assert_not_called()
+        self.assertEqual(result["completed"], 1)
+        settle.assert_called_once_with(
+            "bp-3", "completed", reference="provider-3",
+            delivery="", provider_code="provider-3"
+        )
 
     def test_polling_keeps_activation_info_and_unknown_states_unsettled(self):
         order = {"oid": "bp-activation", "provider_submission_state": "accepted",
-                 "provider_order_code": "provider-activation"}
+                 "provider_order_code": "provider-activation", "fulfillment_mode": "admin_approved"}
         class Client:
             def __init__(self, status):
                 self.status = status
@@ -447,7 +462,7 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
 
     def test_polling_refunds_failed_provider_order_exactly_once(self):
         order = {"oid": "bp-4", "provider_submission_state": "accepted",
-                 "provider_order_code": "provider-4"}
+                 "provider_order_code": "provider-4", "fulfillment_mode": "admin_approved"}
         class Client:
             def get_order(self, code):
                 return {"order": {"code": code, "status": "FAILED"}}
