@@ -7390,7 +7390,19 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         return
     if step=="cat_add_name":
         new_name=text.strip()
-        if find_cat(new_name, include_hidden=True):
+        existing_cat=find_cat(new_name, include_hidden=True)
+        if existing_cat:
+            if find_cat(new_name):
+                send(chat_id, "❌ القسم ده موجود اصلا. اكتب اسم تاني:"); return
+            hidden=get_hidden_cats()
+            if existing_cat in hidden:
+                hidden.remove(existing_cat); save_hidden_cats(hidden)
+                deleted=get_deleted_cats()
+                if existing_cat in deleted:
+                    deleted.remove(existing_cat); save_deleted_cats(deleted)
+                clear_state(uid)
+                send(chat_id, f"✅ القسم كان مخفيًا وتم إظهاره مرة أخرى: {esc(existing_cat)}")
+                return
             send(chat_id, "❌ القسم ده موجود اصلا. اكتب اسم تاني:"); return
         dele=get_deleted_cats()
         if new_name in dele: dele.remove(new_name); save_deleted_cats(dele)
@@ -12886,7 +12898,19 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         return
     if step=="cat_add_name":
         new_name=text.strip()
-        if find_cat(new_name, include_hidden=True):
+        existing_cat=find_cat(new_name, include_hidden=True)
+        if existing_cat:
+            if find_cat(new_name):
+                screen_send(chat_id, "❌ القسم ده موجود اصلا. اكتب اسم تاني:"); return
+            hidden=get_hidden_cats()
+            if existing_cat in hidden:
+                hidden.remove(existing_cat); save_hidden_cats(hidden)
+                deleted=get_deleted_cats()
+                if existing_cat in deleted:
+                    deleted.remove(existing_cat); save_deleted_cats(deleted)
+                clear_state(uid)
+                screen_send(chat_id, f"✅ القسم كان مخفيًا وتم إظهاره مرة أخرى: {esc(existing_cat)}")
+                return
             screen_send(chat_id, "❌ القسم ده موجود اصلا. اكتب اسم تاني:"); return
         dele=get_deleted_cats()
         if new_name in dele: dele.remove(new_name); save_deleted_cats(dele)
