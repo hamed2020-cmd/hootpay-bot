@@ -9660,14 +9660,18 @@ def save_boompay_category_overrides(value):
         return False
 
 def classify_boompay_product(item):
+    if not provider_product_name(item):
+        return "provider_other"
     label, _emoji = boompay_service_details(item)
     return provider_category_key(label)
 
 def boompay_product_category(item, overrides=None):
     provider_id = str(item.get("provider_id") or "")
     mapping = overrides if isinstance(overrides, dict) else get_boompay_category_overrides()
-    assigned = mapping.get(provider_id) if provider_id else None
-    return str(assigned) if assigned else classify_boompay_product(item)
+    assigned = str(mapping.get(provider_id) or "").strip() if provider_id else ""
+    if assigned and not is_opaque_provider_identifier(assigned.removeprefix("provider_")):
+        return assigned
+    return classify_boompay_product(item)
 
 def boompay_categories_for_snapshot(snapshot, overrides=None):
     products = snapshot.get("products", []) if snapshot else []
