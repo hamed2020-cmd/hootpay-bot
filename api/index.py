@@ -10089,18 +10089,18 @@ def country_confirmation_route():
     if not save_confirmed_country(uid, country):
         return jsonify({'ok':False,'message':'save_failed'}), 503
     wallet_currency = get_user_currency(uid) or 'غير متاحة'
-    send(int(uid), '✅ <b>تم تأكيد دولتك وحفظها بنجاح!</b>\\n\\nالدولة: ' + esc(str(country['country_name'])) + '\\nعملة محفظة Hoot Pay: <b>' + esc(wallet_currency) + '</b>\\n\\nتقدر تستخدم Hoot Pay دلوقتي، ومش هنطلب منك تأكيد الدولة مرة تانية.', bottom=True)
+    send(int(uid), '✅ <b>تم تأكيد دولتك وحفظها بنجاح!</b>\n\nالدولة: ' + esc(str(country['country_name'])) + '\nعملة محفظة Hoot Pay: <b>' + esc(wallet_currency) + '</b>\n\nتقدر تستخدم Hoot Pay دلوقتي، ومش هنطلب منك تأكيد الدولة مرة تانية.', bottom=True)
     if not was_country_confirmed:
         username = str(user_data.get('username') or '').strip()
         first_name = str(user_data.get('first_name') or '').strip()
         last_name = str(user_data.get('last_name') or '').strip()
         display_name = (first_name + ' ' + last_name).strip() or 'غير متاح'
         admin_message = (
-            '🆕 <b>مستخدم جديد أكد دولته في Hoot Pay</b>\\n\\n'
-            + '👤 <b>الاسم:</b> ' + esc(display_name) + '\\n'
-            + ('🔗 <b>اسم المستخدم:</b> @' + esc(username) + '\\n' if username else '')
-            + '🆔 <b>Telegram ID:</b> <code>' + esc(uid) + '</code>\\n'
-            + '🌍 <b>الدولة:</b> ' + esc(str(country['country_name'])) + ' (' + esc(trusted_country_code) + ')\\n'
+            '🆕 <b>مستخدم جديد أكد دولته في Hoot Pay</b>\n\n'
+            + '👤 <b>الاسم:</b> ' + esc(display_name) + '\n'
+            + ('🔗 <b>اسم المستخدم:</b> @' + esc(username) + '\n' if username else '')
+            + '🆔 <b>Telegram ID:</b> <code>' + esc(uid) + '</code>\n'
+            + '🌍 <b>الدولة:</b> ' + esc(str(country['country_name'])) + ' (' + esc(trusted_country_code) + ')\n'
             + '💱 <b>عملة المحفظة:</b> ' + esc(wallet_currency)
         )
         notify_admin(admin_message, event_key='new-country-confirmation:' + uid)
