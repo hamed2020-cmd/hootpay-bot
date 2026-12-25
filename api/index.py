@@ -4778,8 +4778,8 @@ def boompay_service_details(item):
     """Derive category text from the actual product title; no invented brand names or default emoji."""
     raw, custom_emoji = boompay_product_display(item)
     raw = re.sub(r"\s+", " ", normalize_provider_service_text(raw)).strip()
-    if not raw or is_opaque_provider_identifier(raw):
-        return "خدمات أخرى", custom_emoji
+    if not raw or raw.casefold() == "product name unavailable" or is_opaque_provider_identifier(raw):
+        return "Other services", custom_emoji
     english_words = re.findall(r"[A-Za-z][A-Za-z0-9.+#_-]*", raw)
     ignored = {
         "pro", "premium", "basic", "plus", "standard", "team", "business",
@@ -4791,7 +4791,7 @@ def boompay_service_details(item):
         "fw", "warranty",
     }
     if english_words:
-        selected = [english_words[0]]
+        selected = [english_words[0].capitalize() if english_words[0].islower() else english_words[0]]
         if len(english_words) > 1 and english_words[1].casefold() not in ignored and not english_words[1].isdigit():
             selected.append(english_words[1])
         return " ".join(selected), custom_emoji
