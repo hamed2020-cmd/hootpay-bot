@@ -4746,13 +4746,8 @@ def save_boompay_product_display_overrides(value):
 
 
 def boompay_product_display(item):
-    provider_id = str(item.get("provider_id") or "")
-    custom = get_boompay_product_display_overrides().get(provider_id, {}) if provider_id else {}
-    if not isinstance(custom, dict):
-        custom = {}
-    name = str(custom.get("name") or provider_product_name(item) or "Product name unavailable").strip()
-    emoji = str(custom.get("emoji") or "").strip()
-    return name[:120], emoji[:16]
+    # Product identity always comes from BoomPay; category display settings are separate.
+    return str(provider_product_name(item) or "Product name unavailable").strip(), ""
 
 
 def boompay_provider_description_html(value):
@@ -9551,6 +9546,7 @@ def settle_boompay_order_atomic(oid, action, reference="", delivery="", manual=F
 
 BOOMPAY_STORE_PAGE_SIZE = 20
 BOOMPAY_CATEGORY_KEY = "hootpay:boompay:product_categories"
+BOOMPAY_CATEGORY_DISPLAY_KEY = "hootpay:boompay:category_display_overrides"
 BOOMPAY_PRODUCT_DISPLAY_KEY = "hootpay:boompay:product_display_overrides"
 BOOMPAY_CATEGORIES = {
     "ai": "🤖 الذكاء الاصطناعي", "design": "🎨 التصميم",
@@ -9590,7 +9586,7 @@ def provider_product_name(item):
         if isinstance(value, dict):
             value = value.get("name") or value.get("title") or value.get("label")
         if isinstance(value, str) and value.strip() and not is_opaque_provider_identifier(value):
-            return normalize_provider_service_text(value).strip()[:160]
+            return value.strip()[:160]
     return None
 
 
@@ -9613,13 +9609,38 @@ def provider_category_key(name):
         slug = hashlib.sha1(str(name).encode("utf-8")).hexdigest()[:12]
     return "provider_" + slug
 
+def get_boompay_category_display_overrides():
+    value = db_get(BOOMPAY_CATEGORY_DISPLAY_KEY, {})
+    return value if isinstance(value, dict) else {}
+
+def save_boompay_category_display_overrides(value):
+    if not redis or REDIS_DOWN or not isinstance(value, dict):
+        return False
+    try:
+        redis.set(BOOMPAY_CATEGORY_DISPLAY_KEY, json.dumps(value, ensure_ascii=False))
+        return not REDIS_DOWN
+    except Exception:
+        return False
+
 def boompay_category_labels(snapshot, overrides=None):
     labels = {}
     products = snapshot.get("products", []) if snapshot else []
+    mapping = overrides if isinstance(overrides, dict) else get_boompay_category_overrides()
+    display_overrides = get_boompay_category_display_overrides()
     for item in products:
-        key = classify_boompay_product(item)
-        label, emoji = boompay_service_details(item)
-        labels.setdefault(key, (emoji + " " if emoji else "") + label)
+        key = boompay_product_category(item, mapping)
+        base_name, base_emoji = boompay_service_details(item)
+        config = display_overrides.get(key, {})
+        if isinstance(config, dict):
+            name = str(config.get("name") or base_name).strip()
+            emoji = str(config.get("emoji") or base_emoji).strip()
+        else:
+            name, emoji = base_name, base_emoji
+        labels.setdefault(key, (emoji + " " if emoji else "") + name)
+    for key, config in display_overrides.items():
+        if isinstance(config, dict) and config.get("name"):
+            emoji = str(config.get("emoji") or "").strip()
+            labels[key] = (emoji + " " if emoji else "") + str(config["name"]).strip()
     return labels
 
 def get_boompay_category_overrides():
@@ -9631,23 +9652,19 @@ def save_boompay_category_overrides(value):
         return False
     try:
         redis.set(BOOMPAY_CATEGORY_KEY, json.dumps(value, ensure_ascii=False))
-        return True
+        return not REDIS_DOWN
     except Exception:
         return False
 
 def classify_boompay_product(item):
-    provider_id = str(item.get("provider_id") or "")
-    custom = get_boompay_product_display_overrides().get(provider_id, {}) if provider_id else {}
-    has_custom_name = isinstance(custom, dict) and bool(str(custom.get("name") or "").strip())
-    if not provider_product_name(item) and not has_custom_name:
-        return "provider_other"
     label, _emoji = boompay_service_details(item)
     return provider_category_key(label)
 
-
 def boompay_product_category(item, overrides=None):
-    # Grouping is derived from the product title, not legacy overrides or translations.
-    return classify_boompay_product(item)
+    provider_id = str(item.get("provider_id") or "")
+    mapping = overrides if isinstance(overrides, dict) else get_boompay_category_overrides()
+    assigned = mapping.get(provider_id) if provider_id else None
+    return str(assigned) if assigned else classify_boompay_product(item)
 
 def boompay_categories_for_snapshot(snapshot, overrides=None):
     products = snapshot.get("products", []) if snapshot else []
@@ -9701,7 +9718,7 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None
         stock = item.get("stock")
         stock_label = f" ({stock})" if stock is not None else ""
         product_name, product_emoji = boompay_product_display(item)
-        title = localize_boompay_content(viewer_uid, product_name, is_title=True)
+        title = product_name
         prefix = f"{product_emoji} " if product_emoji else ""
         product_button = {"text":f"{status} {prefix}{title} — {boompay_display_price(item, viewer_uid, viewer_currency, fx_quote)}{stock_label}",
                           "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}"}
@@ -11216,17 +11233,17 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         status_text = localize_telegram_payload(uid, "متاح الآن" if item.get("available") is True else "غير متاح حاليًا")
         display_price = boompay_display_price(item, uid)
         detail_lines = [
-            f"💎 <b>{esc(localize_boompay_content(uid, (f'{boompay_product_display(item)[1]} ' if boompay_product_display(item)[1] else '') + boompay_product_display(item)[0], is_title=True))}</b>",
+            f"💎 <b>{esc(provider_product_name(item) or 'Product name unavailable')}</b>",
             "━━━━━━━━━━━━━━━━━━",
             f"💵 {localize_telegram_payload(uid, 'السعر:')} <b>{esc(display_price)}</b>",
         ]
         if item.get("duration") is not None:
-            detail_lines.append(f"⏳ {localize_telegram_payload(uid, 'مدة الاشتراك:')} {esc(localize_boompay_duration(uid, item.get('duration')))}")
+            detail_lines.append(f"⏳ {localize_telegram_payload(uid, 'مدة الاشتراك:')} {esc(str(item.get('duration')))}")
         if item.get("warranty") is not None:
-            detail_lines.append(f"🛡️ {localize_telegram_payload(uid, 'الضمان:')} {esc(localize_boompay_duration(uid, item.get('warranty')))}")
+            detail_lines.append(f"🛡️ {localize_telegram_payload(uid, 'الضمان:')} {esc(str(item.get('warranty')))}")
         detail_lines.extend([
             f"🟢 {localize_telegram_payload(uid, 'الحالة: ')}<b>{status_text}</b>" if item.get("available") is True else f"🔴 {localize_telegram_payload(uid, 'الحالة: ')}<b>{status_text}</b>",
-            f"📦 {localize_telegram_payload(uid, 'المتاح: ')}{esc(localize_boompay_duration(uid, stock_text))}",
+            f"📦 {localize_telegram_payload(uid, 'المتاح: ')}{esc(str(stock_text))}",
             "━━━━━━━━━━━━━━━━━━",
         ])
 
@@ -11922,7 +11939,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             keyboard = [[{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}]] if is_admin(uid) else []
             edit(chat_id, msg_id, message, keyboard or None)
             return
-        edit(chat_id, msg_id, "🛍 <b>دليل المتجر</b>\nاختر القسم المناسب لك.", kb)
+        edit(chat_id, msg_id, "🛍 <b>دليل المتجر</b>\nاختر القسم المناسب لك.\n\n💫 استخدم القائمة بالأسفل للتنقل بسهولة.", kb)
 
     elif data.startswith("cat:"):
         cat=data[4:]; kb=[]
@@ -12399,8 +12416,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             message += "على الأدمن مزامنة كتالوج BoomPay من إعدادات المزود أولًا."
             keyboard = [[{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}]] if is_admin(uid) else None
             screen_send(chat_id, message, keyboard); return
-        screen_send(chat_id, "🛒 <b>المتجر - اختر قسم:</b>", kb)
-        send(chat_id, localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة."))
+        screen_send(chat_id, "🛒 <b>المتجر - اختر قسم:</b>\n💫 استخدم القائمة بالأسفل للتنقل بسهولة.", kb)
         return
     if text in ("💰 الرصيد","الرصيد"):
         u=get_user(uid); currency=get_user_currency(uid) or "غير محددة"
