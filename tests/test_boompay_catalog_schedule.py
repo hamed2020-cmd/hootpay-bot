@@ -208,7 +208,7 @@ class BoomPayCatalogScheduleTests(unittest.TestCase):
                 ("My Apple Plan", "🎵"),
             )
             snapshot = {"products": [{"provider_id": "p-1", "name": "Apple Music 5 Months"}]}
-            self.assertEqual(app.boompay_category_labels(snapshot)["provider_my_apple"], "🎵 My Apple")
+            self.assertEqual(app.boompay_category_labels(snapshot)["provider_apple_music"], "🎵 Apple Music")
 
     def test_boompay_product_and_category_buttons_use_primary_style(self):
         snapshot = {
