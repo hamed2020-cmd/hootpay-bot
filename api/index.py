@@ -5261,6 +5261,7 @@ def cats_kb(viewer_uid=None):
             row.append({"text":f"{emoji} {c} ({cnt})","callback_data":f"cat:{c}"})
         if len(row)==3: kb.append(row); row=[]
     if row: kb.append(row)
+    kb.append([{"text":"🔎 بحث عن قسم","callback_data":"shop_search"}])
     return kb
 def product_card(p, show_admin=False, viewer_uid=None):
     status="🟢 متوفر" if p["stock"]>0 else "🔴 نفذ"
@@ -6808,6 +6809,10 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         edit(chat_id, msg_id, "🛍 <b>دليل المتجر</b>\nاختر القسم المناسب لك.", kb)
 
+    elif data=="shop_search":
+        save_state(uid, {"step":"shop_category_search"})
+        edit(chat_id, msg_id, "🔎 <b>بحث عن قسم</b>\\nاكتب اسم القسم، مثال: Canva")
+        return
     elif data.startswith("cat:"):
         cat=data[4:]; kb=[]
         for p in [x for x in get_products() if x["cat"]==cat]:
@@ -10203,6 +10208,7 @@ def cats_kb(viewer_uid=None):
             row.append({"text":f"{emoji} {c} ({cnt})","callback_data":f"cat:{c}"})
         if len(row)==3: kb.append(row); row=[]
     if row: kb.append(row)
+    kb.append([{"text":"🔎 بحث عن قسم","callback_data":"shop_search"}])
     return kb
 def product_card(p, show_admin=False, viewer_uid=None):
     tr = lambda phrase: localize_telegram_payload(viewer_uid, phrase) if viewer_uid is not None else phrase
@@ -12098,6 +12104,10 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         edit(chat_id, msg_id, "🛍 <b>دليل المتجر</b>\nاختر القسم المناسب لك.", kb)
 
+    elif data=="shop_search":
+        save_state(uid, {"step":"shop_category_search"})
+        edit(chat_id, msg_id, "🔎 <b>بحث عن قسم</b>\\nاكتب اسم القسم، مثال: Canva")
+        return
     elif data.startswith("cat:"):
         cat=data[4:]; kb=[]
         for p in [x for x in get_products() if x["cat"]==cat]:
@@ -12709,6 +12719,26 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         screen_send(chat_id, "🇪🇬 البيع متاح للمصريين فقط حاليًا، أو تأكد من دولة حسابك.")
         return
     if not step: screen_send(chat_id, "استخدم القائمة بالأسفل."); return
+    if step=="shop_category_search":
+        query=text.strip().casefold()
+        if not query:
+            screen_send(chat_id, "اكتب اسم القسم الذي تبحث عنه، مثال: Canva")
+            return
+        matches=[]
+        for category_row in cats_kb(uid):
+            for button in category_row:
+                if button.get("callback_data")=="shop_search":
+                    continue
+                if query in str(button.get("text","")).casefold():
+                    matches.append(button)
+        clear_state(uid)
+        if matches:
+            result_kb=[[button] for button in matches]
+            result_kb.append([{"text":"⬅ كل الأقسام","callback_data":"menu_shop","style":"primary"}])
+            screen_send(chat_id, f"🔎 نتائج البحث عن <b>{esc(text.strip())}</b>:", result_kb)
+        else:
+            screen_send(chat_id, f"لم يتم العثور على قسم باسم <b>{esc(text.strip())}</b>.", [[{"text":"🔎 بحث مرة أخرى","callback_data":"shop_search"}],[{"text":"⬅ كل الأقسام","callback_data":"menu_shop","style":"primary"}]])
+        return
     if step=="boompay_customer_data":
         if chat_type != "private":
             clear_state(uid); screen_send(chat_id,"⚠️ تم إلغاء إدخال البيانات لأن البيانات الشخصية لا تُرسل إلا في المحادثة الخاصة مع البوت."); return
