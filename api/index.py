@@ -10771,7 +10771,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         return
     if ai_support.session_active(redis, uid):
         ai_support.end_session(redis, uid)
-    admin_prefixes = ("admin_","mrestock:","mrestock_confirm:","mrestock_status:","bp_restock:","bp_restock_confirm:","adisp_release:","adisp_refund:","adisp_view:","aescrow_view:","aescrow_retry:","account_edit:","account_delete_confirm:","account_delete:","bp_admin_","bp_admin_done:","bp_admin_no:","bp_product_edit:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
+    admin_prefixes = ("admin_","bp_category_","mrestock:","mrestock_confirm:","mrestock_status:","bp_restock:","bp_restock_confirm:","adisp_release:","adisp_refund:","adisp_view:","aescrow_view:","aescrow_retry:","account_edit:","account_delete_confirm:","account_delete:","bp_admin_","bp_admin_done:","bp_admin_no:","bp_product_edit:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
     if data.startswith(admin_prefixes) and not is_admin(uid):
         edit(chat_id, msg_id, "❌ انت مش أدمن.")
         return
@@ -11358,6 +11358,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         counts = boompay_categories_for_snapshot(snapshot) if snapshot else {}
         kb = [[{"text":f"{label} ({counts.get(category, 0)})","callback_data":f"bp_category_manage:{category}"}] for category, label in labels.items()]
         kb.append([{"text":"➕ إضافة قسم","callback_data":"bp_category_add","style":"success"}])
+        kb.append([{"text":"🧩 تصنيف المنتجات على الأقسام","callback_data":"admin_boompay_categories"}])
         kb.append([{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}])
         edit(chat_id, msg_id, "🗂 <b>إدارة أقسام المتجر</b>\nتعديل اسم وإيموجي القسم أو حذفه. لإضافة قسم جديد، أنشئه ثم اسند إليه المنتجات من شاشة تصنيف المنتجات.", kb)
     elif data.startswith("bp_category_manage:"):
