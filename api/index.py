@@ -10052,7 +10052,7 @@ def cats_kb(viewer_uid=None):
         overrides = get_boompay_category_overrides()
         labels = boompay_category_labels(boompay_snapshot, overrides)
         for category, count in boompay_categories_for_snapshot(boompay_snapshot, overrides).items():
-            if count:
+            if count and category in labels:
                 cats.append(("boompay", category, count, safe_boompay_category_label(boompay_snapshot, category, overrides, viewer_uid)))
     kb=[]; row=[]
     for c in cats:
@@ -11157,7 +11157,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         snapshot = get_boompay_catalog()
         category = data.split(":", 1)[1]
         valid_categories = boompay_categories_for_snapshot(snapshot) if snapshot else {}
-        if (not snapshot or category not in valid_categories
+        visible_categories = boompay_category_labels(snapshot) if snapshot else {}
+        if (not snapshot or category not in valid_categories or category not in visible_categories
                 or time.time() - int(snapshot.get("updated_at", 0)) > 21600):
             edit(chat_id, msg_id, "⚠️ القسم غير متاح حاليًا.")
             return
