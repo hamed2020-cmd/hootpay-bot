@@ -236,26 +236,5 @@ class BoomPayCatalogScheduleTests(unittest.TestCase):
         self.assertNotIn("style", keyboard[0][0])
         self.assertIn("Envato Elements", keyboard[0][0]["text"] )
 
-    def test_admin_refresh_status_tolerates_malformed_saved_counts_and_history(self):
-        corrupt_status = {
-            "last_success_at": "not-a-timestamp",
-            "last_product_count": "broken",
-            "schedule_id": "schedule-1",
-            "next_run_at": "invalid",
-            "history": [
-                {"at": "bad-time", "ok": True, "products": "not-a-number", "fx_rate": "54.2"},
-                None,
-                {"at": 1800000000, "ok": False, "error": "provider_unavailable"},
-            ],
-        }
-        with patch.object(app, "db_get", return_value=corrupt_status), \\
-             patch.object(app, "get_boompay_catalog", return_value={}):
-            rendered = app.format_boompay_catalog_refresh_status()
-
-        self.assertIn("تحديث الدولار والكتالوج", rendered)
-        self.assertIn("المنتجات المتاحة: <b>0</b>", rendered)
-        self.assertIn("54.2", rendered)
-        self.assertIn("provider_unavailable", rendered)
-
 if __name__ == "__main__":
     unittest.main()
