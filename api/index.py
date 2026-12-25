@@ -9999,11 +9999,11 @@ def cats_kb(viewer_uid=None):
     for c in cats:
         if isinstance(c, tuple) and c[0] == "boompay":
             _, category, cnt, label = c
-            row.append({"text":f"{label} ({cnt})","callback_data":f"bp_cat:{category}"})
+            row.append({"text":f"{label} ({cnt})","callback_data":f"bp_cat:{category}","style":"primary"})
         else:
             cnt=product_counts.get(c, 0)
             emoji=custom_cats.get(c, CAT_EMOJI.get(c, "📦"))
-            row.append({"text":f"{emoji} {c} ({cnt})","callback_data":f"cat:{c}"})
+            row.append({"text":f"{emoji} {c} ({cnt})","callback_data":f"cat:{c}","style":"primary"})
         if len(row)==3: kb.append(row); row=[]
     if row: kb.append(row)
     return kb
