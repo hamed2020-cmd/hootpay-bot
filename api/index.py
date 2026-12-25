@@ -4839,7 +4839,7 @@ def boompay_category_labels(snapshot, overrides=None):
     for item in products:
         key = classify_boompay_product(item)
         label, emoji = boompay_service_details(item)
-        labels.setdefault(key, f"{emoji + chr(32) if emoji else chr(0)}{label}".replace(chr(0), ""))
+        labels.setdefault(key, (emoji + " " if emoji else "") + label)
     return labels
 
 def get_boompay_category_overrides():
@@ -9612,7 +9612,7 @@ def boompay_category_labels(snapshot, overrides=None):
     for item in products:
         key = classify_boompay_product(item)
         label, emoji = boompay_service_details(item)
-        labels.setdefault(key, f"{emoji + chr(32) if emoji else chr(0)}{label}".replace(chr(0), ""))
+        labels.setdefault(key, (emoji + " " if emoji else "") + label)
     return labels
 
 def get_boompay_category_overrides():
