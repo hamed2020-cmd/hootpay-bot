@@ -231,6 +231,20 @@ class BoomPayClientTests(unittest.TestCase):
         self.assertEqual(normalized["required_fields"], ["email"])
         self.assertIsNone(normalized["stock"])
 
+    def test_catalog_keeps_full_provider_product_name_and_structured_descriptive_fields(self):
+        long_name = "Premium service " + ("X" * 220)
+        payload = {
+            "id": "p-full", "name": long_name, "price": "3.00",
+            "description": {"intro": "Original", "benefits": ["A", "B"]},
+            "instructions": ["Step 1", "Step 2"],
+            "notes": {"note": "Keep exact"},
+        }
+        normalized = normalize_product(payload)
+        self.assertEqual(normalized["name"], long_name)
+        self.assertEqual(normalized["description"], payload["description"])
+        self.assertEqual(normalized["instructions"], payload["instructions"])
+        self.assertEqual(normalized["notes"], payload["notes"])
+
     def test_catalog_preserves_provider_product_description_and_detail_fields(self):
         normalized = normalize_product({
             "id": "p-2", "name": "Premium service", "price": "3.00",
