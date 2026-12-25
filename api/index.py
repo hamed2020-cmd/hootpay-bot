@@ -3778,22 +3778,82 @@ def ensure_boompay_catalog_schedule():
         return {"ok": False, "reason": type(exc).__name__}
 
 
+def _boompay_refresh_next_run_at(now=None):
+    current = int(time.time() if now is None else now)
+    return ((current // 21600) + 1) * 21600
+
+
+def _boompay_refresh_local_time(timestamp):
+    try:
+        return datetime.fromtimestamp(int(timestamp), ZoneInfo("Africa/Cairo")).strftime("%Y-%m-%d %H:%M")
+    except Exception:
+        return str(timestamp or "غير متاح")
+
+
+def _record_boompay_refresh_history(status, entry):
+    history = status.get("history")
+    if not isinstance(history, list):
+        history = []
+    history.insert(0, entry)
+    status["history"] = history[:10]
+
+
 def record_boompay_catalog_refresh(snapshot, source="manual"):
     if not redis or REDIS_DOWN or not isinstance(snapshot, dict):
         return False
     status = db_get(BOOMPAY_CATALOG_REFRESH_STATUS_KEY, {})
     if not isinstance(status, dict):
         status = {}
+    updated_at = int(snapshot.get("updated_at") or time.time())
+    rate = str(snapshot.get("fx_rate") or "")
+    rate_date = str(snapshot.get("fx_date") or "")
+    product_count = len(snapshot.get("products") or [])
     status.update({
-        "last_success_at": int(snapshot.get("updated_at") or time.time()),
-        "last_fx_rate": str(snapshot.get("fx_rate") or ""),
-        "last_fx_date": str(snapshot.get("fx_date") or ""),
-        "last_product_count": len(snapshot.get("products") or []),
+        "last_success_at": updated_at,
+        "last_fx_rate": rate,
+        "last_fx_date": rate_date,
+        "last_product_count": product_count,
         "last_source": "scheduled" if source == "scheduled" else "manual",
         "last_error": "",
+        "next_run_at": _boompay_refresh_next_run_at(),
+    })
+    _record_boompay_refresh_history(status, {
+        "at": updated_at, "ok": True,
+        "source": "scheduled" if source == "scheduled" else "manual",
+        "products": product_count, "fx_rate": rate, "fx_date": rate_date,
     })
     db_set(BOOMPAY_CATALOG_REFRESH_STATUS_KEY, status)
     return not REDIS_DOWN
+
+
+def record_boompay_catalog_refresh_failure(error, source="scheduled", notify=True):
+    """Persist a sanitized failure event and alert the admin for scheduled runs."""
+    now = int(time.time())
+    safe_error = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(error or "unknown"))[:80].strip("_") or "unknown"
+    status = db_get(BOOMPAY_CATALOG_REFRESH_STATUS_KEY, {})
+    if not isinstance(status, dict):
+        status = {}
+    status.update({"last_error": safe_error, "last_attempt_at": now,
+                   "last_attempt_source": "scheduled" if source == "scheduled" else "manual"})
+    _record_boompay_refresh_history(status, {
+        "at": now, "ok": False,
+        "source": "scheduled" if source == "scheduled" else "manual",
+        "error": safe_error,
+    })
+    persisted = False
+    if redis and not REDIS_DOWN:
+        db_set(BOOMPAY_CATALOG_REFRESH_STATUS_KEY, status)
+        persisted = not REDIS_DOWN
+    if notify and source == "scheduled":
+        slot = now // 21600
+        notify_admin(
+            "❌ <b>فشل التحديث التلقائي لـ BoomPay</b>\n"
+            "لم يتم اعتماد كتالوج جديد، وسيظل آخر كتالوج ناجح كما هو.\n"
+            "السبب: <code>" + esc(safe_error) + "</code>\n"
+            "الوقت: <code>" + esc(_boompay_refresh_local_time(now)) + "</code>",
+            event_key="boompay_catalog_refresh_failure:" + str(slot),
+        )
+    return persisted
 
 
 def format_boompay_catalog_refresh_status():
@@ -3813,23 +3873,41 @@ def format_boompay_catalog_refresh_status():
             lines.append("آخر سعر دولار: لم تتم المزامنة بعد")
     updated = status.get("last_success_at")
     if updated:
-        try:
-            local_time = datetime.fromtimestamp(int(updated), ZoneInfo("Africa/Cairo")).strftime("%Y-%m-%d %H:%M")
-        except Exception:
-            local_time = str(updated)
-        lines.append("آخر مزامنة ناجحة: <code>" + esc(local_time) + "</code>")
+        lines.append("آخر مزامنة ناجحة: <code>" + esc(_boompay_refresh_local_time(updated)) + "</code>")
         lines.append("المنتجات المتاحة: <b>" + str(int(status.get("last_product_count") or 0)) + "</b>")
+        lines.append("مصدر آخر مزامنة: " + ("تلقائي" if status.get("last_source") == "scheduled" else "يدوي"))
     else:
         lines.append("آخر مزامنة ناجحة: غير مسجلة")
     lines.append("الجدولة كل 6 ساعات: " + ("✅ مفعّلة" if status.get("schedule_id") else "⚠️ لم يتم إعدادها بعد"))
+    next_run = status.get("next_run_at")
+    if status.get("schedule_id"):
+        if not next_run or int(next_run) <= int(time.time()):
+            next_run = _boompay_refresh_next_run_at()
+        lines.append("التحديث القادم المتوقع: <code>" + esc(_boompay_refresh_local_time(next_run)) + "</code>")
     if status.get("last_error"):
-        lines.append("آخر خطأ: " + esc(str(status["last_error"])[:120]))
+        lines.append("آخر خطأ: <code>" + esc(str(status["last_error"])[:120]) + "</code>")
+    history = status.get("history") if isinstance(status.get("history"), list) else []
+    if history:
+        lines.extend(["", "📜 <b>آخر 10 عمليات تحديث:</b>"])
+        for item in history[:10]:
+            if not isinstance(item, dict):
+                continue
+            stamp = esc(_boompay_refresh_local_time(item.get("at")))
+            source_label = "تلقائي" if item.get("source") == "scheduled" else "يدوي"
+            if item.get("ok"):
+                lines.append("✅ <code>" + stamp + "</code> — " + source_label
+                             + " — " + str(int(item.get("products") or 0)) + " منتج"
+                             + " — " + esc(item.get("fx_rate") or "؟") + " ج")
+            else:
+                lines.append("❌ <code>" + stamp + "</code> — " + source_label
+                             + " — <code>" + esc(str(item.get("error") or "unknown")[:80]) + "</code>")
     return "\n".join(lines)
 
 
 def run_scheduled_boompay_catalog_refresh():
     """QStash entry point: refresh FX and the complete BoomPay catalog as one job."""
     if not redis or REDIS_DOWN:
+        record_boompay_catalog_refresh_failure("durable_storage_unavailable", source="scheduled")
         return {"ok": False, "error": "durable_storage_unavailable"}
     lock_token = uuid.uuid4().hex
     try:
@@ -3838,16 +3916,30 @@ def run_scheduled_boompay_catalog_refresh():
             return {"ok": False, "error": "refresh_already_running"}
         snapshot = refresh_boompay_catalog()
         if not record_boompay_catalog_refresh(snapshot, source="scheduled"):
+            record_boompay_catalog_refresh_failure("refresh_status_persist_failed", source="scheduled")
             return {"ok": False, "error": "refresh_status_persist_failed"}
+        now = int(snapshot.get("updated_at") or time.time())
+        notify_admin(
+            "✅ <b>اكتمل التحديث التلقائي لـ BoomPay</b>\n"
+            "تم تحديث سعر الدولار ومزامنة الكتالوج بنجاح.\n"
+            "سعر الدولار: <b>" + esc(snapshot.get("fx_rate")) + " ج.م</b>\n"
+            "تاريخ السعر: " + esc(snapshot.get("fx_date")) + "\n"
+            "المنتجات المتاحة: <b>" + str(len(snapshot.get("products") or [])) + "</b>\n"
+            "وقت التحديث: <code>" + esc(_boompay_refresh_local_time(now)) + "</code>",
+            event_key="boompay_catalog_refresh_success:" + str(now // 21600),
+        )
         return {"ok": True, "source": "scheduled", "products": len(snapshot["products"]),
                 "fx_rate": str(snapshot["fx_rate"]), "fx_date": str(snapshot["fx_date"])}
     except BoomPayNotConfigured:
+        record_boompay_catalog_refresh_failure("boompay_not_configured", source="scheduled")
         return {"ok": False, "error": "boompay_not_configured"}
     except BoomPayError as exc:
         print("BOOMPAY SCHEDULED CATALOG REFRESH FAILED: " + str(exc)[:200])
+        record_boompay_catalog_refresh_failure("catalog_refresh_failed", source="scheduled")
         return {"ok": False, "error": "catalog_refresh_failed"}
     except Exception as exc:
         print("BOOMPAY SCHEDULED CATALOG REFRESH INTERNAL ERROR: " + type(exc).__name__)
+        record_boompay_catalog_refresh_failure("internal_refresh_error", source="scheduled")
         return {"ok": False, "error": "internal_refresh_error"}
     finally:
         try:
