@@ -9624,7 +9624,7 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None
         stock = item.get("stock")
         stock_label = f" ({stock})" if stock is not None else ""
         kb.append([{"text":f"{status} 📦 {localize_boompay_content(viewer_uid, provider_product_name(item) or 'Product name unavailable', is_title=True)} — {boompay_display_price(item, viewer_uid, viewer_currency, fx_quote)}{stock_label}",
-                    "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}","style":"primary"}])
+                    "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}"}])
     navigation = []
     if page > 0:
         navigation.append({"text":"⬅️ السابقة","callback_data":f"bp_cat_page:{page - 1}:{version}:{category or 'all'}","style":"primary"})
