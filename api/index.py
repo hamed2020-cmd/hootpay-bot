@@ -1528,8 +1528,8 @@ def find_cat(raw, include_hidden=False):
     low=t.lower()
     mapping={
         "tiktok":"TikTok","tik tok":"TikTok","تيك توك":"TikTok","تك توك":"TikTok",
-        "canva":" 【entity-Canva¦canonical_name=Canva】","كانفا":" 【entity-Canva¦canonical_name=Canva】",
-        "netflix":" 【entity-Netflix¦canonical_name=Netflix】","نتفليكس":" 【entity-Netflix¦canonical_name=Netflix】",
+        "canva":"Canva","كانفا":"Canva",
+        "netflix":"Netflix","نتفليكس":"Netflix",
         "shahid":"Shahid VIP","shahid vip":"Shahid VIP","شاهد":"Shahid VIP",
         "youtube":"YouTube","يوتيوب":"YouTube",
         "spotify":" Spotify","سبوتيفاي":" Spotify",
@@ -12724,14 +12724,45 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         if not query:
             screen_send(chat_id, "اكتب اسم القسم الذي تبحث عنه، مثال: Canva")
             return
-        matches=[]
+        # Search canonical category names as well as rendered labels. Some valid
+        # categories are omitted from the storefront keyboard when they currently
+        # have no products, and provider labels may differ from their internal key.
+        matches_by_callback={}
         for category_row in cats_kb(uid):
             for button in category_row:
-                if button.get("callback_data")=="shop_search":
+                callback=button.get("callback_data","")
+                if callback and callback!="shop_search" and query in str(button.get("text","")).casefold():
+                    matches_by_callback[callback]=button
+        hidden=set(get_hidden_cats())
+        local_products=[p for p in get_products() if not p.get("seller")]
+        local_counts={}
+        for product in local_products:
+            name=str(product.get("cat") or "").strip()
+            if name:
+                local_counts[name]=local_counts.get(name,0)+1
+        for category_name in get_all_cats():
+            name=str(category_name).strip()
+            if not name or category_name in hidden:
+                continue
+            if query in name.casefold():
+                callback=f"cat:{category_name}"
+                emoji=get_custom_cats().get(category_name, CAT_EMOJI.get(category_name,"📦"))
+                count=local_counts.get(category_name,0)
+                matches_by_callback.setdefault(callback,{"text":f"{emoji} {name} ({count})","callback_data":callback})
+        snapshot=get_boompay_catalog()
+        if snapshot and time.time()-int(snapshot.get("updated_at",0))<=21600:
+            overrides=get_boompay_category_overrides()
+            display_overrides=get_boompay_category_display_overrides()
+            deleted=set(display_overrides.get("__deleted__",[]))
+            for category_key,count in boompay_categories_for_snapshot(snapshot,overrides).items():
+                if not count or category_key in deleted:
                     continue
-                if query in str(button.get("text","")).casefold():
-                    matches.append(button)
+                label=safe_boompay_category_label(snapshot,category_key,overrides,uid)
+                if query in str(label).casefold() or query in str(category_key).casefold():
+                    callback=f"bp_cat:{category_key}"
+                    matches_by_callback.setdefault(callback,{"text":f"{label} ({count})","callback_data":callback})
         clear_state(uid)
+        matches=list(matches_by_callback.values())
         if matches:
             result_kb=[[button] for button in matches]
             result_kb.append([{"text":"⬅ كل الأقسام","callback_data":"menu_shop","style":"primary"}])
