@@ -12017,7 +12017,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             keyboard = [[{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}]] if is_admin(uid) else []
             edit(chat_id, msg_id, message, keyboard or None)
             return
-        edit(chat_id, msg_id, "🛍 <b>دليل المتجر</b>\nاختر القسم المناسب لك.\n\n💫 استخدم القائمة بالأسفل للتنقل بسهولة.", kb)
+        edit(chat_id, msg_id, "🛍 <b>دليل المتجر</b>\nاختر القسم المناسب لك.", kb)
 
     elif data.startswith("cat:"):
         cat=data[4:]; kb=[]
@@ -12494,7 +12494,8 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             message += "على الأدمن مزامنة كتالوج BoomPay من إعدادات المزود أولًا."
             keyboard = [[{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}]] if is_admin(uid) else None
             screen_send(chat_id, message, keyboard); return
-        screen_send(chat_id, "🛒 <b>المتجر - اختر قسم:</b>\n💫 استخدم القائمة بالأسفل للتنقل بسهولة.", kb)
+        screen_send(chat_id, "🛒 <b>المتجر - اختر قسم:</b>", kb)
+        send(chat_id, localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة."))
         return
     if text in ("💰 الرصيد","الرصيد"):
         u=get_user(uid); currency=get_user_currency(uid) or "غير محددة"
