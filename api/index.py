@@ -6001,7 +6001,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         edit(chat_id, msg_id,
              f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}",
              boompay_store_keyboard(snapshot, page, category, uid))
-        tg("sendMessage", {"chat_id":chat_id,"text":localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة."),"parse_mode":"HTML"})
+
     elif data.startswith("bp_cat:"):
         snapshot = get_boompay_catalog()
         category = data.split(":", 1)[1]
@@ -6018,7 +6018,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         edit(chat_id, msg_id,
              f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} 1 / {page_count}",
              boompay_store_keyboard(snapshot, 0, category, uid))
-        tg("sendMessage", {"chat_id":chat_id,"text":localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة."),"parse_mode":"HTML"})
+
     elif data.startswith("bp_page:"):
         snapshot = get_boompay_catalog()
         products = snapshot.get("products", []) if snapshot else []
@@ -6036,7 +6036,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         edit(chat_id, msg_id,
              f"🛍 <b>{localize_telegram_payload(uid, 'المتجر')}</b>\n{localize_telegram_payload(uid, 'عدد المنتجات المتاحة:')} {len(products)}\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}",
              boompay_store_keyboard(snapshot, page, viewer_uid=uid))
-        tg("sendMessage", {"chat_id":chat_id,"text":localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة."),"parse_mode":"HTML"})
+
     elif data.startswith("bp_item:"):
         snapshot=get_boompay_catalog()
         products=snapshot.get("products",[]) if snapshot else []
@@ -6656,7 +6656,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, message, keyboard or None)
             return
         edit(chat_id, msg_id, "🛍 <b>دليل المتجر</b>\nاختر القسم المناسب لك.", kb)
-        tg("sendMessage", {"chat_id":chat_id,"text":localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة."),"parse_mode":"HTML"})
+
     elif data.startswith("cat:"):
         cat=data[4:]; kb=[]
         for p in [x for x in get_products() if x["cat"]==cat]:
@@ -6917,7 +6917,9 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             message += "على الأدمن مزامنة كتالوج BoomPay من إعدادات المزود أولًا."
             keyboard = [[{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}]] if is_admin(uid) else None
             screen_send(chat_id, message, keyboard); return
-        screen_send(chat_id, "🛒 <b>المتجر - اختر قسم:</b>", kb); return
+        screen_send(chat_id, "🛒 <b>المتجر - اختر قسم:</b>", kb)
+        send(chat_id, localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة."))
+        return
     if text in ("💰 الرصيد","الرصيد"):
         u=get_user(uid); currency=get_user_currency(uid) or "غير محددة"
         if currency not in ("EGP", "USD"):
@@ -11072,7 +11074,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         edit(chat_id, msg_id,
              f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}",
              boompay_store_keyboard(snapshot, page, category, uid))
-        tg("sendMessage", {"chat_id":chat_id,"text":localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة."),"parse_mode":"HTML"})
+
     elif data.startswith("bp_cat:"):
         snapshot = get_boompay_catalog()
         category = data.split(":", 1)[1]
@@ -11089,7 +11091,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         edit(chat_id, msg_id,
              f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} 1 / {page_count}",
              boompay_store_keyboard(snapshot, 0, category, uid))
-        tg("sendMessage", {"chat_id":chat_id,"text":localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة."),"parse_mode":"HTML"})
+
     elif data.startswith("bp_page:"):
         snapshot = get_boompay_catalog()
         products = snapshot.get("products", []) if snapshot else []
@@ -11107,7 +11109,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         edit(chat_id, msg_id,
              f"🛍 <b>{localize_telegram_payload(uid, 'المتجر')}</b>\n{localize_telegram_payload(uid, 'عدد المنتجات المتاحة:')} {len(products)}\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}",
              boompay_store_keyboard(snapshot, page, viewer_uid=uid))
-        tg("sendMessage", {"chat_id":chat_id,"text":localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة."),"parse_mode":"HTML"})
+
     elif data.startswith("bp_item:"):
         snapshot=get_boompay_catalog()
         products=snapshot.get("products",[]) if snapshot else []
@@ -11802,6 +11804,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         edit(chat_id, msg_id, "🛍 <b>دليل المتجر</b>\nاختر القسم المناسب لك.", kb)
         tg("sendMessage", {"chat_id":chat_id,"text":localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة."),"parse_mode":"HTML"})
+
     elif data.startswith("cat:"):
         cat=data[4:]; kb=[]
         for p in [x for x in get_products() if x["cat"]==cat]:
@@ -12175,7 +12178,9 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             message += "على الأدمن مزامنة كتالوج BoomPay من إعدادات المزود أولًا."
             keyboard = [[{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}]] if is_admin(uid) else None
             screen_send(chat_id, message, keyboard); return
-        screen_send(chat_id, "🛒 <b>المتجر - اختر قسم:</b>", kb); return
+        screen_send(chat_id, "🛒 <b>المتجر - اختر قسم:</b>", kb)
+        send(chat_id, localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة."))
+        return
     if text in ("💰 الرصيد","الرصيد"):
         u=get_user(uid); currency=get_user_currency(uid) or "غير محددة"
         if currency not in ("EGP", "USD"):
