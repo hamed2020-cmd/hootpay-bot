@@ -403,6 +403,32 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         poll.assert_called_once()
         submit.assert_not_called()
 
+    def test_automatic_worker_submits_only_orders_created_in_automatic_mode(self):
+        pending = [
+            {"oid": "auto-order", "fulfillment_mode": "automatic",
+             "provider_submission_state": "not_submitted"},
+            {"oid": "manual-order", "fulfillment_mode": "admin_approval",
+             "provider_submission_state": "not_submitted"},
+        ]
+        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="automatic"), \
+             patch.object(bot, "get_boompay_pending", return_value=pending), \
+             patch.object(bot, "submit_boompay_provider_order", return_value={"status": "accepted"}) as submit, \
+             patch.object(bot, "poll_boompay_provider_orders", return_value={"ok": True}) as poll:
+            result = bot.run_boompay_worker()
+        self.assertEqual(result["submitted"], 1)
+        submit.assert_called_once_with("auto-order")
+        poll.assert_called_once()
+
+    def test_manual_worker_continues_polling_provider_orders_already_accepted(self):
+        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="manual"), \
+             patch.object(bot, "_boompay_has_automatic_work", return_value=True), \
+             patch.object(bot, "poll_boompay_provider_orders", return_value={"ok": True, "checked": 1}) as poll, \
+             patch.object(bot, "submit_boompay_provider_order") as submit:
+            result = bot.run_boompay_worker()
+        self.assertEqual(result["mode"], "admin_approved")
+        poll.assert_called_once()
+        submit.assert_not_called()
+
     def test_provider_submission_dispatcher_is_locked_in_manual_mode(self):
         with patch.object(bot, "get_boompay_fulfillment_mode", return_value="manual"), \
              patch.object(bot, "build_boompay_client") as build_client:
