@@ -608,7 +608,7 @@ def handle_binance_topup_order_id(uid, chat_id, order_id):
         credited_amount = str((pending_before_check or {}).get("credit_amount") or "")
         credited_currency = str((pending_before_check or {}).get("wallet_currency") or "")
         screen_send(chat_id, localize_telegram_payload(uid, "✅ تم التحقق من Binance Pay وإضافة ") + "<b>" + esc(credited_amount) + " " + esc(credited_currency) + "</b>")
-        send(ADMIN_ID, "💳 Binance Pay top-up credited\nUser: <code>" + esc(uid) + "</code>\nOrder ID: <code>" + esc(order_id) + "</code>")
+        notify_admin( "💳 Binance Pay top-up credited\nUser: <code>" + esc(uid) + "</code>\nOrder ID: <code>" + esc(order_id) + "</code>")
         return
     if result == "expired" and pending_before_check and pending_before_check.get("request_id"):
         try:
@@ -5769,7 +5769,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ.","currency":"⚠️ عملة المحفظة غير مؤكدة. لم يتم الخصم.","fx_unavailable":"⚠️ سعر الصرف غير متاح حاليًا. لم يتم الخصم؛ حاول لاحقًا.","scheduler":"⚠️ تعذر تشغيل التنفيذ التلقائي، وتم إلغاء الحجز وإرجاع المبلغ.","scheduler_rollback_failed":"⚠️ تعذر تشغيل التنفيذ التلقائي أو تأكيد الاسترداد. طلبك يحتاج مراجعة الدعم؛ لا تعاود الشراء.", "scheduler_uncertain":"⏳ تعذر تأكيد استجابة نظام التنفيذ. تم الاحتفاظ بالحجز لحين التحقق؛ لا تعاود الشراء."}
             edit(chat_id,msg_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
         edit(chat_id,msg_id,f"✅ تم استلام طلبك وحجز {esc(format_currency_amount(order['price'],order.get('price_currency','EGP')))}.\n\n🛍 {esc(order['name'])}\n🆔 رقم الطلب: <code>{esc(order['oid'])}</code>\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.\nالطلب في انتظار مراجعة الإدارة وتنفيذه.")
-        send(ADMIN_ID,f"📦 <b>طلب BoomPay يدوي جديد</b>\nالمنتج: {esc(order['name'])}\nسعر العميل: {esc(format_currency_amount(order['price'],order.get('price_currency','EGP')))}\nالعميل: {esc(uid)}\nرقم الطلب: <code>{esc(order['oid'])}</code>\nتكلفة المزود: ${esc(order['provider_usd'])}\nمرجع سعر المزود: {esc(order['fx_rate'])} بتاريخ {esc(order['fx_date'])}\nمرجع تحويل محفظة العميل: {esc(order.get('wallet_fx_rate',1))} بتاريخ {esc(order.get('wallet_fx_date',''))}")
+        notify_admin(f"📦 <b>طلب BoomPay يدوي جديد</b>\nالمنتج: {esc(order['name'])}\nسعر العميل: {esc(format_currency_amount(order['price'],order.get('price_currency','EGP')))}\nالعميل: {esc(uid)}\nرقم الطلب: <code>{esc(order['oid'])}</code>\nتكلفة المزود: ${esc(order['provider_usd'])}\nمرجع سعر المزود: {esc(order['fx_rate'])} بتاريخ {esc(order['fx_date'])}\nمرجع تحويل محفظة العميل: {esc(order.get('wallet_fx_rate',1))} بتاريخ {esc(order.get('wallet_fx_date',''))}")
     elif data=="bp_store":
         snapshot=get_boompay_catalog()
         products=snapshot.get("products",[]) if snapshot else []
@@ -6023,7 +6023,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}])
         edit(chat_id,msg_id,f"📦 <b>طلبات المتجر العادية المعلقة: {len(regular_orders)}</b>\n🔐 حسابات تحت ضمان 24 ساعة: {len(held_accounts)}\nحسابات المستخدمين لا تُسوّى من هذه الشاشة.",kb)
         for i,x in enumerate(regular_orders):
-            send(ADMIN_ID,f"📦 <b>طلب شراء #{i}</b>\n\n🛒 <b>المنتج:</b> {esc(x['name'])}\n💰 <b>المبلغ على المشتري:</b> {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}\n💵 <b>سعر البائع:</b> {esc(format_currency_amount(x.get('seller_gross',x['price']),x.get('seller_currency','EGP')))}\n🆔 <b>ID العميل:</b> {esc(x['uid'])}\n📦 <b>ID المنتج:</b> {esc(x['pid'])}")
+            notify_admin(f"📦 <b>طلب شراء #{i}</b>\n\n🛒 <b>المنتج:</b> {esc(x['name'])}\n💰 <b>المبلغ على المشتري:</b> {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}\n💵 <b>سعر البائع:</b> {esc(format_currency_amount(x.get('seller_gross',x['price']),x.get('seller_currency','EGP')))}\n🆔 <b>ID العميل:</b> {esc(x['uid'])}\n📦 <b>ID المنتج:</b> {esc(x['pid'])}")
     elif data.startswith("ao_ok:"):
         order_ref=data[6:]; lst=get_list("hootpay:pending_orders")
         i=next((n for n,item in enumerate(lst) if str(item.get("oid",""))==order_ref), None)
@@ -6086,7 +6086,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         result=report_marketplace_account_issue(uid,order_id)
         if result==1:
             order=next((x for x in get_list("hootpay:pending_orders") if str(x.get("oid"))==order_id),{})
-            send(ADMIN_ID,f"🚨 <b>بلاغ على حساب مباع</b>\nالحساب: {esc(order.get('name'))}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالطلب: <code>{esc(order_id)}</code>\nتم إيقاف التسوية التلقائية لحين مراجعة البلاغ.",[[{"text":"✅ إغلاق البلاغ واستكمال الضمان","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id}","style":"primary"}]])
+            notify_admin(f"🚨 <b>بلاغ على حساب مباع</b>\nالحساب: {esc(order.get('name'))}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالطلب: <code>{esc(order_id)}</code>\nتم إيقاف التسوية التلقائية لحين مراجعة البلاغ.",[[{"text":"✅ إغلاق البلاغ واستكمال الضمان","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id}","style":"primary"}]])
             edit(chat_id,msg_id,"🚨 تم تسجيل بلاغك وإيقاف صرف مستحقات البائع. الإدارة ستراجع المشكلة وتتواصل معك.")
         elif result==2: edit(chat_id,msg_id,"تم تسجيل بلاغك بالفعل، ومستحقات البائع ما زالت موقوفة لحين المراجعة.")
         elif result==-5: edit(chat_id,msg_id,"انتهت مدة الضمان؛ تواصل مع الدعم إذا ظهرت مشكلة.")
@@ -6340,15 +6340,15 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 if rollback==1:
                     edit(chat_id,msg_id,"⚠️ تعذر جدولة ضمان الـ24 ساعة. تم إلغاء الشراء وإرجاع المبلغ بالكامل؛ لم يتم تسليم الحساب.")
                     return
-                send(ADMIN_ID,f"🚨 تعذر جدولة ضمان الحساب {esc(order.get('oid'))} وفشل الإلغاء الآمن.\n🆔 <b>ID المشتري:</b> <code>{esc(order.get('uid','غير متاح'))}</code>\n🆔 <b>ID البائع:</b> <code>{esc(order.get('seller','غير متاح'))}</code>\nراجع الطلب فورًا.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
+                notify_admin(f"🚨 تعذر جدولة ضمان الحساب {esc(order.get('oid'))} وفشل الإلغاء الآمن.\n🆔 <b>ID المشتري:</b> <code>{esc(order.get('uid','غير متاح'))}</code>\n🆔 <b>ID البائع:</b> <code>{esc(order.get('seller','غير متاح'))}</code>\nراجع الطلب فورًا.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
             elif scheduled=="uncertain":
-                send(ADMIN_ID,f"⚠️ نتيجة جدولة ضمان الحساب {esc(order.get('oid'))} غير مؤكدة.\n🆔 <b>ID المشتري:</b> <code>{esc(order.get('uid','غير متاح'))}</code>\n🆔 <b>ID البائع:</b> <code>{esc(order.get('seller','غير متاح'))}</code>\nاضغط لإعادة الجدولة الآمنة أو تحقق من QStash.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
+                notify_admin(f"⚠️ نتيجة جدولة ضمان الحساب {esc(order.get('oid'))} غير مؤكدة.\n🆔 <b>ID المشتري:</b> <code>{esc(order.get('uid','غير متاح'))}</code>\n🆔 <b>ID البائع:</b> <code>{esc(order.get('seller','غير متاح'))}</code>\nاضغط لإعادة الجدولة الآمنة أو تحقق من QStash.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
             edit(chat_id,msg_id,"✅ <b>تم شراء الحساب وحجز المبلغ في الضمان لمدة 24 ساعة.</b>\n\nبيانات الحساب أصبحت متاحة في «📋 طلباتي». يمكنك الإبلاغ عن مشكلة خلال مدة الضمان.")
             send(str(order["seller"]), localize_telegram_payload(order["seller"], "💰 تم بيع حسابك ") + esc(order["name"]) + ". " + localize_telegram_payload(order["seller"], "مستحقاتك محجوزة لمدة 24 ساعة حتى انتهاء الضمان، والعمولة 10%."))
-            send(ADMIN_ID,f"🔐 <b>بيع حساب بضمان 24 ساعة</b>\nالحساب: {esc(order['name'])}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالمبلغ: {esc(format_currency_amount(order['price'],order.get('buyer_currency','EGP')))}\nينتهي الضمان: {esc(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime(order['escrow_until'])))}\nالطلب: <code>{esc(order['oid'])}</code>")
+            notify_admin(f"🔐 <b>بيع حساب بضمان 24 ساعة</b>\nالحساب: {esc(order['name'])}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالمبلغ: {esc(format_currency_amount(order['price'],order.get('buyer_currency','EGP')))}\nينتهي الضمان: {esc(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime(order['escrow_until'])))}\nالطلب: <code>{esc(order['oid'])}</code>")
         else:
             edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\n\n🛒 {esc(order['name'])}\n💰 {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
-            send(ADMIN_ID, f"📦 <b>طلب شراء جديد</b>\n\n🆔 <b>ID المشتري:</b> <code>{esc(uid)}</code>\n🛒 {esc(order['name'])}\n💰 المشتري: {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\n💵 البائع: {esc(format_currency_amount(order.get('seller_gross',order['price']), order.get('seller_currency','EGP')))}\n🆔 ID العميل: {esc(uid)}\n📦 ID المنتج: {esc(pid)}")
+            notify_admin( f"📦 <b>طلب شراء جديد</b>\n\n🆔 <b>ID المشتري:</b> <code>{esc(uid)}</code>\n🛒 {esc(order['name'])}\n💰 المشتري: {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\n💵 البائع: {esc(format_currency_amount(order.get('seller_gross',order['price']), order.get('seller_currency','EGP')))}\n🆔 ID العميل: {esc(uid)}\n📦 ID المنتج: {esc(pid)}")
     elif data=="menu_topup":
         wallet_currency = get_user_currency(uid)
         if wallet_currency not in ("EGP", "USD"):
@@ -6432,7 +6432,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         edit(chat_id, msg_id, "⏳ <b>بيع معلق:</b>", kb)
         for item in lst:
             credentials=decrypt_account_credentials(item.get("credentials_enc")) or {}
-            send(ADMIN_ID, f"📦 <b>طلب بيع {esc(item.get('oid',''))}</b>\n\n🖥 <b>المنصة:</b> {esc(item.get('platform',''))}\n👤 <b>اليوزر:</b> {esc(credentials.get('username','تعذر فك التشفير'))}\n🔑 <b>الباسورد:</b> {esc(credentials.get('password','غير متاح'))}\n📧 <b>الريكفري:</b> {esc(credentials.get('recovery','غير متاح'))}\n💰 <b>السعر:</b> {esc(format_currency_amount(item.get('price',0),item.get('price_currency','EGP')))}\n📝 <b>الوصف:</b> {esc(item.get('desc',''))}\n🆔 <b>من:</b> {esc(item.get('uid',''))}")
+            notify_admin( f"📦 <b>طلب بيع {esc(item.get('oid',''))}</b>\n\n🖥 <b>المنصة:</b> {esc(item.get('platform',''))}\n👤 <b>اليوزر:</b> {esc(credentials.get('username','تعذر فك التشفير'))}\n🔑 <b>الباسورد:</b> {esc(credentials.get('password','غير متاح'))}\n📧 <b>الريكفري:</b> {esc(credentials.get('recovery','غير متاح'))}\n💰 <b>السعر:</b> {esc(format_currency_amount(item.get('price',0),item.get('price_currency','EGP')))}\n📝 <b>الوصف:</b> {esc(item.get('desc',''))}\n🆔 <b>من:</b> {esc(item.get('uid',''))}")
     elif data.startswith("as_ok:") or data.startswith("as_no:"):
         if not redis or REDIS_DOWN:
             edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم تغيير طلب البيع."); return
@@ -6706,7 +6706,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             send(chat_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
         clear_state(uid)
         send(chat_id,"✅ تم استلام طلبك وحجز "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+".\nالمنتج: "+esc(order["name"])+"\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.")
-        send(ADMIN_ID,"📦 <b>طلب BoomPay يدوي جديد</b>\nالمنتج: "+esc(order["name"])+"\nسعر العميل: "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+"\nالعميل: "+esc(uid)+"\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\nتكلفة المزود: $"+esc(order["provider_usd"])+"\nمرجع تحويل محفظة العميل: "+esc(order.get("wallet_fx_rate",1))+" بتاريخ "+esc(order.get("wallet_fx_date",""))+"\nبيانات العميل محفوظة مشفرة.")
+        notify_admin("📦 <b>طلب BoomPay يدوي جديد</b>\nالمنتج: "+esc(order["name"])+"\nسعر العميل: "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+"\nالعميل: "+esc(uid)+"\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\nتكلفة المزود: $"+esc(order["provider_usd"])+"\nمرجع تحويل محفظة العميل: "+esc(order.get("wallet_fx_rate",1))+" بتاريخ "+esc(order.get("wallet_fx_date",""))+"\nبيانات العميل محفوظة مشفرة.")
         return
     if step in ("binance_api_key", "binance_api_secret"):
         update = request.get_json(silent=True) or {}
@@ -7056,7 +7056,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             return
         clear_state(uid)
         send(chat_id, f"⏳ اتبعت للأدمن وفي انتظار التأكيد.\n\nلو مستعجل تواصل مع الدعم: {SUPPORT}")
-        send(ADMIN_ID, f"💰 شحن جديد\n🆔 <b>ID المستخدم:</b> <code>{esc(uid)}</code>\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nإثبات: {esc(text[:100])}")
+        notify_admin( f"💰 شحن جديد\n🆔 <b>ID المستخدم:</b> <code>{esc(uid)}</code>\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nإثبات: {esc(text[:100])}")
     elif step=="sell_platform":
         found=normalize_social_sell_platform(text)
         if not found:
@@ -7096,7 +7096,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             return
         clear_state(uid)
         send(chat_id, "⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>\n⚠ غير الباسورد بعد البيع، ومتشاركش باسوردك الحقيقي في أي مكان تاني.")
-        send(ADMIN_ID, f"💸 <b>طلب بيع حساب جديد في انتظار المراجعة</b>\n🆔 <b>ID البائع:</b> <code>{esc(uid)}</code>\nالمنصة: {esc(st.get('platform',''))}\nالسعر: {esc(format_currency_amount(st.get('price',0),get_user_currency(uid) or 'EGP'))}\nالبائع: {esc(uid)}\nافتح قسم البيع المعلق من لوحة الأدمن لمراجعة البيانات المشفرة.")
+        notify_admin( f"💸 <b>طلب بيع حساب جديد في انتظار المراجعة</b>\n🆔 <b>ID البائع:</b> <code>{esc(uid)}</code>\nالمنصة: {esc(st.get('platform',''))}\nالسعر: {esc(format_currency_amount(st.get('price',0),get_user_currency(uid) or 'EGP'))}\nالبائع: {esc(uid)}\nافتح قسم البيع المعلق من لوحة الأدمن لمراجعة البيانات المشفرة.")
     elif step=="withdraw_amount":
         raw_amount=text.strip()
         if not raw_amount.isdecimal():
@@ -7133,7 +7133,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             return
         clear_state(uid)
         send(chat_id, "⏳ اتبعت للأدمن وتم حجز المبلغ من أرباحك.")
-        send(ADMIN_ID, f"🏧 سحب\n🆔 <b>ID المستخدم:</b> <code>{esc(uid)}</code>\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nالرقم: {esc(text.strip()[:20])}")
+        notify_admin( f"🏧 سحب\n🆔 <b>ID المستخدم:</b> <code>{esc(uid)}</code>\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nالرقم: {esc(text.strip()[:20])}")
     elif step=="add_name": st["name"]=text.strip()[:80]; st["step"]="add_cat"; save_state(uid, st); send(chat_id, "ابعت اسم القسم بالانجليزي؟ مثال: TikTok"); return
     elif step=="add_cat":
         found=find_cat(text, include_hidden=True)
@@ -10845,7 +10845,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ.","currency":"⚠️ عملة المحفظة غير مؤكدة. لم يتم الخصم.","fx_unavailable":"⚠️ سعر الصرف غير متاح حاليًا. لم يتم الخصم؛ حاول لاحقًا.","scheduler":"⚠️ تعذر تشغيل التنفيذ التلقائي، وتم إلغاء الحجز وإرجاع المبلغ.","scheduler_rollback_failed":"⚠️ تعذر تشغيل التنفيذ التلقائي أو تأكيد الاسترداد. طلبك يحتاج مراجعة الدعم؛ لا تعاود الشراء.", "scheduler_uncertain":"⏳ تعذر تأكيد استجابة نظام التنفيذ. تم الاحتفاظ بالحجز لحين التحقق؛ لا تعاود الشراء."}
             edit(chat_id,msg_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
         edit(chat_id,msg_id,f"✅ تم استلام طلبك وحجز {esc(format_currency_amount(order['price'],order.get('price_currency','EGP')))}.\n\n🛍 {esc(order['name'])}\n🆔 رقم الطلب: <code>{esc(order['oid'])}</code>\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.\nالطلب في انتظار مراجعة الإدارة وتنفيذه.")
-        send(ADMIN_ID,f"📦 <b>طلب BoomPay يدوي جديد</b>\nالمنتج: {esc(order['name'])}\nسعر العميل: {esc(format_currency_amount(order['price'],order.get('price_currency','EGP')))}\nالعميل: {esc(uid)}\nرقم الطلب: <code>{esc(order['oid'])}</code>\nتكلفة المزود: ${esc(order['provider_usd'])}\nمرجع سعر المزود: {esc(order['fx_rate'])} بتاريخ {esc(order['fx_date'])}\nمرجع تحويل محفظة العميل: {esc(order.get('wallet_fx_rate',1))} بتاريخ {esc(order.get('wallet_fx_date',''))}")
+        notify_admin(f"📦 <b>طلب BoomPay يدوي جديد</b>\nالمنتج: {esc(order['name'])}\nسعر العميل: {esc(format_currency_amount(order['price'],order.get('price_currency','EGP')))}\nالعميل: {esc(uid)}\nرقم الطلب: <code>{esc(order['oid'])}</code>\nتكلفة المزود: ${esc(order['provider_usd'])}\nمرجع سعر المزود: {esc(order['fx_rate'])} بتاريخ {esc(order['fx_date'])}\nمرجع تحويل محفظة العميل: {esc(order.get('wallet_fx_rate',1))} بتاريخ {esc(order.get('wallet_fx_date',''))}")
     elif data=="bp_store":
         snapshot=get_boompay_catalog()
         products=snapshot.get("products",[]) if snapshot else []
@@ -11099,7 +11099,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}])
         edit(chat_id,msg_id,f"📦 <b>طلبات المتجر العادية المعلقة: {len(regular_orders)}</b>\n🔐 حسابات تحت ضمان 24 ساعة: {len(held_accounts)}\nحسابات المستخدمين لا تُسوّى من هذه الشاشة.",kb)
         for i,x in enumerate(regular_orders):
-            send(ADMIN_ID,f"📦 <b>طلب شراء #{i}</b>\n\n🛒 <b>المنتج:</b> {esc(x['name'])}\n💰 <b>المبلغ على المشتري:</b> {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}\n💵 <b>سعر البائع:</b> {esc(format_currency_amount(x.get('seller_gross',x['price']),x.get('seller_currency','EGP')))}\n🆔 <b>ID العميل:</b> {esc(x['uid'])}\n📦 <b>ID المنتج:</b> {esc(x['pid'])}")
+            notify_admin(f"📦 <b>طلب شراء #{i}</b>\n\n🛒 <b>المنتج:</b> {esc(x['name'])}\n💰 <b>المبلغ على المشتري:</b> {esc(format_currency_amount(x['price'],x.get('buyer_currency','EGP')))}\n💵 <b>سعر البائع:</b> {esc(format_currency_amount(x.get('seller_gross',x['price']),x.get('seller_currency','EGP')))}\n🆔 <b>ID العميل:</b> {esc(x['uid'])}\n📦 <b>ID المنتج:</b> {esc(x['pid'])}")
     elif data.startswith("ao_ok:"):
         order_ref=data[6:]; lst=get_list("hootpay:pending_orders")
         i=next((n for n,item in enumerate(lst) if str(item.get("oid",""))==order_ref), None)
@@ -11162,7 +11162,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         result=report_marketplace_account_issue(uid,order_id)
         if result==1:
             order=next((x for x in get_list("hootpay:pending_orders") if str(x.get("oid"))==order_id),{})
-            send(ADMIN_ID,f"🚨 <b>بلاغ على حساب مباع</b>\nالحساب: {esc(order.get('name'))}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالطلب: <code>{esc(order_id)}</code>\nتم إيقاف التسوية التلقائية لحين مراجعة البلاغ.",[[{"text":"✅ إغلاق البلاغ واستكمال الضمان","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id}","style":"primary"}]])
+            notify_admin(f"🚨 <b>بلاغ على حساب مباع</b>\nالحساب: {esc(order.get('name'))}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالطلب: <code>{esc(order_id)}</code>\nتم إيقاف التسوية التلقائية لحين مراجعة البلاغ.",[[{"text":"✅ إغلاق البلاغ واستكمال الضمان","callback_data":f"adisp_release:{order_id}"}],[{"text":"↩️ رد المبلغ للمشتري","callback_data":f"adisp_refund:{order_id}","style":"primary"}]])
             edit(chat_id,msg_id,"🚨 تم تسجيل بلاغك وإيقاف صرف مستحقات البائع. الإدارة ستراجع المشكلة وتتواصل معك.")
         elif result==2: edit(chat_id,msg_id,"تم تسجيل بلاغك بالفعل، ومستحقات البائع ما زالت موقوفة لحين المراجعة.")
         elif result==-5: edit(chat_id,msg_id,"انتهت مدة الضمان؛ تواصل مع الدعم إذا ظهرت مشكلة.")
@@ -11455,15 +11455,15 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 if rollback==1:
                     edit(chat_id,msg_id,"⚠️ تعذر جدولة ضمان الـ24 ساعة. تم إلغاء الشراء وإرجاع المبلغ بالكامل؛ لم يتم تسليم الحساب.")
                     return
-                send(ADMIN_ID,f"🚨 تعذر جدولة ضمان الحساب {esc(order.get('oid'))} وفشل الإلغاء الآمن.\n🆔 <b>ID المشتري:</b> <code>{esc(order.get('uid','غير متاح'))}</code>\n🆔 <b>ID البائع:</b> <code>{esc(order.get('seller','غير متاح'))}</code>\nراجع الطلب فورًا.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
+                notify_admin(f"🚨 تعذر جدولة ضمان الحساب {esc(order.get('oid'))} وفشل الإلغاء الآمن.\n🆔 <b>ID المشتري:</b> <code>{esc(order.get('uid','غير متاح'))}</code>\n🆔 <b>ID البائع:</b> <code>{esc(order.get('seller','غير متاح'))}</code>\nراجع الطلب فورًا.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
             elif scheduled=="uncertain":
-                send(ADMIN_ID,f"⚠️ نتيجة جدولة ضمان الحساب {esc(order.get('oid'))} غير مؤكدة.\n🆔 <b>ID المشتري:</b> <code>{esc(order.get('uid','غير متاح'))}</code>\n🆔 <b>ID البائع:</b> <code>{esc(order.get('seller','غير متاح'))}</code>\nاضغط لإعادة الجدولة الآمنة أو تحقق من QStash.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
+                notify_admin(f"⚠️ نتيجة جدولة ضمان الحساب {esc(order.get('oid'))} غير مؤكدة.\n🆔 <b>ID المشتري:</b> <code>{esc(order.get('uid','غير متاح'))}</code>\n🆔 <b>ID البائع:</b> <code>{esc(order.get('seller','غير متاح'))}</code>\nاضغط لإعادة الجدولة الآمنة أو تحقق من QStash.",[[{"text":"🔄 إعادة جدولة ضمان الحساب","callback_data":f"aescrow_retry:{order['oid']}"}]])
             edit(chat_id,msg_id,"✅ <b>تم شراء الحساب وحجز المبلغ في الضمان لمدة 24 ساعة.</b>\n\nبيانات الحساب أصبحت متاحة في «📋 طلباتي». يمكنك الإبلاغ عن مشكلة خلال مدة الضمان.")
             send(str(order["seller"]), localize_telegram_payload(order["seller"], "💰 تم بيع حسابك ") + esc(order["name"]) + ". " + localize_telegram_payload(order["seller"], "مستحقاتك محجوزة لمدة 24 ساعة حتى انتهاء الضمان، والعمولة 10%."))
-            send(ADMIN_ID,f"🔐 <b>بيع حساب بضمان 24 ساعة</b>\nالحساب: {esc(order['name'])}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالمبلغ: {esc(format_currency_amount(order['price'],order.get('buyer_currency','EGP')))}\nينتهي الضمان: {esc(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime(order['escrow_until'])))}\nالطلب: <code>{esc(order['oid'])}</code>")
+            notify_admin(f"🔐 <b>بيع حساب بضمان 24 ساعة</b>\nالحساب: {esc(order['name'])}\nالمشتري: {esc(uid)}\nالبائع: {esc(order.get('seller'))}\nالمبلغ: {esc(format_currency_amount(order['price'],order.get('buyer_currency','EGP')))}\nينتهي الضمان: {esc(time.strftime('%Y-%m-%d %H:%M:%S UTC',time.gmtime(order['escrow_until'])))}\nالطلب: <code>{esc(order['oid'])}</code>")
         else:
             edit(chat_id, msg_id, f"⏳ <b>تم استلام طلبك وهو في انتظار تأكيد الأدمن</b>\n\n🛒 {esc(order['name'])}\n💰 {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\n🔒 اتحجزت من رصيدك ومش هتقدر تستخدمها لحد ما يتأكد الطلب او يترفض")
-            send(ADMIN_ID, f"📦 <b>طلب شراء جديد</b>\n\n🆔 <b>ID المشتري:</b> <code>{esc(uid)}</code>\n🛒 {esc(order['name'])}\n💰 المشتري: {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\n💵 البائع: {esc(format_currency_amount(order.get('seller_gross',order['price']), order.get('seller_currency','EGP')))}\n🆔 ID العميل: {esc(uid)}\n📦 ID المنتج: {esc(pid)}")
+            notify_admin( f"📦 <b>طلب شراء جديد</b>\n\n🆔 <b>ID المشتري:</b> <code>{esc(uid)}</code>\n🛒 {esc(order['name'])}\n💰 المشتري: {esc(format_currency_amount(order['price'], order.get('buyer_currency','EGP')))}\n💵 البائع: {esc(format_currency_amount(order.get('seller_gross',order['price']), order.get('seller_currency','EGP')))}\n🆔 ID العميل: {esc(uid)}\n📦 ID المنتج: {esc(pid)}")
     elif data=="sha7nawy_history":
         records = get_sha7nawy_user_history(uid, 10)
         if not records:
@@ -11581,7 +11581,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         edit(chat_id, msg_id, "⏳ <b>بيع معلق:</b>", kb)
         for item in lst:
             credentials=decrypt_account_credentials(item.get("credentials_enc")) or {}
-            send(ADMIN_ID, f"📦 <b>طلب بيع {esc(item.get('oid',''))}</b>\n\n🖥 <b>المنصة:</b> {esc(item.get('platform',''))}\n👤 <b>اليوزر:</b> {esc(credentials.get('username','تعذر فك التشفير'))}\n🔑 <b>الباسورد:</b> {esc(credentials.get('password','غير متاح'))}\n📧 <b>الريكفري:</b> {esc(credentials.get('recovery','غير متاح'))}\n💰 <b>السعر:</b> {esc(format_currency_amount(item.get('price',0),item.get('price_currency','EGP')))}\n📝 <b>الوصف:</b> {esc(item.get('desc',''))}\n🆔 <b>من:</b> {esc(item.get('uid',''))}")
+            notify_admin( f"📦 <b>طلب بيع {esc(item.get('oid',''))}</b>\n\n🖥 <b>المنصة:</b> {esc(item.get('platform',''))}\n👤 <b>اليوزر:</b> {esc(credentials.get('username','تعذر فك التشفير'))}\n🔑 <b>الباسورد:</b> {esc(credentials.get('password','غير متاح'))}\n📧 <b>الريكفري:</b> {esc(credentials.get('recovery','غير متاح'))}\n💰 <b>السعر:</b> {esc(format_currency_amount(item.get('price',0),item.get('price_currency','EGP')))}\n📝 <b>الوصف:</b> {esc(item.get('desc',''))}\n🆔 <b>من:</b> {esc(item.get('uid',''))}")
     elif data.startswith("as_ok:") or data.startswith("as_no:"):
         if not redis or REDIS_DOWN:
             edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم تغيير طلب البيع."); return
@@ -11967,7 +11967,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
              + localize_telegram_payload(uid, "المنتج: ") + esc(order["name"]) + "\n"
              + localize_telegram_payload(uid, "رقم الطلب: ") + "<code>" + esc(order["oid"]) + "</code>\n"
              + localize_telegram_payload(uid, "الحالة: في انتظار التنفيذ اليدوي من الإدارة."))
-        send(ADMIN_ID,"📦 <b>طلب BoomPay يدوي جديد</b>\nالمنتج: "+esc(order["name"])+"\nسعر العميل: "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+"\nالعميل: "+esc(uid)+"\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\nتكلفة المزود: $"+esc(order["provider_usd"])+"\nمرجع تحويل محفظة العميل: "+esc(order.get("wallet_fx_rate",1))+" بتاريخ "+esc(order.get("wallet_fx_date",""))+"\nبيانات العميل محفوظة مشفرة.")
+        notify_admin("📦 <b>طلب BoomPay يدوي جديد</b>\nالمنتج: "+esc(order["name"])+"\nسعر العميل: "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+"\nالعميل: "+esc(uid)+"\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\nتكلفة المزود: $"+esc(order["provider_usd"])+"\nمرجع تحويل محفظة العميل: "+esc(order.get("wallet_fx_rate",1))+" بتاريخ "+esc(order.get("wallet_fx_date",""))+"\nبيانات العميل محفوظة مشفرة.")
         return
     if step in ("binance_api_key", "binance_api_secret"):
         update = request.get_json(silent=True) or {}
@@ -12314,7 +12314,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             return
         clear_state(uid)
         screen_send(chat_id, localize_telegram_payload(uid, "⏳ اتبعت للأدمن وفي انتظار التأكيد.") + "\n\n" + localize_telegram_payload(uid, "لو مستعجل تواصل مع الدعم: ") + SUPPORT)
-        send(ADMIN_ID, f"💰 شحن جديد\n🆔 <b>ID المستخدم:</b> <code>{esc(uid)}</code>\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nإثبات: {esc(text[:100])}")
+        notify_admin( f"💰 شحن جديد\n🆔 <b>ID المستخدم:</b> <code>{esc(uid)}</code>\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nإثبات: {esc(text[:100])}")
     elif step=="sell_platform":
         found=normalize_social_sell_platform(text)
         if not found:
@@ -12372,7 +12372,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         clear_state(uid)
         screen_send(chat_id, localize_telegram_payload(uid, "⏳ <b>تم استلام حسابك وهو الآن في المراجعة.</b>") + "\n"
              + localize_telegram_payload(uid, "⚠ غير الباسورد بعد البيع، ومتشاركش باسوردك الحقيقي في أي مكان تاني."))
-        send(ADMIN_ID, f"💸 <b>طلب بيع حساب جديد في انتظار المراجعة</b>\n🆔 <b>ID البائع:</b> <code>{esc(uid)}</code>\nالمنصة: {esc(st.get('platform',''))}\nالسعر: {esc(format_currency_amount(st.get('price',0),get_user_currency(uid) or 'EGP'))}\nالبائع: {esc(uid)}\nافتح قسم البيع المعلق من لوحة الأدمن لمراجعة البيانات المشفرة.")
+        notify_admin( f"💸 <b>طلب بيع حساب جديد في انتظار المراجعة</b>\n🆔 <b>ID البائع:</b> <code>{esc(uid)}</code>\nالمنصة: {esc(st.get('platform',''))}\nالسعر: {esc(format_currency_amount(st.get('price',0),get_user_currency(uid) or 'EGP'))}\nالبائع: {esc(uid)}\nافتح قسم البيع المعلق من لوحة الأدمن لمراجعة البيانات المشفرة.")
     elif step=="withdraw_amount":
         raw_amount=text.strip()
         if not raw_amount.isdecimal():
@@ -12412,7 +12412,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             return
         clear_state(uid)
         screen_send(chat_id, "⏳ اتبعت للأدمن وتم حجز المبلغ من أرباحك.")
-        send(ADMIN_ID, f"🏧 سحب\n🆔 <b>ID المستخدم:</b> <code>{esc(uid)}</code>\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nالرقم: {esc(text.strip()[:20])}")
+        notify_admin( f"🏧 سحب\n🆔 <b>ID المستخدم:</b> <code>{esc(uid)}</code>\nالمبلغ: {esc(st['amount'])} ج\nالطريقة: {esc(st['method'])}\nالرقم: {esc(text.strip()[:20])}")
     elif step=="add_name": st["name"]=text.strip()[:80]; st["step"]="add_cat"; save_state(uid, st); screen_send(chat_id, "ابعت اسم القسم بالانجليزي؟ مثال: TikTok"); return
     elif step=="add_cat":
         found=find_cat(text, include_hidden=True)
