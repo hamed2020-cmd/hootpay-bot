@@ -163,17 +163,17 @@ class BoomPayCatalogScheduleTests(unittest.TestCase):
     def test_unknown_brand_is_taken_verbatim_from_product_title_without_brand_aliases(self):
         self.assertEqual(
             app.boompay_service_details({"name": "Canva Pro 1 Month FW"}),
-            ("Canva", "📦"),
+            ("Canva", ""),
         )
         self.assertEqual(
             app.boompay_service_details({"name": "Apple Music Family 12 Months"}),
-            ("Apple Music", "📦"),
+            ("Apple Music", ""),
         )
 
     def test_arabic_service_name_is_used_when_no_english_name_exists(self):
         self.assertEqual(
             app.boompay_service_details({"name": "اشتراك منصة تعليمية شهر"}),
-            ("منصة تعليمية", "📦"),
+            ("منصة تعليمية", ""),
         )
 
     def test_category_labels_include_service_emoji_and_ignore_legacy_override(self):
@@ -187,8 +187,28 @@ class BoomPayCatalogScheduleTests(unittest.TestCase):
         )
         self.assertEqual(
             app.boompay_category_labels(snapshot)["provider_elevenlabs"],
-            "📦 ElevenLabs",
+            "ElevenLabs",
         )
+
+    def test_provider_description_html_renders_tags_not_literal_markup(self):
+        rendered = app.boompay_provider_description_html(
+            "<b>Benefits</b><blockquote>Great value<br>Over 100 items</blockquote>"
+        )
+        self.assertIn("<b>Benefits</b>", rendered)
+        self.assertIn("<blockquote>", rendered)
+        self.assertIn("Over 100 items", rendered)
+        self.assertNotIn("&lt;b&gt;", rendered)
+
+    def test_product_display_overrides_replace_name_and_emoji(self):
+        with patch.object(app, "get_boompay_product_display_overrides", return_value={
+            "p-1": {"name": "My Apple Plan", "emoji": "🎵"}
+        }):
+            self.assertEqual(
+                app.boompay_product_display({"provider_id": "p-1", "name": "Apple Music 5 Months"}),
+                ("My Apple Plan", "🎵"),
+            )
+            snapshot = {"products": [{"provider_id": "p-1", "name": "Apple Music 5 Months"}]}
+            self.assertEqual(app.boompay_category_labels(snapshot)["provider_my_apple"], "🎵 My Apple")
 
     def test_boompay_product_and_category_buttons_use_primary_style(self):
         snapshot = {
@@ -214,7 +234,7 @@ class BoomPayCatalogScheduleTests(unittest.TestCase):
              patch.object(app, "get_boompay_category_overrides", return_value={}):
             keyboard = app.cats_kb()
         self.assertNotIn("style", keyboard[0][0])
-        self.assertIn("📦 Envato Elements", keyboard[0][0]["text"] )
+        self.assertIn("Envato Elements", keyboard[0][0]["text"] )
 
 if __name__ == "__main__":
     unittest.main()
