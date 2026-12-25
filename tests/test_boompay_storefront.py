@@ -85,8 +85,22 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
     def test_category_auto_classification_and_manual_override(self):
         item = {"provider_id": "p1", "name": "ChatGPT Plus"}
         self.assertEqual(bot.boompay_product_category(item, {}), "provider_chatgpt")
-        self.assertEqual(bot.boompay_product_category(item, {"p1": "productivity"}), "provider_chatgpt")
-        self.assertEqual(bot.boompay_product_category(item, {"p1": "invalid"}), "provider_chatgpt")
+        self.assertEqual(bot.boompay_product_category(item, {"p1": "custom_productivity"}), "custom_productivity")
+        self.assertEqual(bot.boompay_product_category(item, {"p1": "provider_gemini"}), "provider_gemini")
+
+
+    def test_provider_product_title_is_not_translated_or_rewritten(self):
+        item = {"provider_id": "p1", "name": "ᴄʀᴜɴᴄʜʏʀᴏʟʟ  Premium 12 Months"}
+        with patch.object(bot, "get_boompay_product_display_overrides", return_value={"p1": {"name": "Invented title", "emoji": "🎨"}}):
+            self.assertEqual(bot.boompay_product_display(item), ("ᴄʀᴜɴᴄʜʏʀᴏʟʟ  Premium 12 Months", ""))
+            self.assertEqual(bot.provider_product_name(item), "ᴄʀᴜɴᴄʜʏʀᴏʟʟ  Premium 12 Months")
+
+    def test_category_display_override_changes_only_category_label(self):
+        snapshot = {"products": [{"provider_id": "p1", "name": "ChatGPT Plus"}]}
+        with patch.object(bot, "get_boompay_category_overrides", return_value={}), \
+             patch.object(bot, "get_boompay_category_display_overrides", return_value={"provider_chatgpt": {"name": "My AI Section", "emoji": "🧠"}}):
+            self.assertEqual(bot.boompay_category_labels(snapshot)["provider_chatgpt"], "🧠 My AI Section")
+            self.assertEqual(bot.boompay_product_category(snapshot["products"][0], {}), "provider_chatgpt")
 
     def test_admin_category_override_is_saved_by_provider_id(self):
         snapshot = self.snapshot
