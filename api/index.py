@@ -3738,8 +3738,21 @@ def ensure_boompay_catalog_schedule():
             allow_redirects=False,
         )
         if not 200 <= response.status_code < 300:
-            print("BOOMPAY CATALOG SCHEDULE CREATE FAILED: HTTP " + str(response.status_code))
-            return {"ok": False, "reason": "qstash_http_" + str(response.status_code)}
+            # QStash returns a short JSON error for validation failures (HTTP 400).
+            # Keep only a normalized, non-sensitive diagnostic token for the admin UI.
+            error_text = ""
+            try:
+                error_payload = response.json()
+                if isinstance(error_payload, dict):
+                    error_text = str(error_payload.get("error") or error_payload.get("message") or "")
+            except Exception:
+                pass
+            error_slug = re.sub(r"[^a-z0-9]+", "_", error_text.lower()).strip("_")[:48]
+            reason = "qstash_http_" + str(response.status_code)
+            if error_slug:
+                reason += "_" + error_slug
+            print("BOOMPAY CATALOG SCHEDULE CREATE FAILED: " + reason)
+            return {"ok": False, "reason": reason}
         try:
             payload = response.json()
         except Exception:
