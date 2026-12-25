@@ -558,6 +558,15 @@ def handle_binance_topup_amount(uid, chat_id, text):
         screen_send(chat_id, "⚠️ تعذر عرض QR الخاص بـ Binance حاليًا. لم يتم الاحتفاظ بطلب دفع غير قابل للاستخدام؛ حاول مرة أخرى لاحقًا.")
         return
     save_state(uid, {"step": "binance_topup_order_id", "payment_request_id": pending["request_id"]})
+    notify_admin(
+        "🟡 <b>طلب شحن Binance Pay جديد</b>\n"
+        + "🆔 المستخدم: <code>" + esc(uid) + "</code>\n"
+        + "قيمة الشحن: <b>" + esc(format_currency_amount(pending["credit_amount"], pending["wallet_currency"])) + "</b>\n"
+        + "المطلوب تحويله: <b>" + esc(pending["expected_amount"]) + " USDT</b>\n"
+        + "حالة الطلب: في انتظار إرسال Order ID والتحقق من الدفع.\n"
+        + "مرجع الطلب: <code>" + esc(pending["request_id"]) + "</code>",
+        event_key="binance-topup-created:" + str(pending["request_id"]),
+    )
     screen_send(
         chat_id,
         ("بعد إتمام التحويل، ابعت Order ID الظاهر في تفاصيل العملية داخل Binance. لم يتم إضافة الرصيد بعد."
@@ -1046,6 +1055,10 @@ def sha7nawy_webhook():
     if not all(checks):
         return jsonify({"ok": False, "error": "payment_mismatch"}), 409
     if event == "transaction.rejected" or str(data.get("status") or "").lower() in ("rejected", "failed", "expired", "cancelled"):
+        if str(pending.get("status") or "pending") == "rejected":
+            return jsonify({"ok": True, "duplicate": True}), 200
+        if str(pending.get("status") or "pending") != "pending":
+            return jsonify({"ok": True, "ignored": True}), 200
         pending["status"] = "rejected"
         # Prefer explicit failure fields. Generic transaction titles such as
         # Exact agreed rejection notice; only the payment-gateway reference varies.
@@ -1060,6 +1073,15 @@ def sha7nawy_webhook():
                  + "المرجع: " + esc(reference))
         except Exception:
             pass
+        notify_admin(
+            "❌ <b>فشل طلب شحن عبر شحناوي جيت</b>\n"
+            + "المستخدم: <code>" + esc(pending.get("uid")) + "</code>\n"
+            + "المبلغ المطلوب إضافته: " + esc(format_currency_amount(pending.get("wallet_amount", pending.get("amount", 0)), "EGP")) + "\n"
+            + "المبلغ المطلوب دفعه: " + esc(format_currency_amount(pending.get("payable_amount", 0), "EGP")) + "\n"
+            + "السبب: " + esc(reason) + "\n"
+            + "المرجع: <code>" + esc(reference) + "</code>",
+            event_key="sha7nawy-rejected:" + reference,
+        )
         return jsonify({"ok": True, "rejected": True}), 200
     if event != "transaction.completed" or str(data.get("status") or "").lower() != "completed":
         return jsonify({"ok": True, "ignored": True}), 200
@@ -1080,6 +1102,14 @@ def sha7nawy_webhook():
             send(pending["uid"], "✅ تم تأكيد الدفع عبر شحناوي جيت وإضافة " + format_currency_amount(pending.get("wallet_amount", pending.get("amount", 0)), "EGP") + " إلى رصيدك.")
         except Exception:
             pass
+        notify_admin(
+            "✅ <b>تم تأكيد شحن عبر شحناوي جيت</b>\n"
+            + "المستخدم: <code>" + esc(pending.get("uid")) + "</code>\n"
+            + "الرصيد المضاف: <b>" + esc(format_currency_amount(pending.get("wallet_amount", pending.get("amount", 0)), "EGP")) + "</b>\n"
+            + "المبلغ المحصل: " + esc(format_currency_amount(pending.get("payable_amount", 0), "EGP")) + "\n"
+            + "المرجع: <code>" + esc(reference) + "</code>",
+            event_key="sha7nawy-completed:" + reference,
+        )
         return jsonify({"ok": True, "credited": True}), 200
     if code == 2:
         return jsonify({"ok": True, "duplicate": True}), 200
@@ -9500,6 +9530,44 @@ def send(chat_id, text, kb=None, bottom=False):
     else: d["reply_markup"]=bottom_keyboard(chat_id)
     d = normalize_telegram_payload(localize_telegram_payload(chat_id, d))
     return tg("sendMessage", d)
+
+
+def notify_admin(message, kb=None, event_key=None):
+    """Deliver an actionable event to the admin's private Telegram chat once."""
+    admin_id = str(ADMIN_ID or "").strip()
+    if not re.fullmatch(r"-?\d+", admin_id):
+        print("ADMIN NOTIFICATION SKIPPED: ADMIN_ID is missing or invalid")
+        return False
+
+    marker = None
+    claimed = False
+    if event_key and redis and not REDIS_DOWN:
+        marker = "hootpay:admin:notification:" + hashlib.sha256(
+            str(event_key).encode("utf-8")
+        ).hexdigest()
+        try:
+            claimed = bool(redis.set(marker, "1", nx=True, ex=2592000))
+            if not claimed:
+                return True  # This exact event was already delivered/claimed.
+        except Exception as exc:
+            print("ADMIN NOTIFICATION DEDUPE UNAVAILABLE: " + type(exc).__name__)
+            marker = None
+
+    try:
+        delivered = bool(send(int(admin_id), message, kb))
+    except Exception as exc:
+        print("ADMIN NOTIFICATION FAILED: " + type(exc).__name__)
+        delivered = False
+    if not delivered and marker and claimed:
+        try:
+            redis.delete(marker)
+        except Exception:
+            pass
+    if not delivered:
+        print("ADMIN NOTIFICATION FAILED: Telegram send returned false")
+    return delivered
+
+
 def edit(chat_id, msg_id, text, kb=None):
     d={"chat_id":chat_id,"message_id":msg_id,"text":text,"parse_mode":"HTML"}
     if kb: d["reply_markup"]={"inline_keyboard":kb}
@@ -12191,6 +12259,17 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             clear_state(uid); return
         clear_state(uid)
         label = "فودافون كاش" if pending["method"] == "vf_cash" else "اتصالات كاش"
+        notify_admin(
+            "🟡 <b>طلب شحن محفظة إلكترونية جديد</b>\n"
+            + "المستخدم: <code>" + esc(uid) + "</code>\n"
+            + "المحفظة: " + label + "\n"
+            + "رقم محفظة الدفع: <code>" + esc(pending["number"]) + "</code>\n"
+            + "الرصيد المطلوب إضافته: <b>" + esc(format_currency_amount(pending["wallet_amount"], "EGP")) + "</b>\n"
+            + "المبلغ المطلوب دفعه: <b>" + esc(format_currency_amount(pending["payable_amount"], "EGP")) + "</b>\n"
+            + "المرجع: <code>" + esc(pending["reference"]) + "</code>\n"
+            + "الحالة: في انتظار تأكيد مزود الدفع.",
+            event_key="sha7nawy-created:" + str(pending["reference"]),
+        )
         input_reply(
             "✅ <b>تم إنشاء طلب شحن محفظة إلكترونية</b>\n"
             + "المرجع: <code>" + esc(pending["reference"]) + "</code>\n"
