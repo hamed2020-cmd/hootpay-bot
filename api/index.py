@@ -5074,6 +5074,50 @@ def _get_screen_message_id(chat_id):
     except Exception:
         return None
 
+def clear_home_menu_hint(chat_id):
+    """Remove the home-only navigation hint whenever the user leaves the home screen."""
+    key = "hootpay:ui:home_hint:" + str(chat_id)
+    message_id = MEM.pop(key, None)
+    try:
+        if message_id is None and redis and not REDIS_DOWN:
+            message_id = redis.get(key)
+        if message_id is not None:
+            tg("deleteMessage", {"chat_id": chat_id, "message_id": int(message_id)})
+    except Exception as e:
+        print("HOME MENU HINT DELETE ERROR:", type(e).__name__)
+    try:
+        if redis and not REDIS_DOWN:
+            redis.delete(key)
+    except Exception:
+        pass
+
+
+def send_home_menu_hint(chat_id, uid):
+    """Send the navigation hint as a separate message after the home screen only."""
+    key = "hootpay:ui:home_hint:" + str(chat_id)
+    clear_home_menu_hint(chat_id)
+    try:
+        payload = {
+            "chat_id": chat_id,
+            "text": "💫 استخدم القائمة بالأسفل للتنقل بسهولة.",
+            "parse_mode": "HTML",
+        }
+        payload = normalize_telegram_payload(localize_telegram_payload(uid, payload))
+        response = requests.post(f"{API}/sendMessage", json=payload, timeout=10)
+        result = response.json() if response.content else {}
+        if response.ok and result.get("ok") is True:
+            message_id = (result.get("result") or {}).get("message_id")
+            if message_id is not None:
+                MEM[key] = str(message_id)
+                if redis and not REDIS_DOWN:
+                    redis.set(key, str(message_id))
+            return True
+        print("HOME MENU HINT SEND ERROR:", response.status_code, str(result.get("description", ""))[:200])
+    except Exception as e:
+        print("HOME MENU HINT SEND ERROR:", type(e).__name__)
+    return False
+
+
 def screen_send(chat_id, text, kb=None, bottom=False, force_new=False):
     """Render a navigational screen in the existing bot message whenever possible."""
     message_id = None if force_new else _get_screen_message_id(chat_id)
@@ -5592,6 +5636,7 @@ def handle(upd):
         remember_telegram_language(uid, q.get("from", {}))
         tg("answerCallbackQuery", {"callback_query_id":q["id"]})
         if not is_country_confirmed(uid): send_country_prompt(chat_id); return
+        clear_home_menu_hint(chat_id)
         handle_cb(uid, chat_id, msg_id, data, q.get("message", {}).get("chat", {}).get("type", "")); return
     if "message" in upd:
         m=upd["message"]; uid=str(m["from"]["id"]); chat_id=m["chat"]["id"]; text=m.get("text","") or ""
@@ -10644,9 +10689,12 @@ def handle(upd):
         m=upd["message"]; uid=str(m["from"]["id"]); chat_id=m["chat"]["id"]; text=m.get("text","") or ""
         if not check_rate(uid): return
         remember_telegram_language(uid, m.get("from", {}))
+        clear_home_menu_hint(chat_id)
         if text.startswith("/start"):
             ai_support.end_session(redis, uid)
-            screen_send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>\n\n" + localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة."), force_new=True); clear_state(uid)
+            if screen_send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>", force_new=True):
+                send_home_menu_hint(chat_id, uid)
+            clear_state(uid)
         elif not is_country_confirmed(uid):
             send_country_prompt(chat_id)
         elif (text.strip().split() or [""])[0].split("@")[0] == "/follow":
