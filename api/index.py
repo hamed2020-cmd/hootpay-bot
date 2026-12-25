@@ -3857,51 +3857,80 @@ def record_boompay_catalog_refresh_failure(error, source="scheduled", notify=Tru
 
 
 def format_boompay_catalog_refresh_status():
-    status = db_get(BOOMPAY_CATALOG_REFRESH_STATUS_KEY, {})
-    if not isinstance(status, dict):
-        status = {}
-    lines = ["🔄 <b>تحديث الدولار والكتالوج</b>"]
-    rate = status.get("last_fx_rate")
-    rate_date = status.get("last_fx_date")
-    if rate:
-        lines.append("آخر سعر دولار: <b>" + esc(rate) + " ج.م</b> (" + esc(rate_date or "تاريخ غير متاح") + ")")
-    else:
-        catalog = get_boompay_catalog()
-        if catalog:
-            lines.append("آخر سعر دولار: <b>" + esc(catalog.get("fx_rate", "غير متاح")) + " ج.م</b>")
+    """Render refresh status defensively; stale/corrupt status must not break admin navigation."""
+    try:
+        status = db_get(BOOMPAY_CATALOG_REFRESH_STATUS_KEY, {})
+        if not isinstance(status, dict):
+            status = {}
+
+        def safe_count(value):
+            try:
+                return max(0, int(value or 0))
+            except (TypeError, ValueError, OverflowError):
+                return 0
+
+        def safe_text(value, fallback="غير متاح"):
+            if value is None:
+                return fallback
+            try:
+                return str(value)
+            except Exception:
+                return fallback
+
+        lines = ["🔄 <b>تحديث الدولار والكتالوج</b>"]
+        rate = status.get("last_fx_rate")
+        rate_date = status.get("last_fx_date")
+        if rate:
+            lines.append("آخر سعر دولار: <b>" + esc(safe_text(rate)) + " ج.م</b> (" + esc(safe_text(rate_date, "تاريخ غير متاح")) + ")")
         else:
-            lines.append("آخر سعر دولار: لم تتم المزامنة بعد")
-    updated = status.get("last_success_at")
-    if updated:
-        lines.append("آخر مزامنة ناجحة: <code>" + esc(_boompay_refresh_local_time(updated)) + "</code>")
-        lines.append("المنتجات المتاحة: <b>" + str(int(status.get("last_product_count") or 0)) + "</b>")
-        lines.append("مصدر آخر مزامنة: " + ("تلقائي" if status.get("last_source") == "scheduled" else "يدوي"))
-    else:
-        lines.append("آخر مزامنة ناجحة: غير مسجلة")
-    lines.append("الجدولة كل 6 ساعات: " + ("✅ مفعّلة" if status.get("schedule_id") else "⚠️ لم يتم إعدادها بعد"))
-    next_run = status.get("next_run_at")
-    if status.get("schedule_id"):
-        if not next_run or int(next_run) <= int(time.time()):
-            next_run = _boompay_refresh_next_run_at()
-        lines.append("التحديث القادم المتوقع: <code>" + esc(_boompay_refresh_local_time(next_run)) + "</code>")
-    if status.get("last_error"):
-        lines.append("آخر خطأ: <code>" + esc(str(status["last_error"])[:120]) + "</code>")
-    history = status.get("history") if isinstance(status.get("history"), list) else []
-    if history:
-        lines.extend(["", "📜 <b>آخر 10 عمليات تحديث:</b>"])
-        for item in history[:10]:
-            if not isinstance(item, dict):
-                continue
-            stamp = esc(_boompay_refresh_local_time(item.get("at")))
-            source_label = "تلقائي" if item.get("source") == "scheduled" else "يدوي"
-            if item.get("ok"):
-                lines.append("✅ <code>" + stamp + "</code> — " + source_label
-                             + " — " + str(int(item.get("products") or 0)) + " منتج"
-                             + " — " + esc(item.get("fx_rate") or "؟") + " ج")
+            catalog = get_boompay_catalog()
+            if isinstance(catalog, dict) and catalog:
+                lines.append("آخر سعر دولار: <b>" + esc(safe_text(catalog.get("fx_rate"))) + " ج.م</b>")
             else:
-                lines.append("❌ <code>" + stamp + "</code> — " + source_label
-                             + " — <code>" + esc(str(item.get("error") or "unknown")[:80]) + "</code>")
-    return "\n".join(lines)
+                lines.append("آخر سعر دولار: لم تتم المزامنة بعد")
+
+        updated = status.get("last_success_at")
+        if updated:
+            lines.append("آخر مزامنة ناجحة: <code>" + esc(_boompay_refresh_local_time(updated)) + "</code>")
+            lines.append("المنتجات المتاحة: <b>" + str(safe_count(status.get("last_product_count"))) + "</b>")
+            lines.append("مصدر آخر مزامنة: " + ("تلقائي" if status.get("last_source") == "scheduled" else "يدوي"))
+        else:
+            lines.append("آخر مزامنة ناجحة: غير مسجلة")
+
+        schedule_id = status.get("schedule_id")
+        lines.append("الجدولة كل 6 ساعات: " + ("✅ مفعّلة" if schedule_id else "⚠️ لم يتم إعدادها بعد"))
+        next_run = status.get("next_run_at")
+        if schedule_id:
+            try:
+                if not next_run or int(next_run) <= int(time.time()):
+                    next_run = _boompay_refresh_next_run_at()
+            except (TypeError, ValueError, OverflowError):
+                next_run = _boompay_refresh_next_run_at()
+            lines.append("التحديث القادم المتوقع: <code>" + esc(_boompay_refresh_local_time(next_run)) + "</code>")
+
+        if status.get("last_error"):
+            lines.append("آخر خطأ: <code>" + esc(safe_text(status.get("last_error"))[:120]) + "</code>")
+
+        history = status.get("history") if isinstance(status.get("history"), list) else []
+        if history:
+            lines.extend(["", "📜 <b>آخر 10 عمليات تحديث:</b>"])
+            for item in history[:10]:
+                if not isinstance(item, dict):
+                    continue
+                stamp = esc(_boompay_refresh_local_time(item.get("at")))
+                source_label = "تلقائي" if item.get("source") == "scheduled" else "يدوي"
+                if item.get("ok"):
+                    lines.append("✅ <code>" + stamp + "</code> — " + source_label
+                                 + " — " + str(safe_count(item.get("products"))) + " منتج"
+                                 + " — " + esc(safe_text(item.get("fx_rate"), "؟")) + " ج")
+                else:
+                    lines.append("❌ <code>" + stamp + "</code> — " + source_label
+                                 + " — <code>" + esc(safe_text(item.get("error"), "unknown")[:80]) + "</code>")
+        return "\n".join(lines)
+    except Exception as exc:
+        # Never let optional status/history metadata prevent the provider settings screen from opening.
+        print("BOOMPAY ADMIN REFRESH STATUS RENDER FAILED: " + type(exc).__name__)
+        return "🔄 <b>تحديث الدولار والكتالوج</b>\n⚠️ تعذر قراءة سجل التحديث، لكن يمكنك استخدام إعدادات المزود بشكل طبيعي."
 
 
 def run_scheduled_boompay_catalog_refresh():
