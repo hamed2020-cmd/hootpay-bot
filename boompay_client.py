@@ -415,6 +415,8 @@ def normalize_product(product: Dict[str, Any]) -> Dict[str, Any]:
 
     for field in (
         "duration", "warranty", "category", "category_name",
+        "category_id", "categoryId", "category_slug", "category_path",
+        "service_category", "service_category_id", "service_category_name",
         "instructions", "delivery_instructions", "usage_instructions",
         "how_to_use", "terms", "notes",
     ):
