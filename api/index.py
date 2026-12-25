@@ -12167,8 +12167,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         clear_state(uid)
         screen_send(chat_id, localize_telegram_payload(uid, "تم استلام طلبك وحجز ") + esc(format_currency_amount(order["price"], order.get("price_currency", "EGP"))) + ".\n"
              + localize_telegram_payload(uid, "المنتج: ") + esc(order["name"]) + "\n"
-             + localize_telegram_payload(uid, "رقم الطلب: ") + "<code>" + esc(order["oid"]) + "</code>\n"
-             + localize_telegram_payload(uid, "الحالة: في انتظار موافقة الإدارة."))
+             + localize_telegram_payload(uid, "رقم الطلب: ") + "<code>" + esc(order["oid"]) + "</code>"))
         notify_admin("📦 <b>طلب BoomPay جديد</b>\nالمنتج: "+esc(order["name"])+"\nسعر العميل: "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+"\nالعميل: "+esc(uid)+"\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\nتكلفة الشراء: $"+esc(order["provider_usd"])+"\nبيانات العميل محفوظة ومشفرة.")
         return
     if step in ("binance_api_key", "binance_api_secret"):
