@@ -5795,8 +5795,15 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             snapshot=refresh_boompay_catalog()
             record_boompay_catalog_refresh(snapshot, source="manual")
             schedule = ensure_boompay_catalog_schedule()
-            schedule_line = ("\n\n✅ التحديث التلقائي كل 6 ساعات مفعّل." if schedule.get("ok")
-                             else "\n\n⚠️ تمت المزامنة اليدوية، لكن تعذر إعداد التحديث التلقائي. راجع إعدادات QStash.")
+            if schedule.get("ok"):
+                schedule_line = "\n\n✅ التحديث التلقائي كل 6 ساعات مفعّل."
+            else:
+                reason = str(schedule.get("reason") or "unknown")
+                safe_reason = reason if re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", reason) else "unknown"
+                schedule_line = (
+                    "\n\n⚠️ تمت المزامنة اليدوية، لكن تعذر إعداد التحديث التلقائي."
+                    + "\nكود التشخيص: <code>" + esc(safe_reason) + "</code>"
+                )
             edit(chat_id,msg_id,f"✅ تم تحديث سعر الدولار ومزامنة كتالوج BoomPay.\n\nالمنتجات المتاحة: {len(snapshot['products'])}\nسعر الصرف المرجعي: {esc(snapshot['fx_rate'])} ج لكل دولار\nتاريخ السعر: {esc(snapshot['fx_date'])}" + schedule_line + "\n\nتم استبعاد المنتجات غير المتاحة أو غير المؤكدة، ولم يتم إنشاء أي طلب لدى المزود.",[[{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}]])
         except BoomPayNotConfigured:
             edit(chat_id,msg_id,"⚠️ أضف مفتاح BoomPay أولاً.")
