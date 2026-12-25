@@ -2059,6 +2059,8 @@ UI_TRANSLATIONS = {
 "👤 <b>قسم الحسابات</b>": {"en":"👤 <b>Account marketplace</b>","fr":"👤 <b>Marché des comptes</b>","de":"👤 <b>Kontomarktplatz</b>","es":"👤 <b>Mercado de cuentas</b>","tr":"👤 <b>Hesap pazarı</b>","pt":"👤 <b>Mercado de contas</b>","ru":"👤 <b>Маркет аккаунтов</b>"},
 "👤 <b>سوق الحسابات</b>": {"en":"👤 <b>Account marketplace</b>","fr":"👤 <b>Marché des comptes</b>","de":"👤 <b>Kontomarktplatz</b>","es":"👤 <b>Mercado de cuentas</b>","tr":"👤 <b>Hesap pazarı</b>","pt":"👤 <b>Mercado de contas</b>","ru":"👤 <b>Маркет аккаунтов</b>"},
 "🛒 <b>المتجر - اختر قسم:</b>": {"en":"🛒 <b>Store — choose a category:</b>","fr":"🛒 <b>Boutique — choisissez une catégorie :</b>","de":"🛒 <b>Shop — Kategorie auswählen:</b>","es":"🛒 <b>Tienda — elige una categoría:</b>","tr":"🛒 <b>Mağaza — kategori seçin:</b>","pt":"🛒 <b>Loja — escolha uma categoria:</b>","ru":"🛒 <b>Магазин — выберите категорию:</b>"},
+"دليل متجر Hoot Pay": {"en":"Hoot Pay Store Guide","fr":"Guide de la boutique Hoot Pay","de":"Hoot Pay Store-Leitfaden","es":"Guía de la tienda Hoot Pay","tr":"Hoot Pay Mağaza Rehberi","pt":"Guia da Loja Hoot Pay","ru":"Путеводитель по магазину Hoot Pay"},
+"قسم متاح. اختار القسم اللي يناسبك.": {"en":"categories available. Choose the one that suits you.","fr":"catégories disponibles. Choisissez celle qui vous convient.","de":"Kategorien verfügbar. Wähle die passende Kategorie.","es":"categorías disponibles. Elige la que más te convenga.","tr":"kategori mevcut. Size uygun olanı seçin.","pt":"categorias disponíveis. Escolha a que combina com você.","ru":"категорий доступно. Выберите подходящую."},
 "⚠️ عملة محفظتك غير مؤكدة. تواصل مع الدعم قبل أي عملية مالية.": {"en":"⚠️ Your wallet currency is not confirmed. Contact support before making any financial transaction.","fr":"⚠️ La devise de votre portefeuille n’est pas confirmée. Contactez l’assistance avant toute opération financière.","de":"⚠️ Die Währung deiner Wallet ist nicht bestätigt. Kontaktiere den Support vor jeder Finanztransaktion.","es":"⚠️ La moneda de tu billetera no está confirmada. Contacta con soporte antes de realizar cualquier operación financiera.","tr":"⚠️ Cüzdan para biriminiz doğrulanmadı. Herhangi bir finansal işlem yapmadan önce destek ekibiyle iletişime geçin.","pt":"⚠️ A moeda da sua carteira não foi confirmada. Entre em contato com o suporte antes de qualquer transação financeira.","ru":"⚠️ Валюта вашего кошелька не подтверждена. Свяжитесь с поддержкой перед любой финансовой операцией."},
 "💰 <b>رصيدك</b>": {"en":"💰 <b>Your balance</b>","fr":"💰 <b>Votre solde</b>","de":"💰 <b>Dein Guthaben</b>","es":"💰 <b>Tu saldo</b>","tr":"💰 <b>Bakiyeniz</b>","pt":"💰 <b>Seu saldo</b>","ru":"💰 <b>Ваш баланс</b>"},
 "— العملة: ": {"en":"— Currency: ","fr":"— Devise : ","de":"— Währung: ","es":"— Moneda: ","tr":"— Para birimi: ","pt":"— Moeda: ","ru":"— Валюта: "},
@@ -7014,7 +7016,14 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             message += "على الأدمن مزامنة كتالوج BoomPay من إعدادات المزود أولًا."
             keyboard = [[{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}]] if is_admin(uid) else None
             screen_send(chat_id, message, keyboard); return
-        screen_send(chat_id, "🛒 <b>المتجر - اختر قسم:</b>", kb)
+        category_count = sum(len(row) for row in kb)
+        store_intro = (
+            localize_telegram_payload(uid, "🛒 <b>المتجر - اختر قسم:</b>") + "\n\n"
+            + localize_telegram_payload(uid, "دليل متجر Hoot Pay") + "\n"
+            + str(category_count) + " "
+            + localize_telegram_payload(uid, "قسم متاح. اختار القسم اللي يناسبك.")
+        )
+        screen_send(chat_id, store_intro, kb)
         send(chat_id, localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة."))
         return
     if text in ("💰 الرصيد","الرصيد"):
@@ -12494,7 +12503,14 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             message += "على الأدمن مزامنة كتالوج BoomPay من إعدادات المزود أولًا."
             keyboard = [[{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}]] if is_admin(uid) else None
             screen_send(chat_id, message, keyboard); return
-        screen_send(chat_id, "🛒 <b>المتجر - اختر قسم:</b>", kb)
+        category_count = sum(len(row) for row in kb)
+        store_intro = (
+            localize_telegram_payload(uid, "🛒 <b>المتجر - اختر قسم:</b>") + "\n\n"
+            + localize_telegram_payload(uid, "دليل متجر Hoot Pay") + "\n"
+            + str(category_count) + " "
+            + localize_telegram_payload(uid, "قسم متاح. اختار القسم اللي يناسبك.")
+        )
+        screen_send(chat_id, store_intro, kb)
         send(chat_id, localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة."))
         return
     if text in ("💰 الرصيد","الرصيد"):
