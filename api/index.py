@@ -4756,23 +4756,34 @@ def boompay_product_display(item):
 
 
 def boompay_provider_description_html(value):
-    """Render provider descriptions as safe Telegram HTML with clean paragraph breaks."""
+    """Preserve provider-authored description/instructions and Telegram-safe markup."""
     if not isinstance(value, str) or not value.strip():
         return ""
     raw = value
-    # Provider fields are inconsistently entity-encoded, sometimes more than once.
-    for _ in range(3):
+    for _ in range(4):
         decoded = html.unescape(raw)
         if decoded == raw:
             break
         raw = decoded
     raw = re.sub(r"<\s*br\s*/?\s*>", "\n", raw, flags=re.I)
-    raw = re.sub(r"<\s*/?\s*(?:p|div|li|ul|ol|blockquote|pre)\b[^>]*>", "\n", raw, flags=re.I)
-    raw = re.sub(r"<[^>]*>", "", raw)
-    raw = html.unescape(raw)
-    raw = re.sub(r"[ \t]+\n", "\n", raw)
-    raw = re.sub(r"\n{3,}", "\n\n", raw).strip()
-    return html.escape(raw, quote=False)
+    allowed = re.compile(
+        r"</?(?:b|strong|i|em|u|ins|s|strike|del|code|pre|blockquote)(?:\s+[^<>]*)?\s*/?>"
+        r"|<a\s+href=(['\"]).*?\1\s*>|</a>"
+        r"|<span\s+class=(['\"])tg-spoiler\2\s*>|</span>"
+        r"|<tg-emoji\s+emoji-id=(['\"])\d+\3\s*>|</tg-emoji>",
+        flags=re.I,
+    )
+    tokens = []
+    def keep_tag(match):
+        token = "\x00PROVIDERHTML" + str(len(tokens)) + "\x00"
+        tokens.append((token, match.group(0)))
+        return token
+    raw = allowed.sub(keep_tag, raw)
+    raw = re.sub(r"</?[a-zA-Z][^>]*>", "", raw)
+    raw = html.escape(raw, quote=False)
+    for token, tag in tokens:
+        raw = raw.replace(token, tag)
+    return raw.strip()
 
 
 def boompay_service_details(item):
@@ -6114,32 +6125,24 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             "━━━━━━━━━━━━━━━━━━",
         ])
 
-        # Provider text is translated per Telegram language before it is displayed.
+        # Show provider-authored content verbatim; do not translate, rewrite, or append sales copy.
         description = item.get("description")
         if isinstance(description, str) and description.strip():
-            detail_lines.extend([f"📝 <b>{localize_telegram_payload(uid, 'الوصف')}</b>", boompay_provider_description_html(localize_boompay_content(uid, description))])
+            detail_lines.extend([f"📝 <b>{localize_telegram_payload(uid, 'الوصف')}</b>", boompay_provider_description_html(description)])
         detail_sections = [
-            ("instructions", "📌 تعليمات الحصول على 2FA OTP"),
-            ("delivery_instructions", "📦 تعليمات التسليم"),
-            ("usage_instructions", "ℹ️ طريقة الاستخدام"),
-            ("how_to_use", "ℹ️ طريقة الاستخدام"),
-            ("notes", "⚠️ ملاحظات المنتج"),
-            ("terms", "⚠️ الشروط والأحكام"),
+            ("instructions", "instructions"),
+            ("delivery_instructions", "delivery_instructions"),
+            ("usage_instructions", "usage_instructions"),
+            ("how_to_use", "how_to_use"),
+            ("notes", "notes"),
+            ("terms", "terms"),
         ]
         shown_text = {description} if isinstance(description, str) else set()
         for field, heading in detail_sections:
             value = item.get(field)
             if isinstance(value, str) and value.strip() and value not in shown_text:
-                detail_lines.extend(["", f"<b>{heading}</b>", boompay_provider_description_html(localize_boompay_content(uid, value))])
+                detail_lines.extend(["", f"<b>{esc(heading)}</b>", boompay_provider_description_html(value)])
                 shown_text.add(value)
-
-        detail_lines.extend([
-            "",
-            "━━━━━━━━━━━━━━━━",
-            localize_telegram_payload(uid, "⚠️ مهم قبل الشراء: اقرأ وصف المنتج جيدًا وتأكد أن المدة والضمان وطريقة التسليم مناسبة لك."),
-            "",
-            localize_telegram_payload(uid, "⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة."),
-        ])
         edit(chat_id, msg_id, "\n".join(detail_lines), [
             [{"text":"🛒 شراء الآن","callback_data":f"bp_buy:{index}:{version}","style":"success"}],
             [{"text":"📂 الأقسام","callback_data":f"bp_cat_page:{page}:{version}:{category}" if category != "all" else "menu_shop","style":"primary"}],
@@ -11226,32 +11229,24 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             "━━━━━━━━━━━━━━━━━━",
         ])
 
-        # Provider text is translated per Telegram language before it is displayed.
+        # Show provider-authored content verbatim; do not translate, rewrite, or append sales copy.
         description = item.get("description")
         if isinstance(description, str) and description.strip():
-            detail_lines.extend([f"📝 <b>{localize_telegram_payload(uid, 'الوصف')}</b>", boompay_provider_description_html(localize_boompay_content(uid, description))])
+            detail_lines.extend([f"📝 <b>{localize_telegram_payload(uid, 'الوصف')}</b>", boompay_provider_description_html(description)])
         detail_sections = [
-            ("instructions", "📌 تعليمات الحصول على 2FA OTP"),
-            ("delivery_instructions", "📦 تعليمات التسليم"),
-            ("usage_instructions", "ℹ️ طريقة الاستخدام"),
-            ("how_to_use", "ℹ️ طريقة الاستخدام"),
-            ("notes", "⚠️ ملاحظات المنتج"),
-            ("terms", "⚠️ الشروط والأحكام"),
+            ("instructions", "instructions"),
+            ("delivery_instructions", "delivery_instructions"),
+            ("usage_instructions", "usage_instructions"),
+            ("how_to_use", "how_to_use"),
+            ("notes", "notes"),
+            ("terms", "terms"),
         ]
         shown_text = {description} if isinstance(description, str) else set()
         for field, heading in detail_sections:
             value = item.get(field)
             if isinstance(value, str) and value.strip() and value not in shown_text:
-                detail_lines.extend(["", f"<b>{heading}</b>", boompay_provider_description_html(localize_boompay_content(uid, value))])
+                detail_lines.extend(["", f"<b>{esc(heading)}</b>", boompay_provider_description_html(value)])
                 shown_text.add(value)
-
-        detail_lines.extend([
-            "",
-            "━━━━━━━━━━━━━━━━",
-            localize_telegram_payload(uid, "⚠️ مهم قبل الشراء: اقرأ وصف المنتج جيدًا وتأكد أن المدة والضمان وطريقة التسليم مناسبة لك."),
-            "",
-            localize_telegram_payload(uid, "⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة."),
-        ])
         buy_label, back_label = localized_boompay_action_labels(uid, item, display_price)
         if not buy_label:
             edit(chat_id, msg_id, "\n".join(detail_lines) + "\n\n⚠️ تعذر تحديد عملة حسابك أو سعر التحويل. لم يتم عرض زر شراء بسعر غير مؤكد.",
