@@ -5331,6 +5331,9 @@ def boompay_qstash_worker_endpoint():
     if isinstance(worker_payload, dict) and worker_payload.get("type") == "boompay_fx_catalog_refresh":
         result = run_scheduled_boompay_catalog_refresh()
         return jsonify(result), (200 if result.get("ok") else 503)
+    if isinstance(worker_payload, dict) and worker_payload.get("type") == "boompay_fx_catalog_refresh":
+        result = run_scheduled_boompay_catalog_refresh()
+        return jsonify(result), (200 if result.get("ok") else 503)
     if isinstance(worker_payload,dict) and worker_payload.get("type")=="marketplace_account_escrow":
         result=process_marketplace_account_escrow_order(str(worker_payload.get("oid","")))
         return jsonify(result),(200 if result.get("ok") else 503)
