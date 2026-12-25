@@ -9799,10 +9799,11 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None
         kb.append(navigation)
     return kb
 
-def tg(m,d):
+def tg(m,d, preserve_provider_text=False):
     try:
-        d = localize_telegram_payload(d.get('chat_id', d.get('user_id', '')), d)
-        d = normalize_telegram_payload(d)
+        if not preserve_provider_text:
+            d = localize_telegram_payload(d.get('chat_id', d.get('user_id', '')), d)
+            d = normalize_telegram_payload(d)
         response = requests.post(f"{API}/{m}", json=d, timeout=10)
         try:
             payload = response.json()
