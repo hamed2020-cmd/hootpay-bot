@@ -3711,7 +3711,8 @@ def claim_boompay_provider_submission_atomic(oid, now=None, admin_approved=False
 
 def mark_boompay_submission_blocked_atomic(oid, reason, now=None):
     allowed = {"CUSTOMER_DATA_DECRYPTION_FAILED", "INPUT_VALIDATION_FAILED",
-               "PROVIDER_NOT_CONFIGURED"}
+               "PROVIDER_NOT_CONFIGURED", "PROVIDER_BALANCE_UNAVAILABLE",
+               "PROVIDER_INSUFFICIENT_BALANCE"}
     if reason not in allowed:
         return False
     return _update_boompay_submission_atomic(
@@ -3788,6 +3789,21 @@ def submit_boompay_provider_order(oid, admin_approved=False):
     except BoomPayNotConfigured:
         mark_boompay_submission_blocked_atomic(oid, "PROVIDER_NOT_CONFIGURED")
         return {"status": "blocked", "reason": "provider_not_configured"}
+    if admin_approved:
+        try:
+            available_usd = extract_balance_usd(client.get_balance())
+            required_usd = Decimal(str(order.get("provider_usd") or ""))
+            if not required_usd.is_finite() or required_usd <= 0:
+                raise ValueError("invalid_provider_cost")
+            if available_usd < required_usd:
+                mark_boompay_submission_blocked_atomic(oid, "PROVIDER_INSUFFICIENT_BALANCE")
+                return {"status": "blocked", "reason": "provider_balance_insufficient"}
+        except (BoomPayError, InvalidOperation, TypeError, ValueError, OverflowError):
+            mark_boompay_submission_blocked_atomic(oid, "PROVIDER_BALANCE_UNAVAILABLE")
+            return {"status": "blocked", "reason": "provider_balance_unavailable"}
+        except Exception:
+            mark_boompay_submission_blocked_atomic(oid, "PROVIDER_BALANCE_UNAVAILABLE")
+            return {"status": "blocked", "reason": "provider_balance_unavailable"}
     try:
         response = client.create_order(payload, order["provider_idempotency_key"])
         provider_order = extract_order(response)
@@ -5633,7 +5649,13 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             notify_admin("⚠️ <b>نتيجة إرسال طلب غير مؤكدة</b>\nرقم الطلب: <code>"+esc(oid)+"</code>\nلا تعاود الموافقة أو إرسال الطلب. يلزم التحقق من الحالة قبل أي إجراء.",event_key="boompay-uncertain:"+oid)
             edit(chat_id,msg_id,"⚠️ تعذر تأكيد نتيجة الإرسال. تم إيقاف إعادة المحاولة لحماية الطلب من التكرار؛ راجع حالته قبل أي إجراء.")
         elif state=="blocked":
-            edit(chat_id,msg_id,"⚠️ لم يتم إرسال الطلب بسبب مشكلة في بياناته أو إعدادات الاتصال. لم يبدأ شراء جديد؛ يمكنك رفض الطلب واسترجاع الحجز.")
+            reason=result.get("reason")
+            if reason=="provider_balance_insufficient":
+                edit(chat_id,msg_id,"⚠️ رصيد حساب الشراء غير كافٍ لدى الخدمة. لم يتم إرسال الطلب أو خصم أي مبلغ إضافي؛ اشحن رصيد الحساب ثم راجع الطلب قبل أي إجراء.")
+            elif reason=="provider_balance_unavailable":
+                edit(chat_id,msg_id,"⚠️ تعذر التحقق من رصيد حساب الشراء. لم يتم إرسال الطلب؛ أعد الفحص لاحقًا.")
+            else:
+                edit(chat_id,msg_id,"⚠️ لم يتم إرسال الطلب بسبب مشكلة في بياناته أو إعدادات الاتصال. لم يبدأ شراء جديد؛ يمكنك رفض الطلب واسترجاع الحجز.")
         elif state=="scheduler_not_configured":
             edit(chat_id,msg_id,"⚠️ لم يتم إرسال الطلب لأن نظام المتابعة الآمنة غير مهيأ. لم يتم تنفيذ أي شراء.")
         else:
@@ -8481,7 +8503,8 @@ def claim_boompay_provider_submission_atomic(oid, now=None, admin_approved=False
 
 def mark_boompay_submission_blocked_atomic(oid, reason, now=None):
     allowed = {"CUSTOMER_DATA_DECRYPTION_FAILED", "INPUT_VALIDATION_FAILED",
-               "PROVIDER_NOT_CONFIGURED"}
+               "PROVIDER_NOT_CONFIGURED", "PROVIDER_BALANCE_UNAVAILABLE",
+               "PROVIDER_INSUFFICIENT_BALANCE"}
     if reason not in allowed:
         return False
     return _update_boompay_submission_atomic(
@@ -8558,6 +8581,21 @@ def submit_boompay_provider_order(oid, admin_approved=False):
     except BoomPayNotConfigured:
         mark_boompay_submission_blocked_atomic(oid, "PROVIDER_NOT_CONFIGURED")
         return {"status": "blocked", "reason": "provider_not_configured"}
+    if admin_approved:
+        try:
+            available_usd = extract_balance_usd(client.get_balance())
+            required_usd = Decimal(str(order.get("provider_usd") or ""))
+            if not required_usd.is_finite() or required_usd <= 0:
+                raise ValueError("invalid_provider_cost")
+            if available_usd < required_usd:
+                mark_boompay_submission_blocked_atomic(oid, "PROVIDER_INSUFFICIENT_BALANCE")
+                return {"status": "blocked", "reason": "provider_balance_insufficient"}
+        except (BoomPayError, InvalidOperation, TypeError, ValueError, OverflowError):
+            mark_boompay_submission_blocked_atomic(oid, "PROVIDER_BALANCE_UNAVAILABLE")
+            return {"status": "blocked", "reason": "provider_balance_unavailable"}
+        except Exception:
+            mark_boompay_submission_blocked_atomic(oid, "PROVIDER_BALANCE_UNAVAILABLE")
+            return {"status": "blocked", "reason": "provider_balance_unavailable"}
     try:
         response = client.create_order(payload, order["provider_idempotency_key"])
         provider_order = extract_order(response)
@@ -10724,7 +10762,13 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             notify_admin("⚠️ <b>نتيجة إرسال طلب غير مؤكدة</b>\nرقم الطلب: <code>"+esc(oid)+"</code>\nلا تعاود الموافقة أو إرسال الطلب. يلزم التحقق من الحالة قبل أي إجراء.",event_key="boompay-uncertain:"+oid)
             edit(chat_id,msg_id,"⚠️ تعذر تأكيد نتيجة الإرسال. تم إيقاف إعادة المحاولة لحماية الطلب من التكرار؛ راجع حالته قبل أي إجراء.")
         elif state=="blocked":
-            edit(chat_id,msg_id,"⚠️ لم يتم إرسال الطلب بسبب مشكلة في بياناته أو إعدادات الاتصال. لم يبدأ شراء جديد؛ يمكنك رفض الطلب واسترجاع الحجز.")
+            reason=result.get("reason")
+            if reason=="provider_balance_insufficient":
+                edit(chat_id,msg_id,"⚠️ رصيد حساب الشراء غير كافٍ لدى الخدمة. لم يتم إرسال الطلب أو خصم أي مبلغ إضافي؛ اشحن رصيد الحساب ثم راجع الطلب قبل أي إجراء.")
+            elif reason=="provider_balance_unavailable":
+                edit(chat_id,msg_id,"⚠️ تعذر التحقق من رصيد حساب الشراء. لم يتم إرسال الطلب؛ أعد الفحص لاحقًا.")
+            else:
+                edit(chat_id,msg_id,"⚠️ لم يتم إرسال الطلب بسبب مشكلة في بياناته أو إعدادات الاتصال. لم يبدأ شراء جديد؛ يمكنك رفض الطلب واسترجاع الحجز.")
         elif state=="scheduler_not_configured":
             edit(chat_id,msg_id,"⚠️ لم يتم إرسال الطلب لأن نظام المتابعة الآمنة غير مهيأ. لم يتم تنفيذ أي شراء.")
         else:
