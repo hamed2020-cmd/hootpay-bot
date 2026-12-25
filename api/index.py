@@ -4831,7 +4831,7 @@ def provider_product_name(item):
         if isinstance(value, dict):
             value = value.get("name") or value.get("title") or value.get("label")
         if isinstance(value, str) and value.strip() and not is_opaque_provider_identifier(value):
-            return normalize_provider_service_text(value).strip()[:160]
+            return value.strip()
     return None
 
 
@@ -4978,7 +4978,8 @@ def tg(m,d, preserve_provider_text=False):
     try:
         if not preserve_provider_text:
             d = localize_telegram_payload(d.get('chat_id', d.get('user_id', '')), d)
-        d = normalize_telegram_payload(d)
+        if not preserve_provider_text:
+            d = normalize_telegram_payload(d)
         response = requests.post(f"{API}/{m}", json=d, timeout=10)
         try:
             payload = response.json()
@@ -9602,7 +9603,7 @@ def provider_product_name(item):
         if isinstance(value, dict):
             value = value.get("name") or value.get("title") or value.get("label")
         if isinstance(value, str) and value.strip() and not is_opaque_provider_identifier(value):
-            return value.strip()[:160]
+            return value.strip()
     return None
 
 
@@ -9996,8 +9997,6 @@ def edit(chat_id, msg_id, text, kb=None, preserve_provider_text=False):
     if kb: d["reply_markup"]={"inline_keyboard":kb}
     if not preserve_provider_text:
         d = normalize_telegram_payload(localize_telegram_payload(chat_id, d))
-    else:
-        d = normalize_telegram_payload(d)
     result = tg("editMessageText", d, preserve_provider_text=preserve_provider_text)
     if result:
         _remember_screen_message(chat_id, msg_id)
