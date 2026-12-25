@@ -4924,9 +4924,11 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None
         product_name, product_emoji = boompay_product_display(item)
         title = localize_boompay_content(viewer_uid, product_name, is_title=True)
         prefix = f"{product_emoji} " if product_emoji else ""
-        kb.append([{"text":f"{status} {prefix}{title} — {boompay_display_price(item, viewer_uid, viewer_currency, fx_quote)}{stock_label}",
-                    "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}",
-                    "style":"primary" if category and category != "all" else None}])
+        product_button = {"text":f"{status} {prefix}{title} — {boompay_display_price(item, viewer_uid, viewer_currency, fx_quote)}{stock_label}",
+                          "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}"}
+        if category and category != "all":
+            product_button["style"] = "primary"
+        kb.append([product_button])
     navigation = []
     if page > 0:
         navigation.append({"text":"⬅️ السابقة","callback_data":f"bp_cat_page:{page - 1}:{version}:{category or 'all'}"})
@@ -9698,9 +9700,11 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None
         product_name, product_emoji = boompay_product_display(item)
         title = localize_boompay_content(viewer_uid, product_name, is_title=True)
         prefix = f"{product_emoji} " if product_emoji else ""
-        kb.append([{"text":f"{status} {prefix}{title} — {boompay_display_price(item, viewer_uid, viewer_currency, fx_quote)}{stock_label}",
-                    "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}",
-                    "style":"primary" if category and category != "all" else None}])
+        product_button = {"text":f"{status} {prefix}{title} — {boompay_display_price(item, viewer_uid, viewer_currency, fx_quote)}{stock_label}",
+                          "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}"}
+        if category and category != "all":
+            product_button["style"] = "primary"
+        kb.append([product_button])
     navigation = []
     if page > 0:
         navigation.append({"text":"⬅️ السابقة","callback_data":f"bp_cat_page:{page - 1}:{version}:{category or 'all'}"})
