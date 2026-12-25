@@ -4853,6 +4853,11 @@ def save_boompay_category_overrides(value):
         return False
 
 def classify_boompay_product(item):
+    provider_id = str(item.get("provider_id") or "")
+    custom = get_boompay_product_display_overrides().get(provider_id, {}) if provider_id else {}
+    has_custom_name = isinstance(custom, dict) and bool(str(custom.get("name") or "").strip())
+    if not provider_product_name(item) and not has_custom_name:
+        return "provider_other"
     label, _emoji = boompay_service_details(item)
     return provider_category_key(label)
 
@@ -9621,6 +9626,11 @@ def save_boompay_category_overrides(value):
         return False
 
 def classify_boompay_product(item):
+    provider_id = str(item.get("provider_id") or "")
+    custom = get_boompay_product_display_overrides().get(provider_id, {}) if provider_id else {}
+    has_custom_name = isinstance(custom, dict) and bool(str(custom.get("name") or "").strip())
+    if not provider_product_name(item) and not has_custom_name:
+        return "provider_other"
     label, _emoji = boompay_service_details(item)
     return provider_category_key(label)
 
