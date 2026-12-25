@@ -4897,9 +4897,9 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None
                     "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}"}])
     navigation = []
     if page > 0:
-        navigation.append({"text":"⬅️ السابقة","callback_data":f"bp_cat_page:{page - 1}:{version}:{category or 'all'}","style":"primary"})
+        navigation.append({"text":"⬅️ السابقة","callback_data":f"bp_cat_page:{page - 1}:{version}:{category or 'all'}"})
     if page + 1 < page_count:
-        navigation.append({"text":"التالي ➡️","callback_data":f"bp_cat_page:{page + 1}:{version}:{category or 'all'}","style":"primary"})
+        navigation.append({"text":"التالي ➡️","callback_data":f"bp_cat_page:{page + 1}:{version}:{category or 'all'}"})
     if category and category != "all":
         navigation.append({"text":"📂 الأقسام","callback_data":"menu_shop","style":"primary"})
     if navigation:
@@ -5113,11 +5113,11 @@ def cats_kb(viewer_uid=None):
     for c in cats:
         if isinstance(c, tuple) and c[0] == "boompay":
             _, category, cnt, label = c
-            row.append({"text":f"{label} ({cnt})","callback_data":f"bp_cat:{category}","style":"primary"})
+            row.append({"text":f"{label} ({cnt})","callback_data":f"bp_cat:{category}"})
         else:
             cnt=product_counts.get(c, 0)
             emoji=custom_cats.get(c, CAT_EMOJI.get(c, "📦"))
-            row.append({"text":f"{emoji} {c} ({cnt})","callback_data":f"cat:{c}","style":"primary"})
+            row.append({"text":f"{emoji} {c} ({cnt})","callback_data":f"cat:{c}"})
         if len(row)==3: kb.append(row); row=[]
     if row: kb.append(row)
     return kb
@@ -5980,7 +5980,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ الصفحة المطلوبة لم تعد متاحة.")
             return
         edit(chat_id, msg_id,
-             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}",
+             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}\n\n💫 استخدم القائمة بالأسفل للتنقل بسهولة.",
              boompay_store_keyboard(snapshot, page, category, uid))
     elif data.startswith("bp_cat:"):
         snapshot = get_boompay_catalog()
@@ -9627,9 +9627,9 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None
                     "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}"}])
     navigation = []
     if page > 0:
-        navigation.append({"text":"⬅️ السابقة","callback_data":f"bp_cat_page:{page - 1}:{version}:{category or 'all'}","style":"primary"})
+        navigation.append({"text":"⬅️ السابقة","callback_data":f"bp_cat_page:{page - 1}:{version}:{category or 'all'}"})
     if page + 1 < page_count:
-        navigation.append({"text":"التالي ➡️","callback_data":f"bp_cat_page:{page + 1}:{version}:{category or 'all'}","style":"primary"})
+        navigation.append({"text":"التالي ➡️","callback_data":f"bp_cat_page:{page + 1}:{version}:{category or 'all'}"})
     if category and category != "all":
         navigation.append({"text":"📂 الأقسام","callback_data":"menu_shop","style":"primary"})
     if navigation:
@@ -9955,11 +9955,11 @@ def cats_kb(viewer_uid=None):
     for c in cats:
         if isinstance(c, tuple) and c[0] == "boompay":
             _, category, cnt, label = c
-            row.append({"text":f"{label} ({cnt})","callback_data":f"bp_cat:{category}","style":"primary"})
+            row.append({"text":f"{label} ({cnt})","callback_data":f"bp_cat:{category}"})
         else:
             cnt=product_counts.get(c, 0)
             emoji=custom_cats.get(c, CAT_EMOJI.get(c, "📦"))
-            row.append({"text":f"{emoji} {c} ({cnt})","callback_data":f"cat:{c}","style":"primary"})
+            row.append({"text":f"{emoji} {c} ({cnt})","callback_data":f"cat:{c}"})
         if len(row)==3: kb.append(row); row=[]
     if row: kb.append(row)
     return kb
@@ -11046,7 +11046,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ الصفحة المطلوبة لم تعد متاحة.")
             return
         edit(chat_id, msg_id,
-             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}",
+             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}\n\n💫 استخدم القائمة بالأسفل للتنقل بسهولة.",
              boompay_store_keyboard(snapshot, page, category, uid))
     elif data.startswith("bp_cat:"):
         snapshot = get_boompay_catalog()
@@ -11062,7 +11062,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         page_count = max(1, (count + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
         edit(chat_id, msg_id,
-             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} 1 / {page_count}",
+             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} 1 / {page_count}\n\n💫 استخدم القائمة بالأسفل للتنقل بسهولة.",
              boompay_store_keyboard(snapshot, 0, category, uid))
     elif data.startswith("bp_page:"):
         snapshot = get_boompay_catalog()
