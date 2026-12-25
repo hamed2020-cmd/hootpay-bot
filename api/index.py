@@ -6811,7 +6811,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
 
     elif data=="shop_search":
         save_state(uid, {"step":"shop_category_search"})
-        edit(chat_id, msg_id, "🔎 <b>بحث عن قسم</b>\\nاكتب اسم القسم، مثال: Canva")
+        edit(chat_id, msg_id, "🔎 <b>بحث عن قسم</b>\nاكتب اسم القسم، مثال: Canva")
         return
     elif data.startswith("cat:"):
         cat=data[4:]; kb=[]
@@ -12106,7 +12106,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
 
     elif data=="shop_search":
         save_state(uid, {"step":"shop_category_search"})
-        edit(chat_id, msg_id, "🔎 <b>بحث عن قسم</b>\\nاكتب اسم القسم، مثال: Canva")
+        edit(chat_id, msg_id, "🔎 <b>بحث عن قسم</b>\nاكتب اسم القسم، مثال: Canva")
         return
     elif data.startswith("cat:"):
         cat=data[4:]; kb=[]
