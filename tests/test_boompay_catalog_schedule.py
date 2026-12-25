@@ -176,14 +176,14 @@ class BoomPayCatalogScheduleTests(unittest.TestCase):
             ("منصة تعليمية", ""),
         )
 
-    def test_category_labels_include_service_emoji_and_ignore_legacy_override(self):
+    def test_category_labels_use_provider_title_and_manual_category_assignment(self):
         snapshot = {"products": [
             {"provider_id": "1", "name": "ElevenLabs API 131K Credits"},
             {"provider_id": "2", "name": "ElevenLabs Creator 12 Months"},
         ]}
         self.assertEqual(
             app.boompay_product_category(snapshot["products"][0], {"1": "provider_wrong"}),
-            "provider_elevenlabs",
+            "provider_wrong",
         )
         self.assertEqual(
             app.boompay_category_labels(snapshot)["provider_elevenlabs"],
@@ -199,16 +199,16 @@ class BoomPayCatalogScheduleTests(unittest.TestCase):
         self.assertIn("Great value", rendered)
         self.assertIn("Over 100 items", rendered)
 
-    def test_product_display_overrides_replace_name_and_emoji(self):
+    def test_product_display_ignores_legacy_override_and_preserves_provider_name(self):
         with patch.object(app, "get_boompay_product_display_overrides", return_value={
             "p-1": {"name": "My Apple Plan", "emoji": "🎵"}
         }):
             self.assertEqual(
                 app.boompay_product_display({"provider_id": "p-1", "name": "Apple Music 5 Months"}),
-                ("My Apple Plan", "🎵"),
+                ("Apple Music 5 Months", ""),
             )
             snapshot = {"products": [{"provider_id": "p-1", "name": "Apple Music 5 Months"}]}
-            self.assertEqual(app.boompay_category_labels(snapshot)["provider_apple_music"], "🎵 Apple Music")
+            self.assertEqual(app.boompay_category_labels(snapshot)["provider_apple_music"], "Apple Music")
 
     def test_boompay_product_and_category_buttons_use_primary_style(self):
         snapshot = {
