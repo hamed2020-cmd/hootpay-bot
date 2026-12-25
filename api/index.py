@@ -4756,22 +4756,23 @@ def boompay_product_display(item):
 
 
 def boompay_provider_description_html(value):
+    """Render provider descriptions as safe Telegram HTML with clean paragraph breaks."""
     if not isinstance(value, str) or not value.strip():
         return ""
-    raw = html.unescape(value)
-    tokens = []
-    def keep_tag(match):
-        token = "\x00TGHTML" + str(len(tokens)) + "\x00"
-        tokens.append((token, match.group(0).lower()))
-        return token
-    raw = re.sub(r"<\s*(/?)\s*(b|strong|i|em|u|code|pre|blockquote)\s*>", keep_tag, raw, flags=re.I)
+    raw = value
+    # Provider fields are inconsistently entity-encoded, sometimes more than once.
+    for _ in range(3):
+        decoded = html.unescape(raw)
+        if decoded == raw:
+            break
+        raw = decoded
     raw = re.sub(r"<\s*br\s*/?\s*>", "\n", raw, flags=re.I)
-    raw = re.sub(r"<\s*/?\s*(p|div|li)\s*>", "\n", raw, flags=re.I)
+    raw = re.sub(r"<\s*/?\s*(?:p|div|li|ul|ol|blockquote|pre)\b[^>]*>", "\n", raw, flags=re.I)
     raw = re.sub(r"<[^>]*>", "", raw)
-    rendered = html.escape(raw, quote=False)
-    for token, tag in tokens:
-        rendered = rendered.replace(html.escape(token, quote=False), tag)
-    return re.sub(r"\n{3,}", "\n\n", rendered).strip()
+    raw = html.unescape(raw)
+    raw = re.sub(r"[ \t]+\n", "\n", raw)
+    raw = re.sub(r"\n{3,}", "\n\n", raw).strip()
+    return html.escape(raw, quote=False)
 
 
 def boompay_service_details(item):
@@ -4924,7 +4925,8 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None
         title = localize_boompay_content(viewer_uid, product_name, is_title=True)
         prefix = f"{product_emoji} " if product_emoji else ""
         kb.append([{"text":f"{status} {prefix}{title} — {boompay_display_price(item, viewer_uid, viewer_currency, fx_quote)}{stock_label}",
-                    "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}"}])
+                    "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}",
+                    "style":"primary" if category and category != "all" else None}])
     navigation = []
     if page > 0:
         navigation.append({"text":"⬅️ السابقة","callback_data":f"bp_cat_page:{page - 1}:{version}:{category or 'all'}"})
@@ -9697,7 +9699,8 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None
         title = localize_boompay_content(viewer_uid, product_name, is_title=True)
         prefix = f"{product_emoji} " if product_emoji else ""
         kb.append([{"text":f"{status} {prefix}{title} — {boompay_display_price(item, viewer_uid, viewer_currency, fx_quote)}{stock_label}",
-                    "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}"}])
+                    "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}",
+                    "style":"primary" if category and category != "all" else None}])
     navigation = []
     if page > 0:
         navigation.append({"text":"⬅️ السابقة","callback_data":f"bp_cat_page:{page - 1}:{version}:{category or 'all'}"})
@@ -11254,8 +11257,6 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             [{"text": buy_label, "callback_data": f"bp_buy:{index}:{version}", "style": "success"}],
             [{"text": back_label, "callback_data": f"bp_cat_page:{page}:{version}:{category}" if category != "all" else "menu_shop", "style": "primary"}],
         ]
-        if is_admin(uid):
-            product_keyboard.append([{"text": "✏️ تعديل اسم وإيموجي المنتج", "callback_data": f"bp_product_edit:{index}:{version}", "style": "primary"}])
         if is_admin(uid) and item.get("available") is True:
             product_keyboard.append([{"text": "📣 إعلان المنتج متاح من جديد", "callback_data": f"bp_restock:{index}:{version}", "style": "primary"}])
         edit(chat_id, msg_id, "\n".join(detail_lines), product_keyboard)
