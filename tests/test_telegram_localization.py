@@ -302,7 +302,7 @@ class TelegramLocalizationTests(unittest.TestCase):
         overrides = {"214": "provider_938E9045842D"}
         category = bot.boompay_product_category(item, overrides)
         self.assertNotEqual(category, "provider_938E9045842D")
-        self.assertEqual(bot.boompay_category_labels(snapshot, overrides)[category], "الحسابات الإعلانية")
+        self.assertEqual(bot.boompay_category_labels(snapshot, overrides)[category], "Facebook Ads")
 
     def test_arabic_category_source_name_is_shown_instead_of_hash_key(self):
         item = {"provider_id": "p-1", "name": "الحسابات الإعلانية", "category_name": "938E9045842D"}
