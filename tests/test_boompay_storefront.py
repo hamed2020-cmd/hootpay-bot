@@ -148,8 +148,8 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
         self.assertIn("التنسيق: البريد الإلكتروني|كلمة المرور|2FA", message)
         self.assertIn("2FA.LIVE", message)
         self.assertIn("⚠️ ملاحظات المنتج", message)
-        self.assertIn("⚠️ مهم قبل الشراء: اقرأ وصف المنتج جيدًا", message)
-        self.assertIn("⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة.", message)
+        self.assertNotIn("⚠️ مهم قبل الشراء: اقرأ وصف المنتج جيدًا", message)
+        self.assertNotIn("⚡ عند تأكيد الشراء يتم خصم الرصيد ويبدأ تجهيز طلبك مباشرة.", message)
         self.assertNotIn("price_usd", message)
         self.assertNotIn("BoomPay", message)
 
@@ -274,11 +274,8 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
             "&amp;lt;b&amp;gt;Benefits&amp;lt;/b&amp;gt;&lt;blockquote&gt;Over 100 songs&lt;/blockquote&gt;"
             "<br>Ad-free listening"
         )
-        self.assertNotIn("<b>", rendered)
-        self.assertNotIn("</b>", rendered)
-        self.assertNotIn("<blockquote>", rendered)
-        self.assertIn("Benefits", rendered)
-        self.assertIn("Over 100 songs", rendered)
+        self.assertIn("<b>Benefits</b>", rendered)
+        self.assertIn("<blockquote>Over 100 songs</blockquote>", rendered)
         self.assertIn("Ad-free listening", rendered)
         self.assertIn("\n", rendered)
 
