@@ -283,6 +283,18 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
         product_button = next(row[0] for row in keyboard if row[0]["callback_data"].startswith("bp_item:"))
         self.assertNotIn("style", product_button)
 
+    def test_provider_description_keeps_unsupported_markup_visible(self):
+        rendered = bot.boompay_provider_description_html("Before <custom-tag>inside</custom-tag> after")
+        self.assertIn("&lt;custom-tag&gt;", rendered)
+        self.assertIn("inside", rendered)
+        self.assertIn("&lt;/custom-tag&gt;", rendered)
+
+    def test_provider_value_renders_structured_provider_instructions(self):
+        rendered = bot.boompay_provider_value_html({"steps": ["one", "two"]})
+        self.assertIn('"steps"', rendered)
+        self.assertIn('"one"', rendered)
+        self.assertIn('"two"', rendered)
+
     def test_provider_description_strips_html_and_decodes_nested_entities(self):
         rendered = bot.boompay_provider_description_html(
             "&amp;lt;b&amp;gt;Benefits&amp;lt;/b&amp;gt;&lt;blockquote&gt;Over 100 songs&lt;/blockquote&gt;"
