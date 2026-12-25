@@ -14,7 +14,7 @@
 - Credential entry is restricted to the administrator's private Telegram chat. The bot attempts to delete the incoming message immediately after reading it; do not paste the key into a group or shared chat.
 - BoomPay API keys, customer input, delivery data, and seller account credentials/state are encrypted using the dedicated `BOOMPAY_ENCRYPTION_SECRET` (at least 32 characters). The current code does not use `WEBHOOK_SECRET` for BoomPay encryption. Rotating `BOOMPAY_ENCRYPTION_SECRET` makes previously encrypted BoomPay data and marketplace account credentials unreadable; do not rotate it unless you have a verified migration and recovery plan. `TELEGRAM_WEBHOOK_SECRET`, when configured, is a separate Telegram webhook-authentication secret and is not the BoomPay encryption key.
 - Requests use explicit connect/read timeouts and sanitized error messages.
-- Every newly reserved Telegram BoomPay order now receives a deterministic provider `Idempotency-Key` derived from its immutable Hoot Pay order ID and persists it in the same atomic Redis reservation as `provider_submission_state=not_submitted`. The key is prepared before any future provider POST so retries can reuse it; the current storefront remains Manual and does not submit provider orders.
+- Every newly reserved Telegram BoomPay order receives a deterministic provider `Idempotency-Key` derived from its immutable Hoot Pay order ID and persists it atomically with `provider_submission_state=not_submitted`. The storefront now waits for explicit administrator approval; only the approval callback can submit that order. The existing global Automatic gate remains locked and its behavior is unchanged.
 - Order creation validates the documented `product_id` + positive integer `quantity` contract, and permits either supplier `input` or local/manual `customer_data` (not both). A caller-supplied stable `Idempotency-Key` is mandatory.
 - Network timeouts and HTTP 5xx responses during `POST /v1/orders` raise a distinct `BoomPayUncertainResult`: the provider may have accepted the order, so callers must never generate a replacement key or create a second Hoot Pay order. The only safe retry uses the same persisted idempotency key; the supplied provider docs do not document lookup by idempotency key.
 - The adapter recognizes documented provider conflict codes (including `IDEMPOTENCY_IN_PROGRESS`) without exposing provider response bodies or credentials.
@@ -37,15 +37,15 @@ Set these in the deployment platform, not in Git:
 
 ## Not activated yet
 
-The Telegram Manual storefront is implemented on this feature branch: admins sync the provider catalog, customers reserve the EGP price from their Hoot Pay balance, and admins manually fulfill or reject each order. Manual fulfillment does not call `POST /v1/orders`; completed delivery data is encrypted in Redis. When a product declares `required_fields` or a supplier `input_key`, Telegram checkout collects those values before reserving the customer's balance. Values are encrypted with Fernet before storage on the pending order and are decrypted only in the private admin fulfillment flow. If collection, encryption, catalog revalidation, or Redis reservation fails, no customer balance is reserved. This branch is not deployed to Production. The following gates remain:
+The Telegram storefront reserves the customer's wallet amount and places each order in the administrator approval queue. After the administrator presses **Approve and submit**, Hoot Pay submits one provider order using the persisted idempotency key. The provider is responsible for sending its own delivery/progress updates directly to the customer; Hoot Pay does not send provider-stage updates. Hoot Pay polls accepted orders only for internal ledger settlement/refunds and does not forward provider statuses to the customer. When a product declares `required_fields` or a supplier `input_key`, Telegram checkout collects and encrypts those values before reserving the customer's balance. If collection, encryption, catalog revalidation, Redis reservation, or QStash readiness fails, no provider purchase is submitted. The global Automatic mode remains locked and unchanged. The following gates remain:
 
 1. The EGP rounding policy is confirmed: nearest piastre (0.01 EGP), `ROUND_HALF_UP`.
 2. Add the BoomPay API key through the private Telegram admin panel, select the provider's actual authentication scheme, confirm the API base URL, and verify the connection. The defaults are Bearer and `https://api.boompay.shop`.
 3. Verify the live provider catalog and exact response schema against the reseller account.
-4. Verify the live reseller account, catalog response, exchange-rate service, and the complete Manual Telegram order/refund lifecycle with Redis.
+4. Verify the live reseller account, catalog response, exchange-rate service, and the administrator-approval order/refund lifecycle with Redis.
 5. Add the Hoot Pay customer API order endpoints and authentication/ledger integration before offering the 3% API-channel price to API customers; currently the 3% margin helper exists, but customer API checkout is not implemented.
 6. Verify the provider wallet is funded before enabling Automatic fulfillment.
-7. Complete end-to-end integration verification of the guarded automatic provider submission dispatcher, idempotency recovery, status polling, delivery ownership, and exactly-once refunds. The dispatcher and protected worker route exist, but the worker remains a no-op in Manual mode and Automatic is hard-locked.
+7. Complete end-to-end integration verification of the admin-approved provider submission path, QStash polling, provider delivery ownership, and exactly-once refunds. Uncertain POST outcomes are never blindly retried; they require reconciliation before any further action. The existing Automatic mode remains hard-locked.
 8. Obtain the documented `AWAITING_ACTIVATION_INFO` follow-up operation/schema from BoomPay before implementing it; the supplied docs do not identify an endpoint or request body for submitting activation details.
 9. Confirm the Vercel deployment target and a reliable scheduler for polling.
 10. Complete integration tests with a provider test product/account before production activation.
@@ -84,8 +84,8 @@ QStash is pay-per-message. A 10-second active chain can create up to 8,640 sched
 
 ## Operating safety
 
-- Manual Telegram storefront is available in this feature branch only; it is not live until a deployment is explicitly approved.
-- Manual fulfillment is the only implemented customer checkout mode and must not call `POST /v1/orders`.
+- The Telegram storefront uses admin approval before `POST /v1/orders`; no provider order is submitted before the administrator approves it.
+- The existing global Automatic mode is not changed by the admin-approval workflow.
 - BoomPay checkout, customer-input collection, and admin fulfillment are restricted to private Telegram chats. Group messages are not accepted for these flows.
 - If an encrypted customer delivery cannot be decrypted (for example, after an incorrect `BOOMPAY_ENCRYPTION_SECRET` rotation), the customer's order history displays a clear support warning instead of silently hiding the delivery or presenting it as an empty result.
 - Automatic fulfillment must remain disabled until every activation gate above is verified.
@@ -135,6 +135,6 @@ Supplier products must declare one valid `input_key`; if `required_fields` is pr
 ## Protected automatic worker trigger
 
 - A second protected POST endpoint, /internal/boompay/worker, accepts the same CRON_SECRET bearer authentication and runs the automatic submission dispatcher plus status polling.
-- The worker is an explicit no-op while the effective global mode is Manual: it does not submit orders and does not poll provider orders in that mode.
+- While the global mode is Manual, the worker does not submit unapproved orders. It polls only provider orders that were explicitly submitted after administrator approval.
 - When an automatic mode is eventually approved and implemented, the worker considers only not_submitted and uncertain orders. Submission claims are atomic; an in-flight claim has a 90-second lease, and uncertain retries wait at least 30 seconds and reuse the persisted idempotency key.
 - No scheduler is configured. A worker capable of the required few-second cadence must be configured separately after testing. This code change does not enable Automatic or Production.
