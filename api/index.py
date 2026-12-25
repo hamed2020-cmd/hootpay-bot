@@ -5563,7 +5563,12 @@ def webhook():
     try:
         handle(upd)
     except Exception as e:
-        print("HANDLE ERROR:", type(e).__name__)
+        if isinstance(upd.get("callback_query"), dict):
+            callback_data = str(upd["callback_query"].get("data") or "")
+            callback_action = callback_data.split(":", 1)[0][:64] or "unknown"
+            print("HANDLE CALLBACK ERROR:", type(e).__name__, "action=" + callback_action)
+        else:
+            print("HANDLE MESSAGE ERROR:", type(e).__name__)
         try:
             if "message" in upd: send(upd["message"]["chat"]["id"], "حصلت مشكلة، جرب تاني")
             if "callback_query" in upd: send(upd["callback_query"]["message"]["chat"]["id"], "حصلت مشكلة، جرب تاني")
