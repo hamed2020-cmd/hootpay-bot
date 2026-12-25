@@ -1490,7 +1490,7 @@ def cat_emoji(c):
     if c in cc: return cc[c]
     label = str(c).strip()
     return CAT_EMOJI.get(c, CAT_EMOJI.get(" " + label, CAT_EMOJI.get(label, '📦')))
-def get_all_cats():
+def get_all_cats(include_deleted=False):
     cats=[]
     for c in CAT_EMOJI.keys():
         if c not in cats: cats.append(c)
@@ -1498,8 +1498,9 @@ def get_all_cats():
         if p["cat"] not in cats: cats.append(p["cat"])
     for c in get_custom_cats():
         if c not in cats: cats.append(c)
-    deleted=get_deleted_cats()
-    cats=[c for c in cats if c not in deleted]
+    if not include_deleted:
+        deleted=get_deleted_cats()
+        cats=[c for c in cats if c not in deleted]
     return cats
 SOCIAL_SELL_PLATFORMS = {
     "facebook": "Facebook", "fb": "Facebook",
@@ -1543,10 +1544,13 @@ def find_cat(raw, include_hidden=False):
     }
     canonical=mapping.get(low, t)
     hidden=get_hidden_cats() if not include_hidden else []
-    for c in get_all_cats():
+    # Include deleted names during admin category creation so they can be restored
+    # instead of being treated as new names or becoming permanently unavailable.
+    for c in get_all_cats(include_deleted=include_hidden):
         if c in hidden: continue
-        if c.lower()==low: return c
-        if c.lower()==canonical.lower(): return c
+        candidate=str(c).strip()
+        if candidate.casefold()==low.casefold(): return c
+        if candidate.casefold()==str(canonical).strip().casefold(): return c
     return None
 def verify_telegram_webapp_init_data(init_data, expected_uid):
     if not BOT_TOKEN or not isinstance(init_data, str) or not init_data or len(init_data) > 8192: return False
@@ -7392,16 +7396,19 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         new_name=text.strip()
         existing_cat=find_cat(new_name, include_hidden=True)
         if existing_cat:
-            if find_cat(new_name):
-                send(chat_id, "❌ القسم ده موجود اصلا. اكتب اسم تاني:"); return
             hidden=get_hidden_cats()
-            if existing_cat in hidden:
-                hidden.remove(existing_cat); save_hidden_cats(hidden)
-                deleted=get_deleted_cats()
-                if existing_cat in deleted:
-                    deleted.remove(existing_cat); save_deleted_cats(deleted)
+            deleted=get_deleted_cats()
+            is_hidden=existing_cat in hidden
+            is_deleted=existing_cat in deleted
+            if not is_hidden and not is_deleted and find_cat(new_name):
+                send(chat_id, "❌ القسم ده موجود اصلا. اكتب اسم تاني:"); return
+            if is_hidden or is_deleted:
+                hidden=[c for c in hidden if c != existing_cat]
+                deleted=[c for c in deleted if c != existing_cat]
+                save_hidden_cats(hidden)
+                save_deleted_cats(deleted)
                 clear_state(uid)
-                send(chat_id, f"✅ القسم كان مخفيًا وتم إظهاره مرة أخرى: {esc(existing_cat)}")
+                send(chat_id, f"✅ تم استعادة القسم وإظهاره مرة أخرى: {esc(existing_cat)}")
                 return
             send(chat_id, "❌ القسم ده موجود اصلا. اكتب اسم تاني:"); return
         dele=get_deleted_cats()
@@ -12900,16 +12907,19 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         new_name=text.strip()
         existing_cat=find_cat(new_name, include_hidden=True)
         if existing_cat:
-            if find_cat(new_name):
-                screen_send(chat_id, "❌ القسم ده موجود اصلا. اكتب اسم تاني:"); return
             hidden=get_hidden_cats()
-            if existing_cat in hidden:
-                hidden.remove(existing_cat); save_hidden_cats(hidden)
-                deleted=get_deleted_cats()
-                if existing_cat in deleted:
-                    deleted.remove(existing_cat); save_deleted_cats(deleted)
+            deleted=get_deleted_cats()
+            is_hidden=existing_cat in hidden
+            is_deleted=existing_cat in deleted
+            if not is_hidden and not is_deleted and find_cat(new_name):
+                screen_send(chat_id, "❌ القسم ده موجود اصلا. اكتب اسم تاني:"); return
+            if is_hidden or is_deleted:
+                hidden=[c for c in hidden if c != existing_cat]
+                deleted=[c for c in deleted if c != existing_cat]
+                save_hidden_cats(hidden)
+                save_deleted_cats(deleted)
                 clear_state(uid)
-                screen_send(chat_id, f"✅ القسم كان مخفيًا وتم إظهاره مرة أخرى: {esc(existing_cat)}")
+                screen_send(chat_id, f"✅ تم استعادة القسم وإظهاره مرة أخرى: {esc(existing_cat)}")
                 return
             screen_send(chat_id, "❌ القسم ده موجود اصلا. اكتب اسم تاني:"); return
         dele=get_deleted_cats()
