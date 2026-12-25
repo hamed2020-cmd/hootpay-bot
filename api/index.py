@@ -11880,7 +11880,6 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, message, keyboard or None)
             return
         edit(chat_id, msg_id, "🛍 <b>دليل المتجر</b>\nاختر القسم المناسب لك.", kb)
-        tg("sendMessage", {"chat_id":chat_id,"text":localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة."),"parse_mode":"HTML"})
 
     elif data.startswith("cat:"):
         cat=data[4:]; kb=[]
