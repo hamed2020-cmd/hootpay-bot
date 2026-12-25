@@ -4699,6 +4699,7 @@ def settle_boompay_order_atomic(oid, action, reference="", delivery="", manual=F
 
 BOOMPAY_STORE_PAGE_SIZE = 20
 BOOMPAY_CATEGORY_KEY = "hootpay:boompay:product_categories"
+BOOMPAY_PRODUCT_DISPLAY_KEY = "hootpay:boompay:product_display_overrides"
 BOOMPAY_CATEGORIES = {
     "ai": "🤖 الذكاء الاصطناعي", "design": "🎨 التصميم",
     "productivity": "📚 الإنتاجية والتعليم", "development": "💻 البرمجة والتطوير",
@@ -4729,12 +4730,56 @@ def is_opaque_provider_identifier(value):
     ))
 
 
+def get_boompay_product_display_overrides():
+    value = db_get(BOOMPAY_PRODUCT_DISPLAY_KEY, {})
+    return value if isinstance(value, dict) else {}
+
+
+def save_boompay_product_display_overrides(value):
+    if not redis or REDIS_DOWN or not isinstance(value, dict):
+        return False
+    try:
+        redis.set(BOOMPAY_PRODUCT_DISPLAY_KEY, json.dumps(value, ensure_ascii=False))
+        return not REDIS_DOWN
+    except Exception:
+        return False
+
+
+def boompay_product_display(item):
+    provider_id = str(item.get("provider_id") or "")
+    custom = get_boompay_product_display_overrides().get(provider_id, {}) if provider_id else {}
+    if not isinstance(custom, dict):
+        custom = {}
+    name = str(custom.get("name") or provider_product_name(item) or "Product name unavailable").strip()
+    emoji = str(custom.get("emoji") or "").strip()
+    return name[:120], emoji[:16]
+
+
+def boompay_provider_description_html(value):
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    raw = html.unescape(value)
+    tokens = []
+    def keep_tag(match):
+        token = "\x00TGHTML" + str(len(tokens)) + "\x00"
+        tokens.append((token, match.group(0).lower()))
+        return token
+    raw = re.sub(r"<\s*(/?)\s*(b|strong|i|em|u|code|pre|blockquote)\s*>", keep_tag, raw, flags=re.I)
+    raw = re.sub(r"<\s*br\s*/?\s*>", "\n", raw, flags=re.I)
+    raw = re.sub(r"<\s*/?\s*(p|div|li)\s*>", "\n", raw, flags=re.I)
+    raw = re.sub(r"<[^>]*>", "", raw)
+    rendered = html.escape(raw, quote=False)
+    for token, tag in tokens:
+        rendered = rendered.replace(html.escape(token, quote=False), tag)
+    return re.sub(r"\n{3,}", "\n\n", rendered).strip()
+
+
 def boompay_service_details(item):
-    """Derive a category title only from the product title; never use a hardcoded brand catalog."""
-    raw = provider_product_name(item) or ""
+    """Derive category text from the actual product title; no invented brand names or default emoji."""
+    raw, custom_emoji = boompay_product_display(item)
     raw = re.sub(r"\s+", " ", normalize_provider_service_text(raw)).strip()
     if not raw or is_opaque_provider_identifier(raw):
-        return "خدمات أخرى", "📦"
+        return "خدمات أخرى", custom_emoji
     english_words = re.findall(r"[A-Za-z][A-Za-z0-9.+#_-]*", raw)
     ignored = {
         "pro", "premium", "basic", "plus", "standard", "team", "business",
@@ -4749,10 +4794,10 @@ def boompay_service_details(item):
         selected = [english_words[0]]
         if len(english_words) > 1 and english_words[1].casefold() not in ignored and not english_words[1].isdigit():
             selected.append(english_words[1])
-        return " ".join(selected), "📦"
+        return " ".join(selected), custom_emoji
     cleaned = re.sub(r"^(?:حساب|اشتراك|كود|بطاقة|تفعيل|منتج|خدمة|خدمات)\s+", "", raw).strip()
     words = [word for word in cleaned.split() if not re.fullmatch(r"[\d٠-٩]+", word)]
-    return (" ".join(words[:2]) if words else "خدمات أخرى"), "📦"
+    return (" ".join(words[:2]) if words else "خدمات أخرى"), custom_emoji
 
 def provider_product_name(item):
     # Never expose provider IDs as product names. Prefer explicit customer-facing
@@ -4791,7 +4836,7 @@ def boompay_category_labels(snapshot, overrides=None):
     for item in products:
         key = classify_boompay_product(item)
         label, emoji = boompay_service_details(item)
-        labels.setdefault(key, f"{emoji} {label}")
+        labels.setdefault(key, f"{emoji + chr(32) if emoji else chr(0)}{label}".replace(chr(0), ""))
     return labels
 
 def get_boompay_category_overrides():
@@ -5064,7 +5109,7 @@ def account_product_card(product, viewer_uid):
 
 
 def safe_boompay_category_label(snapshot, category, overrides=None, viewer_uid=None):
-    return boompay_category_labels(snapshot, overrides).get(category, "📦 خدمات أخرى")
+    return boompay_category_labels(snapshot, overrides).get(category, "خدمات أخرى")
 
 def cats_kb(viewer_uid=None):
     prods=[p for p in get_products() if not p.get("seller")]; cats=[]
@@ -9458,6 +9503,7 @@ def settle_boompay_order_atomic(oid, action, reference="", delivery="", manual=F
 
 BOOMPAY_STORE_PAGE_SIZE = 20
 BOOMPAY_CATEGORY_KEY = "hootpay:boompay:product_categories"
+BOOMPAY_PRODUCT_DISPLAY_KEY = "hootpay:boompay:product_display_overrides"
 BOOMPAY_CATEGORIES = {
     "ai": "🤖 الذكاء الاصطناعي", "design": "🎨 التصميم",
     "productivity": "📚 الإنتاجية والتعليم", "development": "💻 البرمجة والتطوير",
@@ -9525,7 +9571,7 @@ def boompay_category_labels(snapshot, overrides=None):
     for item in products:
         key = classify_boompay_product(item)
         label, emoji = boompay_service_details(item)
-        labels.setdefault(key, f"{emoji} {label}")
+        labels.setdefault(key, f"{emoji + chr(32) if emoji else chr(0)}{label}".replace(chr(0), ""))
     return labels
 
 def get_boompay_category_overrides():
