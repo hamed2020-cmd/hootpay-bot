@@ -9627,9 +9627,12 @@ def boompay_category_labels(snapshot, overrides=None):
     products = snapshot.get("products", []) if snapshot else []
     mapping = overrides if isinstance(overrides, dict) else get_boompay_category_overrides()
     display_overrides = get_boompay_category_display_overrides()
+    deleted_categories = set(display_overrides.get("__deleted__", []))
     for item in products:
         key = boompay_product_category(item, mapping)
         base_name, base_emoji = boompay_service_details(item)
+        if key in deleted_categories:
+            continue
         config = display_overrides.get(key, {})
         if isinstance(config, dict):
             name = str(config.get("name") or base_name).strip()
@@ -9638,7 +9641,7 @@ def boompay_category_labels(snapshot, overrides=None):
             name, emoji = base_name, base_emoji
         labels.setdefault(key, (emoji + " " if emoji else "") + name)
     for key, config in display_overrides.items():
-        if isinstance(config, dict) and config.get("name"):
+        if key != "__deleted__" and key not in deleted_categories and isinstance(config, dict) and config.get("name"):
             emoji = str(config.get("emoji") or "").strip()
             labels[key] = (emoji + " " if emoji else "") + str(config["name"]).strip()
     return labels
@@ -11380,6 +11383,9 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         category = data.split(":", 1)[1]
         display = get_boompay_category_display_overrides()
         mapping = get_boompay_category_overrides()
+        deleted = set(display.get("__deleted__", []))
+        deleted.add(category)
+        display["__deleted__"] = sorted(deleted)
         display.pop(category, None)
         mapping = {provider_id: assigned for provider_id, assigned in mapping.items() if assigned != category}
         if not save_boompay_category_display_overrides(display) or not save_boompay_category_overrides(mapping):
