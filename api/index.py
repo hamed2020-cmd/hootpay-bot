@@ -7068,7 +7068,8 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             + str(category_count) + " "
             + localize_telegram_payload(uid, "قسم متاح. اختار القسم اللي يناسبك.")
         )
-        screen_send(chat_id, store_intro, kb)
+        if screen_send(chat_id, store_intro, kb):
+            send_home_menu_hint(chat_id, uid)
         return
     if text in ("💰 الرصيد","الرصيد"):
         u=get_user(uid); currency=get_user_currency(uid) or "غير محددة"
@@ -10684,6 +10685,7 @@ def handle(upd):
         remember_telegram_language(uid, q.get("from", {}))
         tg("answerCallbackQuery", {"callback_query_id":q["id"]})
         if not is_country_confirmed(uid): send_country_prompt(chat_id); return
+        clear_home_menu_hint(chat_id)
         handle_cb(uid, chat_id, msg_id, data, q.get("message", {}).get("chat", {}).get("type", "")); return
     if "message" in upd:
         m=upd["message"]; uid=str(m["from"]["id"]); chat_id=m["chat"]["id"]; text=m.get("text","") or ""
@@ -10692,8 +10694,7 @@ def handle(upd):
         clear_home_menu_hint(chat_id)
         if text.startswith("/start"):
             ai_support.end_session(redis, uid)
-            if screen_send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>", force_new=True):
-                send_home_menu_hint(chat_id, uid)
+            screen_send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>", force_new=True)
             clear_state(uid)
         elif not is_country_confirmed(uid):
             send_country_prompt(chat_id)
