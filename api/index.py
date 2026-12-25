@@ -11326,6 +11326,48 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         page_count = max(1, (len(products) + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
         edit(chat_id,msg_id,"افتح 🏠 القائمة لاختيار القسم والمنتج.", [[{"text":"📂 عرض الأقسام","callback_data":"menu_shop","style":"primary"}]])
 
+    elif data=="admin_boompay_category_manage":
+        snapshot = get_boompay_catalog()
+        labels = boompay_category_labels(snapshot) if snapshot else {}
+        counts = boompay_categories_for_snapshot(snapshot) if snapshot else {}
+        kb = [[{"text":f"{label} ({counts.get(category, 0)})","callback_data":f"bp_category_manage:{category}"}] for category, label in labels.items()]
+        kb.append([{"text":"➕ إضافة قسم","callback_data":"bp_category_add","style":"success"}])
+        kb.append([{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}])
+        edit(chat_id, msg_id, "🗂 <b>إدارة أقسام المتجر</b>\nتعديل اسم وإيموجي القسم أو حذفه. لإضافة قسم جديد، أنشئه ثم اسند إليه المنتجات من شاشة تصنيف المنتجات.", kb)
+    elif data.startswith("bp_category_manage:"):
+        category = data.split(":", 1)[1]
+        snapshot = get_boompay_catalog()
+        labels = boompay_category_labels(snapshot) if snapshot else {}
+        if category not in labels:
+            edit(chat_id, msg_id, "⚠️ القسم غير موجود أو تم حذفه.", [[{"text":"⬅ إدارة الأقسام","callback_data":"admin_boompay_category_manage","style":"primary"}]])
+            return
+        edit(chat_id, msg_id, f"🗂 <b>{esc(labels[category])}</b>\nعدد المنتجات: {boompay_categories_for_snapshot(snapshot).get(category, 0)}", [
+            [{"text":"✏ تعديل اسم القسم","callback_data":f"bp_category_rename:{category}"}],
+            [{"text":"🎨 تعديل إيموجي القسم","callback_data":f"bp_category_emoji:{category}"}],
+            [{"text":"🗑 حذف القسم","callback_data":f"bp_category_delete:{category}","style":"danger"}],
+            [{"text":"⬅ إدارة الأقسام","callback_data":"admin_boompay_category_manage","style":"primary"}],
+        ])
+    elif data == "bp_category_add":
+        save_state(uid, {"step":"bp_category_add_name"})
+        edit(chat_id, msg_id, "➕ ابعت اسم القسم الجديد.")
+    elif data.startswith("bp_category_rename:"):
+        category = data.split(":", 1)[1]
+        save_state(uid, {"step":"bp_category_rename_name","category":category})
+        edit(chat_id, msg_id, "✏️ ابعت الاسم الجديد للقسم.")
+    elif data.startswith("bp_category_emoji:"):
+        category = data.split(":", 1)[1]
+        save_state(uid, {"step":"bp_category_emoji","category":category})
+        edit(chat_id, msg_id, "🎨 ابعت الإيموجي الجديد للقسم. لإزالة الإيموجي ابعت -.")
+    elif data.startswith("bp_category_delete:"):
+        category = data.split(":", 1)[1]
+        display = get_boompay_category_display_overrides()
+        mapping = get_boompay_category_overrides()
+        display.pop(category, None)
+        mapping = {provider_id: assigned for provider_id, assigned in mapping.items() if assigned != category}
+        if not save_boompay_category_display_overrides(display) or not save_boompay_category_overrides(mapping):
+            edit(chat_id, msg_id, "⚠️ تعذر حفظ حذف القسم. لم يتم تأكيد الحذف.")
+            return
+        edit(chat_id, msg_id, "✅ تم حذف إعدادات القسم. المنتجات التي كانت مرتبطة به رجعت لتصنيفها التلقائي من اسم المنتج.", [[{"text":"⬅ إدارة الأقسام","callback_data":"admin_boompay_category_manage","style":"primary"}]])
     elif data=="admin_boompay_categories":
         snapshot = get_boompay_catalog()
         products = snapshot.get("products", []) if snapshot else []
@@ -12175,6 +12217,63 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         ai_support.start_session(sys.modules[__name__], uid, chat_id, chat_type)
         return
     pending_step = pending_state.get("step")
+    if pending_step in ("bp_category_add_name", "bp_category_add_emoji", "bp_category_rename_name", "bp_category_emoji"):
+        if not _private_admin_chat(uid, chat_id, chat_type) or not redis or REDIS_DOWN:
+            clear_state(uid)
+            screen_send(chat_id, "⚠️ إدارة الأقسام متاحة للأدمن في المحادثة الخاصة مع توفر قاعدة البيانات.")
+            return
+        if text.strip().lower() in ("إلغاء", "الغاء", "/cancel"):
+            clear_state(uid)
+            screen_send(chat_id, "تم إلغاء تعديل القسم.", [[{"text":"⬅ إدارة الأقسام","callback_data":"admin_boompay_category_manage","style":"primary"}]])
+            return
+        category = str(pending_state.get("category") or "")
+        display = get_boompay_category_display_overrides()
+        if pending_step in ("bp_category_add_name", "bp_category_rename_name"):
+            name = text.strip()
+            if not name or len(name) > 60 or any(ord(ch) < 32 for ch in name):
+                screen_send(chat_id, "❌ الاسم مطلوب وبحد أقصى 60 حرفًا. ابعت الاسم مرة أخرى.")
+                return
+            if pending_step == "bp_category_add_name":
+                new_key = "custom_" + hashlib.sha256((name + str(time.time_ns())).encode("utf-8")).hexdigest()[:16]
+                save_state(uid, {"step":"bp_category_add_emoji","category":new_key,"new_name":name})
+                screen_send(chat_id, "🎨 ابعت إيموجي القسم. لو مش عايز إيموجي ابعت -.")
+                return
+            if category not in boompay_category_labels(get_boompay_catalog()):
+                clear_state(uid)
+                screen_send(chat_id, "⚠️ القسم لم يعد موجودًا. لم يتم حفظ التعديل.")
+                return
+            config = display.get(category, {})
+            if not isinstance(config, dict):
+                config = {}
+            config["name"] = name
+            display[category] = config
+            if not save_boompay_category_display_overrides(display):
+                screen_send(chat_id, "⚠️ تعذر حفظ اسم القسم.")
+                return
+            clear_state(uid)
+            screen_send(chat_id, "✅ تم تعديل اسم القسم فقط؛ لم تتغير أسماء المنتجات أو بيانات المزود.", [[{"text":"⬅ إدارة الأقسام","callback_data":"admin_boompay_category_manage","style":"primary"}]])
+            return
+        emoji = "" if text.strip() in ("-", "بدون", "بدون إيموجي") else text.strip()
+        if len(emoji) > 16 or any(ch.isspace() for ch in emoji) or any(ord(ch) < 32 for ch in emoji):
+            screen_send(chat_id, "❌ ابعت إيموجي واحدًا أو ابعت - لإزالته.")
+            return
+        config = display.get(category, {})
+        if not isinstance(config, dict):
+            config = {}
+        if pending_step == "bp_category_add_emoji":
+            config["name"] = str(pending_state.get("new_name") or "")
+        elif category not in boompay_category_labels(get_boompay_catalog()):
+            clear_state(uid)
+            screen_send(chat_id, "⚠️ القسم لم يعد موجودًا. لم يتم حفظ التعديل.")
+            return
+        config["emoji"] = emoji
+        display[category] = config
+        if not save_boompay_category_display_overrides(display):
+            screen_send(chat_id, "⚠️ تعذر حفظ إيموجي القسم.")
+            return
+        clear_state(uid)
+        screen_send(chat_id, "✅ تم حفظ القسم وإيموجه. لإظهاره للمستخدمين، اسند إليه المنتجات من شاشة تصنيف منتجات المتجر.", [[{"text":"🗂 إدارة الأقسام","callback_data":"admin_boompay_category_manage"}],[{"text":"🛍 تصنيف منتجات المتجر","callback_data":"admin_boompay_categories"}]])
+        return
     if pending_step in ("boompay_product_display_name", "boompay_product_display_emoji"):
         if not _private_admin_chat(uid, chat_id, chat_type):
             clear_state(uid)
