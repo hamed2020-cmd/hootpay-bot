@@ -3927,7 +3927,7 @@ def get_boompay_fulfillment_mode():
 
 
 def get_boompay_automatic_readiness():
-    """Return non-secret operational checks; this report never unlocks Automatic."""
+    """Return non-secret readiness checks without changing the selected mode."""
     storage_ready = False
     if redis and not REDIS_DOWN:
         try:
@@ -8742,7 +8742,7 @@ def get_boompay_fulfillment_mode():
 
 
 def get_boompay_automatic_readiness():
-    """Return non-secret operational checks; this report never unlocks Automatic."""
+    """Return non-secret readiness checks without changing the selected mode."""
     storage_ready = False
     if redis and not REDIS_DOWN:
         try:
