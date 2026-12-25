@@ -171,7 +171,7 @@ class AdminBoomPaySettingsTests(unittest.TestCase):
             "ok": True, "mode": "manual", "submitted": 0,
             "uncertain": 0, "blocked": 0, "poll": None,
         })
-        pending.assert_not_called()
+        pending.assert_called_once_with()
         submit.assert_not_called()
         poll.assert_not_called()
 
