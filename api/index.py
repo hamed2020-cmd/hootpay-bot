@@ -1,4 +1,4 @@
-import os, sys, json, requests, re, html, time, hmac, uuid, hashlib, base64, unicodedata
+import os, sys, json, requests, re, html, time, hmac, uuid, hashlib, base64, unicodedata, traceback
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, ROUND_UP
 from urllib.parse import urlsplit, quote, parse_qsl
 import ipaddress
@@ -10601,12 +10601,19 @@ def webhook():
     try:
         handle(upd)
     except Exception as e:
-        print("HANDLE ERROR:", type(e).__name__)
+        if isinstance(upd.get("callback_query"), dict):
+            callback_data = str(upd["callback_query"].get("data") or "")
+            callback_action = callback_data.split(":", 1)[0][:80]
+            print("ACTIVE WEBHOOK CALLBACK ERROR:", type(e).__name__, "action=" + callback_action)
+        else:
+            print("ACTIVE WEBHOOK MESSAGE ERROR:", type(e).__name__)
+        traceback.print_exc()
         try:
             if "message" in upd: send(upd["message"]["chat"]["id"], "حصلت مشكلة، جرب تاني")
             if "callback_query" in upd: send(upd["callback_query"]["message"]["chat"]["id"], "حصلت مشكلة، جرب تاني")
         except Exception as send_error:
             print("HANDLE FALLBACK SEND ERROR:", type(send_error).__name__)
+            traceback.print_exc()
     return jsonify({"ok":True})
 
 def handle(upd):
