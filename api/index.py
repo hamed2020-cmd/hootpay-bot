@@ -10925,6 +10925,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             [{"text":"➕ إضافة / تغيير مفتاح API","callback_data":"admin_boompay_set"}],
             [{"text":"🔎 اختبار الاتصال","callback_data":"admin_boompay_test"}],
             [{"text":"📚 معاينة كتالوج BoomPay","callback_data":"admin_boompay_catalog"}],
+            [{"text":"🗂 إدارة أقسام المتجر","callback_data":"admin_boompay_category_manage"}],
             [{"text":"🧪 فحص جاهزية التشغيل","callback_data":"admin_boompay_readiness"}],
             [{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}],
             [{"text":"📦 طلبات BoomPay في انتظار الموافقة","callback_data":"admin_boompay_orders"}],
