@@ -65,7 +65,7 @@ class CountryAccessTests(unittest.TestCase):
         class FakeRedis:
             def __init__(self):
                 self.values = {}
-            def set(self, key, value, nx=False):
+            def set(self, key, value, nx=False, ex=None):
                 if nx and key in self.values:
                     return None
                 self.values[key] = value
