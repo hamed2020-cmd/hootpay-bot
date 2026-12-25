@@ -48,6 +48,7 @@ class BoomPayCatalogScheduleTests(unittest.TestCase):
         self.assertEqual(args[0], "https://qstash-eu-central-1.upstash.io/v2/schedules/https://example.com/internal/boompay/qstash-worker")
         self.assertEqual(kwargs["headers"]["Upstash-Cron"], "0 */6 * * *")
         self.assertEqual(kwargs["headers"]["Upstash-Schedule-Id"], app.BOOMPAY_CATALOG_SCHEDULE_ID)
+        self.assertRegex(kwargs["headers"]["Upstash-Label"], r"^[A-Za-z0-9_-]+$")
         db_set.assert_called_once()
 
     def test_schedule_http_error_exposes_only_a_safe_normalized_diagnostic(self):
