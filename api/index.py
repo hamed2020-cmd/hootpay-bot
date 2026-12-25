@@ -5598,7 +5598,8 @@ def handle(upd):
         if not check_rate(uid): return
         remember_telegram_language(uid, m.get("from", {}))
         if text.startswith("/start"):
-            screen_send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>", bottom=True); clear_state(uid)
+            screen_send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>", bottom=True)
+            send(chat_id, localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة.")); clear_state(uid)
         elif not is_country_confirmed(uid):
             send_country_prompt(chat_id)
         elif text.startswith("/wipe"):
@@ -7024,7 +7025,6 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             + localize_telegram_payload(uid, "قسم متاح. اختار القسم اللي يناسبك.")
         )
         screen_send(chat_id, store_intro, kb)
-        send(chat_id, localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة."))
         return
     if text in ("💰 الرصيد","الرصيد"):
         u=get_user(uid); currency=get_user_currency(uid) or "غير محددة"
@@ -10647,7 +10647,8 @@ def handle(upd):
         remember_telegram_language(uid, m.get("from", {}))
         if text.startswith("/start"):
             ai_support.end_session(redis, uid)
-            screen_send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>", force_new=True); clear_state(uid)
+            screen_send(chat_id, "👋 أهلاً بيك في <b>Hoot Pay</b>", force_new=True)
+            send(chat_id, localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة.")); clear_state(uid)
         elif not is_country_confirmed(uid):
             send_country_prompt(chat_id)
         elif (text.strip().split() or [""])[0].split("@")[0] == "/follow":
@@ -12511,7 +12512,6 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             + localize_telegram_payload(uid, "قسم متاح. اختار القسم اللي يناسبك.")
         )
         screen_send(chat_id, store_intro, kb)
-        send(chat_id, localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة."))
         return
     if text in ("💰 الرصيد","الرصيد"):
         u=get_user(uid); currency=get_user_currency(uid) or "غير محددة"
