@@ -247,5 +247,40 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
         self.assertNotIn("🏪 BoomPay", labels)
 
 
+
+    def test_category_product_buttons_use_same_primary_style_as_categories_back_button(self):
+        snapshot = {"version": "v1", "products": [
+            {"provider_id": "p1", "name": "Apple Music 5 Months", "price_usd": "1.00",
+             "customer_price_egp": "60", "available": True}
+        ]}
+        with patch.object(bot, "get_boompay_category_overrides", return_value={}):
+            keyboard = bot.boompay_store_keyboard(snapshot, 0, "provider_apple_music")
+        product_button = next(row[0] for row in keyboard if row[0]["callback_data"].startswith("bp_item:"))
+        back_button = next(row[0] for row in keyboard if row[0]["callback_data"] == "menu_shop")
+        self.assertEqual(product_button.get("style"), "primary")
+        self.assertEqual(back_button.get("style"), "primary")
+
+    def test_all_products_keep_their_original_default_button_style(self):
+        snapshot = {"version": "v1", "products": [
+            {"provider_id": "p1", "name": "Apple Music 5 Months", "price_usd": "1.00",
+             "customer_price_egp": "60", "available": True}
+        ]}
+        keyboard = bot.boompay_store_keyboard(snapshot, 0)
+        product_button = next(row[0] for row in keyboard if row[0]["callback_data"].startswith("bp_item:"))
+        self.assertNotIn("style", product_button)
+
+    def test_provider_description_strips_html_and_decodes_nested_entities(self):
+        rendered = bot.boompay_provider_description_html(
+            "&amp;lt;b&amp;gt;Benefits&amp;lt;/b&amp;gt;&lt;blockquote&gt;Over 100 songs&lt;/blockquote&gt;"
+            "<br>Ad-free listening"
+        )
+        self.assertNotIn("<b>", rendered)
+        self.assertNotIn("</b>", rendered)
+        self.assertNotIn("<blockquote>", rendered)
+        self.assertIn("Benefits", rendered)
+        self.assertIn("Over 100 songs", rendered)
+        self.assertIn("Ad-free listening", rendered)
+        self.assertIn("\\n", rendered)
+
 if __name__ == "__main__":
     unittest.main()
