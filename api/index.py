@@ -4912,7 +4912,10 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None
         status = "🟢" if item.get("available") is True else "🔴"
         stock = item.get("stock")
         stock_label = f" ({stock})" if stock is not None else ""
-        kb.append([{"text":f"{status} 📦 {localize_boompay_content(viewer_uid, provider_product_name(item) or 'Product name unavailable', is_title=True)} — {boompay_display_price(item, viewer_uid, viewer_currency, fx_quote)}{stock_label}",
+        product_name, product_emoji = boompay_product_display(item)
+        title = localize_boompay_content(viewer_uid, product_name, is_title=True)
+        prefix = f"{product_emoji} " if product_emoji else ""
+        kb.append([{"text":f"{status} {prefix}{title} — {boompay_display_price(item, viewer_uid, viewer_currency, fx_quote)}{stock_label}",
                     "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}"}])
     navigation = []
     if page > 0:
@@ -5619,7 +5622,7 @@ def admin_panel(chat_id, message_id=None):
     ])
 
 def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
-    admin_prefixes = ("admin_","adisp_release:","adisp_refund:","adisp_view:","aescrow_view:","aescrow_retry:","account_edit:","account_delete_confirm:","account_delete:","bp_admin_","bp_admin_done:","bp_admin_no:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
+    admin_prefixes = ("admin_","adisp_release:","adisp_refund:","adisp_view:","aescrow_view:","aescrow_retry:","account_edit:","account_delete_confirm:","account_delete:","bp_admin_","bp_admin_done:","bp_admin_no:","bp_product_edit:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
     if data.startswith(admin_prefixes) and not is_admin(uid):
         edit(chat_id, msg_id, "❌ انت مش أدمن.")
         return
@@ -6037,6 +6040,34 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
              f"🛍 <b>{localize_telegram_payload(uid, 'المتجر')}</b>\n{localize_telegram_payload(uid, 'عدد المنتجات المتاحة:')} {len(products)}\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}",
              boompay_store_keyboard(snapshot, page, viewer_uid=uid))
 
+    elif data.startswith("bp_product_edit:"):
+        if not _private_admin_chat(uid, chat_id, chat_type):
+            edit(chat_id, msg_id, "🔒 تعديل بيانات المنتجات متاح للأدمن في المحادثة الخاصة فقط.")
+            return
+        parts = data.split(":")
+        try:
+            index = int(parts[1])
+        except (IndexError, TypeError, ValueError):
+            index = -1
+        version = parts[2] if len(parts) > 2 else ""
+        snapshot = get_boompay_catalog()
+        products = snapshot.get("products", []) if snapshot else []
+        if not snapshot or version != str(snapshot.get("version", "")) or index < 0 or index >= len(products):
+            edit(chat_id, msg_id, "⚠️ الكتالوج تغير. افتح المنتج مرة أخرى.")
+            return
+        provider_id = str(products[index].get("provider_id") or "")
+        if not provider_id:
+            edit(chat_id, msg_id, "⚠️ لا يوجد معرّف ثابت للمنتج؛ لم يتم حفظ التعديل.")
+            return
+        current_name, current_emoji = boompay_product_display(products[index])
+        save_state(uid, {"step":"boompay_product_display_name","provider_id":provider_id,
+                         "catalog_version":version,"product_index":index,"current_emoji":current_emoji})
+        edit(chat_id, msg_id, "✏️ <b>تعديل اسم المنتج</b>\n\nالاسم الحالي: " + esc(current_name) +
+             "\nابعت الاسم الجديد كما تريد ظهوره في القائمة والصفحة الداخلية.",
+             [[{"text":"❌ إلغاء","callback_data":"bp_product_edit_cancel","style":"danger"}]])
+    elif data == "bp_product_edit_cancel":
+        clear_state(uid)
+        edit(chat_id, msg_id, "تم إلغاء تعديل المنتج.", [[{"text":"⬅ رجوع","callback_data":"menu_shop","style":"primary"}]])
     elif data.startswith("bp_item:"):
         snapshot=get_boompay_catalog()
         products=snapshot.get("products",[]) if snapshot else []
@@ -6057,7 +6088,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         stock_text = localize_telegram_payload(uid, "غير محدد") if stock is None else str(stock)
         status_text = localize_telegram_payload(uid, "متاح الآن" if item.get("available") is True else "غير متاح حاليًا")
         detail_lines = [
-            f"💎 <b>{esc(localize_boompay_content(uid, provider_product_name(item) or 'Product name unavailable', is_title=True))}</b>",
+            f"💎 <b>{esc(localize_boompay_content(uid, (f'{boompay_product_display(item)[1]} ' if boompay_product_display(item)[1] else '') + boompay_product_display(item)[0], is_title=True))}</b>",
             "━━━━━━━━━━━━━━━━━━",
             f"💵 {localize_telegram_payload(uid, 'السعر:')} <b>{esc(display_price)}</b>",
         ]
@@ -6074,7 +6105,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         # Provider text is translated per Telegram language before it is displayed.
         description = item.get("description")
         if isinstance(description, str) and description.strip():
-            detail_lines.extend([f"📝 <b>{localize_telegram_payload(uid, 'الوصف')}</b>", esc(localize_boompay_content(uid, description))])
+            detail_lines.extend([f"📝 <b>{localize_telegram_payload(uid, 'الوصف')}</b>", boompay_provider_description_html(localize_boompay_content(uid, description))])
         detail_sections = [
             ("instructions", "📌 تعليمات الحصول على 2FA OTP"),
             ("delivery_instructions", "📦 تعليمات التسليم"),
@@ -6087,7 +6118,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         for field, heading in detail_sections:
             value = item.get(field)
             if isinstance(value, str) and value.strip() and value not in shown_text:
-                detail_lines.extend(["", f"<b>{heading}</b>", esc(localize_boompay_content(uid, value))])
+                detail_lines.extend(["", f"<b>{heading}</b>", boompay_provider_description_html(localize_boompay_content(uid, value))])
                 shown_text.add(value)
 
         detail_lines.extend([
@@ -9649,7 +9680,10 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None
         status = "🟢" if item.get("available") is True else "🔴"
         stock = item.get("stock")
         stock_label = f" ({stock})" if stock is not None else ""
-        kb.append([{"text":f"{status} 📦 {localize_boompay_content(viewer_uid, provider_product_name(item) or 'Product name unavailable', is_title=True)} — {boompay_display_price(item, viewer_uid, viewer_currency, fx_quote)}{stock_label}",
+        product_name, product_emoji = boompay_product_display(item)
+        title = localize_boompay_content(viewer_uid, product_name, is_title=True)
+        prefix = f"{product_emoji} " if product_emoji else ""
+        kb.append([{"text":f"{status} {prefix}{title} — {boompay_display_price(item, viewer_uid, viewer_currency, fx_quote)}{stock_label}",
                     "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}"}])
     navigation = []
     if page > 0:
@@ -10690,7 +10724,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         return
     if ai_support.session_active(redis, uid):
         ai_support.end_session(redis, uid)
-    admin_prefixes = ("admin_","mrestock:","mrestock_confirm:","mrestock_status:","bp_restock:","bp_restock_confirm:","adisp_release:","adisp_refund:","adisp_view:","aescrow_view:","aescrow_retry:","account_edit:","account_delete_confirm:","account_delete:","bp_admin_","bp_admin_done:","bp_admin_no:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
+    admin_prefixes = ("admin_","mrestock:","mrestock_confirm:","mrestock_status:","bp_restock:","bp_restock_confirm:","adisp_release:","adisp_refund:","adisp_view:","aescrow_view:","aescrow_retry:","account_edit:","account_delete_confirm:","account_delete:","bp_admin_","bp_admin_done:","bp_admin_no:","bp_product_edit:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
     if data.startswith(admin_prefixes) and not is_admin(uid):
         edit(chat_id, msg_id, "❌ انت مش أدمن.")
         return
@@ -11110,6 +11144,34 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
              f"🛍 <b>{localize_telegram_payload(uid, 'المتجر')}</b>\n{localize_telegram_payload(uid, 'عدد المنتجات المتاحة:')} {len(products)}\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}",
              boompay_store_keyboard(snapshot, page, viewer_uid=uid))
 
+    elif data.startswith("bp_product_edit:"):
+        if not _private_admin_chat(uid, chat_id, chat_type):
+            edit(chat_id, msg_id, "🔒 تعديل بيانات المنتجات متاح للأدمن في المحادثة الخاصة فقط.")
+            return
+        parts = data.split(":")
+        try:
+            index = int(parts[1])
+        except (IndexError, TypeError, ValueError):
+            index = -1
+        version = parts[2] if len(parts) > 2 else ""
+        snapshot = get_boompay_catalog()
+        products = snapshot.get("products", []) if snapshot else []
+        if not snapshot or version != str(snapshot.get("version", "")) or index < 0 or index >= len(products):
+            edit(chat_id, msg_id, "⚠️ الكتالوج تغير. افتح المنتج مرة أخرى.")
+            return
+        provider_id = str(products[index].get("provider_id") or "")
+        if not provider_id:
+            edit(chat_id, msg_id, "⚠️ لا يوجد معرّف ثابت للمنتج؛ لم يتم حفظ التعديل.")
+            return
+        current_name, current_emoji = boompay_product_display(products[index])
+        save_state(uid, {"step":"boompay_product_display_name","provider_id":provider_id,
+                         "catalog_version":version,"product_index":index,"current_emoji":current_emoji})
+        edit(chat_id, msg_id, "✏️ <b>تعديل اسم المنتج</b>\n\nالاسم الحالي: " + esc(current_name) +
+             "\nابعت الاسم الجديد كما تريد ظهوره في القائمة والصفحة الداخلية.",
+             [[{"text":"❌ إلغاء","callback_data":"bp_product_edit_cancel","style":"danger"}]])
+    elif data == "bp_product_edit_cancel":
+        clear_state(uid)
+        edit(chat_id, msg_id, "تم إلغاء تعديل المنتج.", [[{"text":"⬅ رجوع","callback_data":"menu_shop","style":"primary"}]])
     elif data.startswith("bp_item:"):
         snapshot=get_boompay_catalog()
         products=snapshot.get("products",[]) if snapshot else []
@@ -11130,7 +11192,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         status_text = localize_telegram_payload(uid, "متاح الآن" if item.get("available") is True else "غير متاح حاليًا")
         display_price = boompay_display_price(item, uid)
         detail_lines = [
-            f"💎 <b>{esc(localize_boompay_content(uid, provider_product_name(item) or 'Product name unavailable', is_title=True))}</b>",
+            f"💎 <b>{esc(localize_boompay_content(uid, (f'{boompay_product_display(item)[1]} ' if boompay_product_display(item)[1] else '') + boompay_product_display(item)[0], is_title=True))}</b>",
             "━━━━━━━━━━━━━━━━━━",
             f"💵 {localize_telegram_payload(uid, 'السعر:')} <b>{esc(display_price)}</b>",
         ]
@@ -11147,7 +11209,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         # Provider text is translated per Telegram language before it is displayed.
         description = item.get("description")
         if isinstance(description, str) and description.strip():
-            detail_lines.extend([f"📝 <b>{localize_telegram_payload(uid, 'الوصف')}</b>", esc(localize_boompay_content(uid, description))])
+            detail_lines.extend([f"📝 <b>{localize_telegram_payload(uid, 'الوصف')}</b>", boompay_provider_description_html(localize_boompay_content(uid, description))])
         detail_sections = [
             ("instructions", "📌 تعليمات الحصول على 2FA OTP"),
             ("delivery_instructions", "📦 تعليمات التسليم"),
@@ -11160,7 +11222,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         for field, heading in detail_sections:
             value = item.get(field)
             if isinstance(value, str) and value.strip() and value not in shown_text:
-                detail_lines.extend(["", f"<b>{heading}</b>", esc(localize_boompay_content(uid, value))])
+                detail_lines.extend(["", f"<b>{heading}</b>", boompay_provider_description_html(localize_boompay_content(uid, value))])
                 shown_text.add(value)
 
         detail_lines.extend([
@@ -11179,6 +11241,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             [{"text": buy_label, "callback_data": f"bp_buy:{index}:{version}", "style": "success"}],
             [{"text": back_label, "callback_data": f"bp_cat_page:{page}:{version}:{category}" if category != "all" else "menu_shop", "style": "primary"}],
         ]
+        if is_admin(uid):
+            product_keyboard.append([{"text": "✏️ تعديل اسم وإيموجي المنتج", "callback_data": f"bp_product_edit:{index}:{version}", "style": "primary"}])
         if is_admin(uid) and item.get("available") is True:
             product_keyboard.append([{"text": "📣 إعلان المنتج متاح من جديد", "callback_data": f"bp_restock:{index}:{version}", "style": "primary"}])
         edit(chat_id, msg_id, "\n".join(detail_lines), product_keyboard)
@@ -12099,6 +12163,51 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         ai_support.start_session(sys.modules[__name__], uid, chat_id, chat_type)
         return
     pending_step = pending_state.get("step")
+    if pending_step in ("boompay_product_display_name", "boompay_product_display_emoji"):
+        if not _private_admin_chat(uid, chat_id, chat_type):
+            clear_state(uid)
+            screen_send(chat_id, "🔒 تعديل المنتجات متاح للأدمن في المحادثة الخاصة فقط.")
+            return
+        if not redis or REDIS_DOWN:
+            clear_state(uid)
+            screen_send(chat_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم حفظ أي تعديل.")
+            return
+        if text.strip().lower() in ("إلغاء", "الغاء", "/cancel"):
+            clear_state(uid)
+            screen_send(chat_id, "تم إلغاء تعديل المنتج.")
+            return
+        provider_id = str(pending_state.get("provider_id") or "")
+        version = str(pending_state.get("catalog_version") or "")
+        snapshot = get_boompay_catalog()
+        products = snapshot.get("products", []) if snapshot else []
+        if not provider_id or not snapshot or version != str(snapshot.get("version", "")) or not any(str(p.get("provider_id") or "") == provider_id for p in products):
+            clear_state(uid)
+            screen_send(chat_id, "⚠️ الكتالوج تغير أو المنتج لم يعد موجودًا. لم يتم حفظ أي تعديل.")
+            return
+        if pending_step == "boompay_product_display_name":
+            new_name = text.strip()
+            if not new_name or len(new_name) > 120 or any(ord(ch) < 32 for ch in new_name):
+                screen_send(chat_id, "❌ الاسم مطلوب وبحد أقصى 120 حرفًا. ابعت الاسم مرة أخرى.")
+                return
+            save_state(uid, {"step":"boompay_product_display_emoji","provider_id":provider_id,
+                             "catalog_version":version,"product_index":pending_state.get("product_index"),
+                             "new_name":new_name})
+            screen_send(chat_id, "🎨 ابعت الإيموجي الذي تريد ظهوره بجانب اسم المنتج. لو مش عايز إيموجي ابعت: -",
+                        [[{"text":"❌ إلغاء","callback_data":"bp_product_edit_cancel","style":"danger"}]])
+            return
+        new_emoji = "" if text.strip() in ("-", "بدون", "بدون إيموجي") else text.strip()
+        if len(new_emoji) > 16 or any(ch.isspace() for ch in new_emoji) or any(ord(ch) < 32 for ch in new_emoji):
+            screen_send(chat_id, "❌ ابعت إيموجي واحد أو رمزًا قصيرًا بدون مسافات، أو ابعت - لإزالة الإيموجي.")
+            return
+        overrides = get_boompay_product_display_overrides()
+        overrides[provider_id] = {"name":str(pending_state.get("new_name") or "")[:120],"emoji":new_emoji}
+        if not save_boompay_product_display_overrides(overrides):
+            screen_send(chat_id, "⚠️ تعذر حفظ الاسم والإيموجي. لم يتم تغيير المنتج.")
+            return
+        clear_state(uid)
+        screen_send(chat_id, "✅ تم حفظ اسم المنتج والإيموجي. سيظهر التعديل في قائمة المنتجات والصفحة الداخلية بعد فتح المتجر من جديد.",
+                    [[{"text":"🛍 فتح المتجر","callback_data":"menu_shop","style":"primary"}]])
+        return
     if pending_step in ("admin_notify_user_id", "admin_notify_message"):
         if text.strip().lower() in ("إلغاء", "الغاء", "/cancel"):
             clear_state(uid)
