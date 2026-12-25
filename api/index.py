@@ -3926,11 +3926,11 @@ def format_boompay_catalog_refresh_status():
                 else:
                     lines.append("❌ <code>" + stamp + "</code> — " + source_label
                                  + " — <code>" + esc(safe_text(item.get("error"), "unknown")[:80]) + "</code>")
-        return "\\n".join(lines)
+        return "\n".join(lines)
     except Exception as exc:
         # Optional refresh metadata must never prevent the provider settings screen from opening.
         print("BOOMPAY ADMIN REFRESH STATUS RENDER FAILED: " + type(exc).__name__)
-        return "🔄 <b>تحديث الدولار والكتالوج</b>\\n⚠️ تعذر قراءة سجل التحديث، لكن يمكنك استخدام إعدادات المزود بشكل طبيعي."
+        return "🔄 <b>تحديث الدولار والكتالوج</b>\n⚠️ تعذر قراءة سجل التحديث، لكن يمكنك استخدام إعدادات المزود بشكل طبيعي."
 
 def run_scheduled_boompay_catalog_refresh():
     """QStash entry point: refresh FX and the complete BoomPay catalog as one job."""
@@ -4999,10 +4999,10 @@ def normalize_telegram_payload(value, key=None):
     if isinstance(value, list):
         return [normalize_telegram_payload(item) for item in value]
     if isinstance(value, str) and key in {"text", "caption", "title", "description"}:
-        return (value.replace("\\\\n", "\n")
-                     .replace("\\n", "\n")
+        return (value.replace("\\\n", "\n")
+                     .replace("\n", "\n")
                      .replace("\\\\r", "\n")
-                     .replace("\\r\\n", "\n")
+                     .replace("\\r\n", "\n")
                      .replace("\\r", "\n"))
     return value
 
@@ -6866,7 +6866,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id,msg_id,"🔒 بيع الحسابات متاح في المحادثة الخاصة فقط."); return
         if account_credentials_fernet() is None:
             edit(chat_id,msg_id,"⚠️ تشفير بيانات الحساب غير مضبوط. لم نبدأ جمع بياناتك؛ تواصل مع الدعم."); return
-        save_state(uid, {"step":"sell_platform"}); edit(chat_id, msg_id, "💸 <b>بيع حساب تواصل اجتماعي</b>\\n\\n<b>1/6 - اختر منصة التواصل الاجتماعي بالإنجليزي:</b>\\nFacebook / Instagram / TikTok / Telegram / X (Twitter) / Snapchat / YouTube")
+        save_state(uid, {"step":"sell_platform"}); edit(chat_id, msg_id, "💸 <b>بيع حساب تواصل اجتماعي</b>\n\n<b>1/6 - اختر منصة التواصل الاجتماعي بالإنجليزي:</b>\nFacebook / Instagram / TikTok / Telegram / X (Twitter) / Snapchat / YouTube")
     elif data=="menu_withdraw":
         if not can_access_withdrawal(uid): edit(chat_id, msg_id, "🇪🇬 السحب متاح للمصريين فقط حسب إعدادات الإدارة الحالية."); return
         if get_user_currency(uid) != "EGP": edit(chat_id, msg_id, "🌍 زر السحب متاح حسب إعدادات الإدارة، لكن السحب بالدولار غير مدعوم حاليًا. وسائل السحب المتاحة حاليًا فودافون كاش واتصالات كاش بالجنيه المصري."); return
@@ -7076,7 +7076,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             send(chat_id,"🔒 بيع الحسابات متاح في المحادثة الخاصة فقط."); return
         if account_credentials_fernet() is None:
             send(chat_id,"⚠️ تشفير بيانات الحساب غير مضبوط. لم نبدأ جمع بياناتك؛ تواصل مع الدعم."); return
-        save_state(uid, {"step":"sell_platform"}); send(chat_id, "💸 <b>بيع حساب تواصل اجتماعي</b>\\n\\n<b>1/6 - اختر منصة التواصل الاجتماعي بالإنجليزي:</b>\\nFacebook / Instagram / TikTok / Telegram / X (Twitter) / Snapchat / YouTube"); return
+        save_state(uid, {"step":"sell_platform"}); send(chat_id, "💸 <b>بيع حساب تواصل اجتماعي</b>\n\n<b>1/6 - اختر منصة التواصل الاجتماعي بالإنجليزي:</b>\nFacebook / Instagram / TikTok / Telegram / X (Twitter) / Snapchat / YouTube"); return
     if text in ("🏧 سحب","سحب"):
         if not can_access_withdrawal(uid): send(chat_id, "🇪🇬 السحب متاح للمصريين فقط حسب إعدادات الإدارة الحالية."); return
         if get_user_currency(uid) != "EGP": send(chat_id, "🌍 زر السحب متاح حسب إعدادات الإدارة، لكن السحب بالدولار غير مدعوم حاليًا. وسائل السحب المتاحة حاليًا فودافون كاش واتصالات كاش بالجنيه المصري."); return
@@ -7525,8 +7525,8 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
     elif step=="sell_platform":
         found=normalize_social_sell_platform(text)
         if not found:
-            send(chat_id, "❌ البيع مخصص لحسابات التواصل الاجتماعي فقط.\\n\\nالمنصات المتاحة: Facebook / Instagram / TikTok / Telegram / X (Twitter) / Snapchat / YouTube / Twitch / Discord / Pinterest / LinkedIn / Reddit / Threads / WhatsApp\\n\\n<b>1/6 - اختر منصة التواصل الاجتماعي:</b>"); return
-        st["platform"]=found; st["step"]="sell_username"; save_state(uid, st); send(chat_id, "✅ تمام، الحساب هيتضاف لقسم " + esc(found) + ".\\n\\n<b>2/6 - اليوزر أو الإيميل؟</b>")
+            send(chat_id, "❌ البيع مخصص لحسابات التواصل الاجتماعي فقط.\n\nالمنصات المتاحة: Facebook / Instagram / TikTok / Telegram / X (Twitter) / Snapchat / YouTube / Twitch / Discord / Pinterest / LinkedIn / Reddit / Threads / WhatsApp\n\n<b>1/6 - اختر منصة التواصل الاجتماعي:</b>"); return
+        st["platform"]=found; st["step"]="sell_username"; save_state(uid, st); send(chat_id, "✅ تمام، الحساب هيتضاف لقسم " + esc(found) + ".\n\n<b>2/6 - اليوزر أو الإيميل؟</b>")
     elif step=="sell_username":
         username=text.strip()
         if not username:
@@ -12156,7 +12156,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id,msg_id,"🔒 بيع الحسابات متاح في المحادثة الخاصة فقط."); return
         if account_credentials_fernet() is None:
             edit(chat_id,msg_id,"⚠️ تشفير بيانات الحساب غير مضبوط. لم نبدأ جمع بياناتك؛ تواصل مع الدعم."); return
-        save_state(uid, {"step":"sell_platform"}); edit(chat_id, msg_id, "💸 <b>بيع حساب تواصل اجتماعي</b>\\n\\n<b>1/6 - اختر منصة التواصل الاجتماعي بالإنجليزي:</b>\\nFacebook / Instagram / TikTok / Telegram / X (Twitter) / Snapchat / YouTube")
+        save_state(uid, {"step":"sell_platform"}); edit(chat_id, msg_id, "💸 <b>بيع حساب تواصل اجتماعي</b>\n\n<b>1/6 - اختر منصة التواصل الاجتماعي بالإنجليزي:</b>\nFacebook / Instagram / TikTok / Telegram / X (Twitter) / Snapchat / YouTube")
     elif data=="menu_withdraw":
         if not can_access_withdrawal(uid): edit(chat_id, msg_id, "🇪🇬 السحب متاح للمصريين فقط حسب إعدادات الإدارة الحالية."); return
         if get_user_currency(uid) != "EGP": edit(chat_id, msg_id, "🌍 زر السحب متاح حسب إعدادات الإدارة، لكن السحب بالدولار غير مدعوم حاليًا. وسائل السحب المتاحة حاليًا فودافون كاش واتصالات كاش بالجنيه المصري."); return
