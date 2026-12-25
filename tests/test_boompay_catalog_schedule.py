@@ -70,7 +70,8 @@ class BoomPayCatalogScheduleTests(unittest.TestCase):
         with patch.object(app, "redis", fake_redis), \
              patch.object(app, "REDIS_DOWN", False), \
              patch.object(app, "refresh_boompay_catalog", return_value=snapshot) as refresh, \
-             patch.object(app, "record_boompay_catalog_refresh", return_value=True) as record:
+             patch.object(app, "record_boompay_catalog_refresh", return_value=True) as record, \
+             patch.object(app, "notify_admin") as notify:
             result = app.run_scheduled_boompay_catalog_refresh()
 
         self.assertTrue(result["ok"])
@@ -78,6 +79,42 @@ class BoomPayCatalogScheduleTests(unittest.TestCase):
         self.assertEqual(result["fx_rate"], "54.25")
         refresh.assert_called_once_with()
         record.assert_called_once_with(snapshot, source="scheduled")
+        notify.assert_called_once()
+        self.assertIn("boompay_catalog_refresh_success:", notify.call_args.kwargs["event_key"])
+        self.assertIsNone(fake_redis.get(app.BOOMPAY_CATALOG_REFRESH_LOCK_KEY))
+
+
+    def test_refresh_history_keeps_only_ten_entries_and_tracks_next_run(self):
+        saved = {}
+        with patch.object(app, "redis", FakeRedis()), \
+             patch.object(app, "REDIS_DOWN", False), \
+             patch.object(app, "db_get", return_value={"history": [{"at": i} for i in range(12)]}), \
+             patch.object(app, "db_set", side_effect=lambda key, value: saved.update(value)), \
+             patch.object(app.time, "time", return_value=1800000000):
+            result = app.record_boompay_catalog_refresh({
+                "updated_at": 1800000000, "fx_rate": "54.25",
+                "fx_date": "2026-12-25", "products": [{"id": "p1"}],
+            }, source="scheduled")
+        self.assertTrue(result)
+        self.assertEqual(len(saved["history"]), 10)
+        self.assertTrue(saved["history"][0]["ok"])
+        self.assertEqual(saved["history"][0]["products"], 1)
+        self.assertGreater(saved["next_run_at"], 1800000000)
+
+    def test_scheduled_refresh_failure_is_recorded_and_notifies_admin(self):
+        fake_redis = FakeRedis()
+        with patch.object(app, "redis", fake_redis), \
+             patch.object(app, "REDIS_DOWN", False), \
+             patch.object(app, "refresh_boompay_catalog", side_effect=app.BoomPayError("provider unavailable")), \
+             patch.object(app, "db_get", return_value={}), \
+             patch.object(app, "db_set") as db_set, \
+             patch.object(app, "notify_admin") as notify:
+            result = app.run_scheduled_boompay_catalog_refresh()
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "catalog_refresh_failed")
+        db_set.assert_called_once()
+        notify.assert_called_once()
+        self.assertIn("boompay_catalog_refresh_failure:", notify.call_args.kwargs["event_key"])
         self.assertIsNone(fake_redis.get(app.BOOMPAY_CATALOG_REFRESH_LOCK_KEY))
 
     def test_scheduled_refresh_fails_closed_when_another_refresh_holds_lock(self):
