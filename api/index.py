@@ -5574,9 +5574,29 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             [{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}],
         ])
     elif data=="admin_boompay_mode_auto":
-        # Never allow a UI/configuration toggle to activate a partially
-        # implemented provider submission path.
-        edit(chat_id, msg_id, "🔒 <b>التنفيذ التلقائي غير متاح حاليًا</b>\n\nالوضع الحالي: يدوي. لم يتم تغيير أي إعداد.\nلن يتم فتح التلقائي إلا بعد اكتمال واختبار إرسال الطلب بمفتاح ثابت، واستعادة حالات timeout، ومتابعة حالة المزود، وتسليم البيانات، والاسترجاع مرة واحدة.")
+        if not redis or REDIS_DOWN:
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم تغيير وضع التنفيذ."); return
+        if not load_boompay_api_key():
+            edit(chat_id, msg_id, "⚠️ أضف مفتاح BoomPay API واختبر الاتصال أولًا. لم يتم تفعيل الأوتوماتيك.")
+            return
+        if not _qstash_configuration_ready():
+            edit(chat_id, msg_id, "⚠️ إعدادات المتابعة QStash غير مكتملة. لم يتم تفعيل الأوتوماتيك حتى لا تتوقف الطلبات بعد إنشائها.")
+            return
+        if not save_boompay_fulfillment_mode("automatic"):
+            edit(chat_id, msg_id, "⚠️ تعذر حفظ وضع الأوتوماتيك. لم يتم تغيير الوضع.")
+            return
+        edit(chat_id, msg_id, "✅ <b>تم تفعيل الأوتوماتيك</b>\n\nالطلبات الجديدة تُرسل تلقائيًا بعد إنشائها. الطلبات التي تنتظر موافقتك في الوضع اليدوي لن تُرسل تلقائيًا بأثر رجعي.", [
+            [{"text":"🖐️ التحويل إلى اليدوي","callback_data":"admin_boompay_mode_manual","style":"primary"}],
+            [{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}],
+        ])
+    elif data=="admin_boompay_mode_manual":
+        if not save_boompay_fulfillment_mode("manual"):
+            edit(chat_id, msg_id, "⚠️ تعذر حفظ الوضع اليدوي. لم يتم تغيير الوضع.")
+            return
+        edit(chat_id, msg_id, "✅ <b>تم تفعيل الوضع اليدوي</b>\n\nالطلبات الجديدة ستنتظر موافقتك قبل إرسالها. أي طلب أُرسل بالفعل للمزود سيستمر تتبعه داخليًا حتى تنتهي تسويته.", [
+            [{"text":"⚡ التحويل إلى الأوتوماتيك","callback_data":"admin_boompay_mode_auto","style":"primary"}],
+            [{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}],
+        ])
     elif data=="admin_boompay_set":
         if chat_type != "private":
             edit(chat_id, msg_id, "⚠️ لأمان المفتاح، افتح البوت في محادثة خاصة مع الأدمن لإضافته."); return
@@ -10687,9 +10707,29 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             [{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}],
         ])
     elif data=="admin_boompay_mode_auto":
-        # Never allow a UI/configuration toggle to activate a partially
-        # implemented provider submission path.
-        edit(chat_id, msg_id, "🔒 <b>التنفيذ التلقائي غير متاح حاليًا</b>\n\nالوضع الحالي: يدوي. لم يتم تغيير أي إعداد.\nلن يتم فتح التلقائي إلا بعد اكتمال واختبار إرسال الطلب بمفتاح ثابت، واستعادة حالات timeout، ومتابعة حالة المزود، وتسليم البيانات، والاسترجاع مرة واحدة.")
+        if not redis or REDIS_DOWN:
+            edit(chat_id, msg_id, "⚠️ قاعدة البيانات غير متاحة. لم يتم تغيير وضع التنفيذ."); return
+        if not load_boompay_api_key():
+            edit(chat_id, msg_id, "⚠️ أضف مفتاح BoomPay API واختبر الاتصال أولًا. لم يتم تفعيل الأوتوماتيك.")
+            return
+        if not _qstash_configuration_ready():
+            edit(chat_id, msg_id, "⚠️ إعدادات المتابعة QStash غير مكتملة. لم يتم تفعيل الأوتوماتيك حتى لا تتوقف الطلبات بعد إنشائها.")
+            return
+        if not save_boompay_fulfillment_mode("automatic"):
+            edit(chat_id, msg_id, "⚠️ تعذر حفظ وضع الأوتوماتيك. لم يتم تغيير الوضع.")
+            return
+        edit(chat_id, msg_id, "✅ <b>تم تفعيل الأوتوماتيك</b>\n\nالطلبات الجديدة تُرسل تلقائيًا بعد إنشائها. الطلبات التي تنتظر موافقتك في الوضع اليدوي لن تُرسل تلقائيًا بأثر رجعي.", [
+            [{"text":"🖐️ التحويل إلى اليدوي","callback_data":"admin_boompay_mode_manual","style":"primary"}],
+            [{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}],
+        ])
+    elif data=="admin_boompay_mode_manual":
+        if not save_boompay_fulfillment_mode("manual"):
+            edit(chat_id, msg_id, "⚠️ تعذر حفظ الوضع اليدوي. لم يتم تغيير الوضع.")
+            return
+        edit(chat_id, msg_id, "✅ <b>تم تفعيل الوضع اليدوي</b>\n\nالطلبات الجديدة ستنتظر موافقتك قبل إرسالها. أي طلب أُرسل بالفعل للمزود سيستمر تتبعه داخليًا حتى تنتهي تسويته.", [
+            [{"text":"⚡ التحويل إلى الأوتوماتيك","callback_data":"admin_boompay_mode_auto","style":"primary"}],
+            [{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}],
+        ])
     elif data=="admin_boompay_set":
         if chat_type != "private":
             edit(chat_id, msg_id, "⚠️ لأمان المفتاح، افتح البوت في محادثة خاصة مع الأدمن لإضافته."); return
