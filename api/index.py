@@ -5359,7 +5359,7 @@ def boompay_admin_order_status_label(order):
         if status in ("FAILED", "CANCELLED"):
             return "فشل لدى المزود — استرداد آمن متاح"
         return "حالة المزود: " + (status or "مقبول")
-    return "بانتظار التنفيذ اليدوي"
+    return "في انتظار الإرسال التلقائي" if order.get("fulfillment_mode") == "automatic" else "بانتظار موافقة الإدارة"
 
 
 def admin_panel(chat_id, message_id=None):
@@ -5640,16 +5640,16 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             state = str(order.get("provider_submission_state") or "not_submitted").strip().lower()
             can_complete, can_reject = boompay_admin_order_actions(order)
             label=f"{name} — {format_currency_amount(order.get('price',0),order.get('price_currency','EGP'))} — {order.get('uid','')}"
-            if state == "not_submitted":
+            if state == "not_submitted" and order.get("fulfillment_mode") == "admin_approval":
                 kb.append([{"text":"✅ موافقة وإرسال الطلب: "+label[:30],"callback_data":"bp_admin_approve:"+oid}])
                 kb.append([{"text":"❌ رفض واسترجاع: "+oid,"callback_data":"bp_admin_no:"+oid}])
-            elif can_reject:
+            elif state != "not_submitted" and can_reject:
                 kb.append([{"text":"❌ رفض واسترجاع: "+oid,"callback_data":"bp_admin_no:"+oid}])
         kb.append([{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}])
         body = (
             "📦 <b>طلبات BoomPay المعلقة</b>\n\n"
             + "\n".join(status_lines)
-            + "\n\nزر «موافقة وإرسال الطلب» يرسل الطلب تلقائيًا بعد موافقتك. لا تكرر الموافقة إذا كانت نتيجة الإرسال غير مؤكدة."
+            + "\n\nطلبات الوضع اليدوي تحتاج موافقتك. طلبات الأوتوماتيك تُرسل تلقائيًا. لا تكرر الموافقة إذا كانت نتيجة الإرسال غير مؤكدة."
         )
         edit(chat_id,msg_id,body,kb)
     elif data.startswith("bp_admin_approve:"):
@@ -10419,7 +10419,7 @@ def boompay_admin_order_status_label(order):
         if status in ("FAILED", "CANCELLED"):
             return "فشل لدى المزود — استرداد آمن متاح"
         return "حالة المزود: " + (status or "مقبول")
-    return "بانتظار التنفيذ اليدوي"
+    return "في انتظار الإرسال التلقائي" if order.get("fulfillment_mode") == "automatic" else "بانتظار موافقة الإدارة"
 
 
 def get_user_statistics():
@@ -10773,16 +10773,16 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             state = str(order.get("provider_submission_state") or "not_submitted").strip().lower()
             can_complete, can_reject = boompay_admin_order_actions(order)
             label=f"{name} — {format_currency_amount(order.get('price',0),order.get('price_currency','EGP'))} — {order.get('uid','')}"
-            if state == "not_submitted":
+            if state == "not_submitted" and order.get("fulfillment_mode") == "admin_approval":
                 kb.append([{"text":"✅ موافقة وإرسال الطلب: "+label[:30],"callback_data":"bp_admin_approve:"+oid}])
                 kb.append([{"text":"❌ رفض واسترجاع: "+oid,"callback_data":"bp_admin_no:"+oid}])
-            elif can_reject:
+            elif state != "not_submitted" and can_reject:
                 kb.append([{"text":"❌ رفض واسترجاع: "+oid,"callback_data":"bp_admin_no:"+oid}])
         kb.append([{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}])
         body = (
             "📦 <b>طلبات BoomPay المعلقة</b>\n\n"
             + "\n".join(status_lines)
-            + "\n\nزر «موافقة وإرسال الطلب» يرسل الطلب تلقائيًا بعد موافقتك. لا تكرر الموافقة إذا كانت نتيجة الإرسال غير مؤكدة."
+            + "\n\nطلبات الوضع اليدوي تحتاج موافقتك. طلبات الأوتوماتيك تُرسل تلقائيًا. لا تكرر الموافقة إذا كانت نتيجة الإرسال غير مؤكدة."
         )
         edit(chat_id,msg_id,body,kb)
     elif data.startswith("bp_admin_approve:"):
