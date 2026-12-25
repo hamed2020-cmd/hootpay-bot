@@ -3610,18 +3610,29 @@ def boompay_catalog_metadata_diagnostic(payload):
     """Build an admin-only, read-only report of provider-supplied product metadata."""
     products = extract_product_list(payload)
     fields = ("duration", "warranty", "stock", "description")
+    category_fields = (
+        "category", "category_name", "category_id", "categoryId",
+        "category_slug", "category_path", "service_category",
+        "service_category_id", "service_category_name",
+    )
     counts = {field: sum(1 for item in products if item.get(field) is not None and item.get(field) != "")
-              for field in fields}
+              for field in fields + category_fields}
     lines = [
         "📋 <b>فحص بيانات الكتالوج القادمة من API</b>",
         f"إجمالي المنتجات المستلمة: <b>{len(products)}</b>",
-        "الحقول الموجودة على مستوى الكتالوج: " + " | ".join(
+        "حقول المنتج والوصف: " + " | ".join(
             f"{field}: {counts[field]}" for field in fields
+        ),
+        "حقول الأقسام الخام: " + " | ".join(
+            f"{field}: {counts[field]}" for field in category_fields
         ),
     ]
     matches = [
         item for item in products
-        if "elevenlabs" in str(item.get("name") or item.get("title") or "").lower()
+        if "canva" in str(item.get("name") or item.get("title") or item.get("product_name") or "").casefold()
+    ] or [
+        item for item in products
+        if "elevenlabs" in str(item.get("name") or item.get("title") or "").casefold()
     ]
     if not matches:
         lines.extend(["", "⚠️ لم يتم العثور على منتج ElevenLabs في رد API الحالي."])
@@ -3630,6 +3641,11 @@ def boompay_catalog_metadata_diagnostic(payload):
         name = str(item.get("name") or item.get("title") or "بدون اسم")[:120]
         product_id = str(item.get("id") or item.get("product_id") or "غير موجود")[:80]
         lines.extend(["", f"💎 <b>{esc(name)}</b>", f"ID: <code>{esc(product_id)}</code>"])
+        for field in category_fields:
+            value = item.get(field)
+            if value is not None and value != "":
+                rendered = json.dumps(value, ensure_ascii=False, default=str) if isinstance(value, (dict, list)) else str(value)
+                lines.append(f"{field}: <code>{esc(rendered[:220])}</code>")
         for field in ("duration", "warranty", "stock"):
             value = item.get(field)
             shown = "غير موجود في رد API" if value is None or value == "" else str(value)[:180]
@@ -4877,15 +4893,26 @@ def provider_product_name(item):
 
 
 def provider_category_name(item):
-    # Category IDs are identifiers, not labels. Only use human-readable fields.
-    for value in (item.get("category_name"), item.get("category")):
+    # Read the provider's explicit category metadata, including nested objects.
+    # IDs are retained separately for diagnostics/mapping and are never labels.
+    fields = (
+        "category_name", "service_category_name", "category",
+        "service_category", "category_path", "category_slug",
+    )
+    for field in fields:
+        value = item.get(field)
         if isinstance(value, dict):
-            value = value.get("name") or value.get("title") or value.get("label")
-        if isinstance(value, str) and value.strip() and len(value.strip()) <= 80:
-            value = value.strip()
-            if is_opaque_provider_identifier(value):
-                continue
-            return value
+            for nested in ("name", "title", "label", "category_name", "display_name"):
+                candidate = value.get(nested)
+                if isinstance(candidate, str) and candidate.strip() and len(candidate.strip()) <= 100:
+                    candidate = candidate.strip()
+                    if not is_opaque_provider_identifier(candidate):
+                        return candidate
+            continue
+        if isinstance(value, str) and value.strip() and len(value.strip()) <= 100:
+            candidate = value.strip()
+            if not is_opaque_provider_identifier(candidate):
+                return candidate
     return None
 
 def provider_category_key(name):
@@ -9735,15 +9762,26 @@ def provider_product_name(item):
 
 
 def provider_category_name(item):
-    # Category IDs are identifiers, not labels. Only use human-readable fields.
-    for value in (item.get("category_name"), item.get("category")):
+    # Read the provider's explicit category metadata, including nested objects.
+    # IDs are retained separately for diagnostics/mapping and are never labels.
+    fields = (
+        "category_name", "service_category_name", "category",
+        "service_category", "category_path", "category_slug",
+    )
+    for field in fields:
+        value = item.get(field)
         if isinstance(value, dict):
-            value = value.get("name") or value.get("title") or value.get("label")
-        if isinstance(value, str) and value.strip() and len(value.strip()) <= 80:
-            value = value.strip()
-            if is_opaque_provider_identifier(value):
-                continue
-            return value
+            for nested in ("name", "title", "label", "category_name", "display_name"):
+                candidate = value.get(nested)
+                if isinstance(candidate, str) and candidate.strip() and len(candidate.strip()) <= 100:
+                    candidate = candidate.strip()
+                    if not is_opaque_provider_identifier(candidate):
+                        return candidate
+            continue
+        if isinstance(value, str) and value.strip() and len(value.strip()) <= 100:
+            candidate = value.strip()
+            if not is_opaque_provider_identifier(candidate):
+                return candidate
     return None
 
 def provider_category_key(name):
