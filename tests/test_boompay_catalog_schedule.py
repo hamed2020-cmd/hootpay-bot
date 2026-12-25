@@ -221,7 +221,7 @@ class BoomPayCatalogScheduleTests(unittest.TestCase):
         with patch.object(app, "boompay_display_price", return_value="275.00 ج.م"):
             keyboard = app.boompay_store_keyboard(snapshot, category="provider_elevenlabs")
         self.assertNotIn("style", keyboard[0][0])
-        self.assertNotIn("style", keyboard[-1][0])
+        self.assertEqual(keyboard[-1][0]["style"], "primary")
 
     def test_category_keyboard_buttons_use_primary_style(self):
         snapshot = {"updated_at": int(app.time.time()), "products": [
