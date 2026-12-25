@@ -4730,54 +4730,28 @@ def is_opaque_provider_identifier(value):
 
 
 def boompay_service_details(item):
-    """Extract the storefront service from a product title; English takes priority."""
+    """Derive a category title only from the product title; never use a hardcoded brand catalog."""
     raw = provider_product_name(item) or ""
     raw = re.sub(r"\s+", " ", normalize_provider_service_text(raw)).strip()
     if not raw or is_opaque_provider_identifier(raw):
         return "خدمات أخرى", "📦"
-    aliases = [
-        ("ElevenLabs", "🔊", ("elevenlabs", "eleven labs")),
-        ("Envato Elements", "🧩", ("envato elements",)),
-        ("Prime Video", "🎬", ("prime video",)),
-        ("Crunchyroll", "🍿", ("crunchyroll",)),
-        ("Microsoft", "🪟", ("microsoft 365", "office 365", "microsoft")),
-        ("Google", "🌐", ("google workspace", "google one", "google")),
-        ("ChatGPT", "🤖", ("chatgpt", "chat gpt")),
-        ("Gemini", "✨", ("gemini",)), ("Claude", "🧠", ("claude",)),
-        ("Grok", "🚀", ("grok",)), ("Manus", "🧩", ("manus",)),
-        ("Gamma", "📊", ("gamma",)), ("Grammarly", "✍️", ("grammarly",)),
-        ("Turnitin", "🎓", ("turnitin",)), ("Muse AI", "🎨", ("muse ai",)),
-        ("Kling AI", "🎥", ("kling ai", "kling")), ("Suno", "🎵", ("suno",)),
-        ("Cursor", "⌨️", ("cursor",)), ("Lovable", "💜", ("lovable",)),
-        ("Replit", "💻", ("replit",)), ("Warp", "⚡", ("warp",)),
-        ("JetBrains", "🧰", ("jetbrains", "jet brains")),
-        ("API Token", "🔑", ("api token", "api key")), ("N8N", "🔗", ("n8n",)),
-        ("Miro", "🗂️", ("miro",)), ("Railway", "🚂", ("railway",)),
-        ("LinkedIn", "💼", ("linkedin", "linked in")),
-        ("Hotmail", "📧", ("hotmail", "outlook")), ("Udemy", "📚", ("udemy",)),
-        ("Coursera", "🎓", ("coursera",)), ("Picsart", "🎨", ("picsart",)),
-        ("Canva", "🎨", ("canva",)), ("Figma", "🎨", ("figma",)),
-        ("Adobe", "🅰️", ("adobe", "photoshop", "illustrator")),
-        ("Freepik", "🖼️", ("freepik",)), ("Envato", "🧩", ("envato",)),
-        ("Midjourney", "🖌️", ("midjourney",)), ("Perplexity", "🔎", ("perplexity",)),
-        ("Copilot", "🤖", ("copilot",)), ("GitHub", "🐙", ("github",)),
-        ("Notion", "📝", ("notion",)), ("Zoom", "📹", ("zoom",)),
-        ("CapCut", "🎬", ("capcut",)), ("Runway", "🎞️", ("runway",)),
-        ("Veo", "🎥", ("veo",)), ("InVideo", "🎬", ("invideo",)),
-        ("Spotify", "🎧", ("spotify",)),
-        ("VPN", "🔐", ("vpn", "surfshark", "nordvpn", "expressvpn", "cyberghost")),
-    ]
-    low = raw.casefold()
-    for label, emoji, terms in aliases:
-        if any(re.search(r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])", low) for term in terms):
-            return label, emoji
-    english = re.search(r"[A-Za-z][A-Za-z0-9.+#_-]*(?:\s+[A-Za-z][A-Za-z0-9.+#_-]*)?", raw)
-    if english:
-        label = english.group(0).strip(" ._-")
-        if label:
-            return " ".join(label.split()[:2]), "📦"
-    cleaned = re.sub(r"^(?:حساب|اشتراك|كود|بطاقة|تفعيل|منتج)\s+", "", raw).strip()
-    words = cleaned.split()
+    english_words = re.findall(r"[A-Za-z][A-Za-z0-9.+#_-]*", raw)
+    ignored = {
+        "pro", "premium", "basic", "plus", "standard", "team", "business",
+        "personal", "monthly", "month", "months", "year", "years", "day",
+        "days", "week", "weeks", "hour", "hours", "lifetime", "subscription",
+        "subscribe", "account", "shared", "private", "new", "old", "with",
+        "without", "full", "access", "activation", "code", "key", "api",
+        "credits", "credit", "token", "tokens", "license", "licence",
+        "fw", "warranty",
+    }
+    if english_words:
+        selected = [english_words[0]]
+        if len(english_words) > 1 and english_words[1].casefold() not in ignored and not english_words[1].isdigit():
+            selected.append(english_words[1])
+        return " ".join(selected), "📦"
+    cleaned = re.sub(r"^(?:حساب|اشتراك|كود|بطاقة|تفعيل|منتج|خدمة|خدمات)\s+", "", raw).strip()
+    words = [word for word in cleaned.split() if not re.fullmatch(r"[\d٠-٩]+", word)]
     return (" ".join(words[:2]) if words else "خدمات أخرى"), "📦"
 
 def provider_product_name(item):
@@ -5996,8 +5970,9 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         page_count = max(1, (count + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
         edit(chat_id, msg_id,
-             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} 1 / {page_count}\n\n💫 استخدم القائمة بالأسفل للتنقل بسهولة.",
+             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} 1 / {page_count}",
              boompay_store_keyboard(snapshot, 0, category, uid))
+        tg("sendMessage", {"chat_id":chat_id,"text":localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة."),"parse_mode":"HTML"})
     elif data.startswith("bp_page:"):
         snapshot = get_boompay_catalog()
         products = snapshot.get("products", []) if snapshot else []
@@ -6633,7 +6608,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             keyboard = [[{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}]] if is_admin(uid) else []
             edit(chat_id, msg_id, message, keyboard or None)
             return
-        edit(chat_id, msg_id, "🛍 <b>دليل المتجر</b>\nاختر القسم المناسب لك.\n\n" + localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة."), kb)
+        edit(chat_id, msg_id, "🛍 <b>دليل المتجر</b>\nاختر القسم المناسب لك.", kb)
+        tg("sendMessage", {"chat_id":chat_id,"text":localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة."),"parse_mode":"HTML"})
     elif data.startswith("cat:"):
         cat=data[4:]; kb=[]
         for p in [x for x in get_products() if x["cat"]==cat]:
@@ -11062,8 +11038,9 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         page_count = max(1, (count + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
         edit(chat_id, msg_id,
-             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} 1 / {page_count}\n\n💫 استخدم القائمة بالأسفل للتنقل بسهولة.",
+             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} 1 / {page_count}",
              boompay_store_keyboard(snapshot, 0, category, uid))
+        tg("sendMessage", {"chat_id":chat_id,"text":localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة."),"parse_mode":"HTML"})
     elif data.startswith("bp_page:"):
         snapshot = get_boompay_catalog()
         products = snapshot.get("products", []) if snapshot else []
@@ -11773,7 +11750,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             keyboard = [[{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}]] if is_admin(uid) else []
             edit(chat_id, msg_id, message, keyboard or None)
             return
-        edit(chat_id, msg_id, "🛍 <b>دليل المتجر</b>\nاختر القسم المناسب لك.\n\n💫 استخدم القائمة بالأسفل للتنقل بسهولة.", kb)
+        edit(chat_id, msg_id, "🛍 <b>دليل المتجر</b>\nاختر القسم المناسب لك.", kb)
+        tg("sendMessage", {"chat_id":chat_id,"text":localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة."),"parse_mode":"HTML"})
     elif data.startswith("cat:"):
         cat=data[4:]; kb=[]
         for p in [x for x in get_products() if x["cat"]==cat]:
