@@ -4900,7 +4900,9 @@ def boompay_category_labels(snapshot, overrides=None):
     products = snapshot.get("products", []) if snapshot else []
     for item in products:
         key = classify_boompay_product(item)
-        label, emoji = boompay_service_details(item)
+        inferred_label, emoji = boompay_service_details(item)
+        label = provider_category_name(item) or inferred_label
+        label = re.sub(r"【entity-[^¦】]+¦canonical_name=([^】]+)】", r"\1", str(label)).strip()
         labels.setdefault(key, (emoji + " " if emoji else "") + label)
     return labels
 
@@ -4918,6 +4920,11 @@ def save_boompay_category_overrides(value):
         return False
 
 def classify_boompay_product(item):
+    # Prefer the provider's explicit category metadata; deriving from the product
+    # title is only a fallback when BoomPay does not send a readable category.
+    provider_category = provider_category_name(item)
+    if provider_category:
+        return provider_category_key(provider_category)
     provider_id = str(item.get("provider_id") or "")
     custom = get_boompay_product_display_overrides().get(provider_id, {}) if provider_id else {}
     has_custom_name = isinstance(custom, dict) and bool(str(custom.get("name") or "").strip())
@@ -9767,7 +9774,10 @@ def boompay_category_labels(snapshot, overrides=None):
     deleted_categories = set(display_overrides.get("__deleted__", []))
     for item in products:
         key = boompay_product_category(item, mapping)
-        base_name, base_emoji = boompay_service_details(item)
+        inferred_name, base_emoji = boompay_service_details(item)
+        base_name = provider_category_name(item) or inferred_name
+        # Remove accidental entity-link markup that may exist in legacy category text.
+        base_name = re.sub(r"【entity-[^¦】]+¦canonical_name=([^】]+)】", r"\1", str(base_name)).strip()
         if key in deleted_categories:
             continue
         config = display_overrides.get(key, {})
@@ -9797,6 +9807,11 @@ def save_boompay_category_overrides(value):
         return False
 
 def classify_boompay_product(item):
+    # Prefer BoomPay's own category name so the product is grouped under the
+    # same category the provider assigns, rather than an inferred title fragment.
+    provider_category = provider_category_name(item)
+    if provider_category:
+        return provider_category_key(provider_category)
     if not provider_product_name(item):
         return "provider_other"
     label, _emoji = boompay_service_details(item)
