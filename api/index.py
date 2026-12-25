@@ -3663,15 +3663,9 @@ def refresh_boompay_catalog():
         raise BoomPayError("The exchange-rate service returned an invalid quote.")
     items = []
     for product in raw_products:
-        if product["available"] is not True:
-            continue
-        stock = product.get("stock")
-        if stock is not None:
-            try:
-                if int(stock) <= 0:
-                    continue
-            except (TypeError, ValueError):
-                continue
+        # Import the complete provider catalog, including temporarily unavailable
+        # and out-of-stock items. They remain visible with their provider status,
+        # while the atomic reservation below blocks purchases unless in stock.
         if product["currency"].upper() != "USD":
             continue
         price = calculate_customer_price(product["price_usd"], rate, margin_for_channel("telegram"))
@@ -4383,7 +4377,7 @@ def reserve_boompay_order_atomic(uid, product, oid, catalog_version, customer_da
                 try: result = int(result)
                 except Exception: return None, "failed"
         code = int(result)
-        return None, {-1:"balance", -2:"duplicate", -3:"database", -4:"currency", -5:"fx_unavailable"}.get(code, "failed")
+        return None, {-1:"balance", -2:"duplicate", -3:"database", -4:"currency", -5:"fx_unavailable", -6:"unavailable"}.get(code, "failed")
     except Exception:
         print("BOOMPAY RESERVATION FAILED")
         return None, "database"
@@ -4399,6 +4393,15 @@ if tostring(catalog.version or '')~=ARGV[5] then return -3 end
 local pending_raw=redis.call('GET',KEYS[2])
 local pending=pending_raw and cjson.decode(pending_raw) or {}
 local product=cjson.decode(ARGV[2])
+local provider_item=nil
+for _,candidate in ipairs(catalog.products or {}) do
+  if tostring(candidate.provider_id or '')==tostring(product.provider_id or '') then
+    provider_item=candidate
+    break
+  end
+end
+if not provider_item or provider_item.available~=true then return -6 end
+if provider_item.stock~=nil and tonumber(provider_item.stock)~=nil and tonumber(provider_item.stock)<=0 then return -6 end
 for _,v in ipairs(pending) do
   if tostring(v.uid)==ARGV[1] and tostring(v.provider_id)==tostring(product.provider_id) then
     return -2
@@ -6272,7 +6275,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if error:
             if error in ("scheduler_uncertain", "scheduler_rollback_failed"):
                 notify_boompay_qstash_admin_attention(uid, order_id, item, "rollback_failed" if error=="scheduler_rollback_failed" else "uncertain")
-            messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ.","currency":"⚠️ عملة المحفظة غير مؤكدة. لم يتم الخصم.","fx_unavailable":"⚠️ سعر الصرف غير متاح حاليًا. لم يتم الخصم؛ حاول لاحقًا.","scheduler":"⚠️ تعذر تشغيل التنفيذ التلقائي، وتم إلغاء الحجز وإرجاع المبلغ.","scheduler_rollback_failed":"⚠️ تعذر تشغيل التنفيذ التلقائي أو تأكيد الاسترداد. طلبك يحتاج مراجعة الدعم؛ لا تعاود الشراء.", "scheduler_uncertain":"⏳ تعذر تأكيد استجابة نظام التنفيذ. تم الاحتفاظ بالحجز لحين التحقق؛ لا تعاود الشراء."}
+            messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ.","currency":"⚠️ عملة المحفظة غير مؤكدة. لم يتم الخصم.","fx_unavailable":"⚠️ سعر الصرف غير متاح حاليًا. لم يتم الخصم؛ حاول لاحقًا.","scheduler":"⚠️ تعذر تشغيل التنفيذ التلقائي، وتم إلغاء الحجز وإرجاع المبلغ.","scheduler_rollback_failed":"⚠️ تعذر تشغيل التنفيذ التلقائي أو تأكيد الاسترداد. طلبك يحتاج مراجعة الدعم؛ لا تعاود الشراء.", "scheduler_uncertain":"⏳ تعذر تأكيد استجابة نظام التنفيذ. تم الاحتفاظ بالحجز لحين التحقق؛ لا تعاود الشراء.", "unavailable":"🔴 المنتج غير متاح أو نفد مخزونه لدى المزود. لم يتم خصم أي مبلغ."}
             edit(chat_id,msg_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
         edit(chat_id,msg_id,f"✅ تم استلام طلبك وحجز {esc(format_currency_amount(order['price'],order.get('price_currency','EGP')))}.\n\n🛍 {esc(order['name'])}\n🆔 رقم الطلب: <code>{esc(order['oid'])}</code>")
         notify_admin(f"📦 <b>طلب BoomPay جديد</b>\nالمنتج: {esc(order['name'])}\nسعر العميل: {esc(format_currency_amount(order['price'],order.get('price_currency','EGP')))}\nالعميل: {esc(uid)}\nرقم الطلب: <code>{esc(order['oid'])}</code>\nتكلفة المزود: ${esc(order['provider_usd'])}\nمرجع سعر المزود: {esc(order['fx_rate'])} بتاريخ {esc(order['fx_date'])}\nمرجع تحويل محفظة العميل: {esc(order.get('wallet_fx_rate',1))} بتاريخ {esc(order.get('wallet_fx_date',''))}")
