@@ -6708,7 +6708,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             keyboard = [[{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}]] if is_admin(uid) else []
             edit(chat_id, msg_id, message, keyboard or None)
             return
-        edit(chat_id, msg_id, "🛍 <b>دليل المتجر</b>\nاختر القسم المناسب لك:", kb)
+        edit(chat_id, msg_id, "🛍 <b>دليل المتجر</b>\nاختر القسم المناسب لك.\n\n" + localize_telegram_payload(uid, "💫 استخدم القائمة بالأسفل للتنقل بسهولة."), kb)
     elif data.startswith("cat:"):
         cat=data[4:]; kb=[]
         for p in [x for x in get_products() if x["cat"]==cat]:
