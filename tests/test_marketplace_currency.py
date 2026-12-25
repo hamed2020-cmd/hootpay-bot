@@ -654,7 +654,7 @@ class UserNotificationTests(unittest.TestCase):
              patch.object(bot, "boompay_display_price", return_value="165.00 ج.م"):
             buy, back = bot.localized_boompay_action_labels("123456", item)
         self.assertEqual(buy, "🛒 شراء الآن • 165.00 ج.م")
-        self.assertEqual(back, "⬅️ رجوع للقسم")
+        self.assertEqual(back, "📂 الأقسام")
 
     def test_qstash_worker_dispatches_restock_broadcast_payload(self):
         payload = {"type": "product_restock_broadcast", "job_id": "job123", "cursor": 25}
