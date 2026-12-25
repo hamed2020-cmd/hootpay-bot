@@ -194,10 +194,9 @@ class BoomPayCatalogScheduleTests(unittest.TestCase):
         rendered = app.boompay_provider_description_html(
             "<b>Benefits</b><blockquote>Great value<br>Over 100 items</blockquote>"
         )
-        self.assertNotIn("<b>", rendered)
-        self.assertNotIn("</b>", rendered)
-        self.assertNotIn("<blockquote>", rendered)
-        self.assertIn("Benefits", rendered)
+        self.assertIn("<b>Benefits</b>", rendered)
+        self.assertIn("<blockquote>", rendered)
+        self.assertIn("Great value", rendered)
         self.assertIn("Over 100 items", rendered)
 
     def test_product_display_overrides_replace_name_and_emoji(self):
