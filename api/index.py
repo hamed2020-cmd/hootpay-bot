@@ -4750,6 +4750,19 @@ def boompay_product_display(item):
     return str(provider_product_name(item) or "Product name unavailable").strip(), ""
 
 
+def boompay_provider_value_html(value):
+    """Render provider metadata without dropping array or object values."""
+    if isinstance(value, str):
+        return boompay_provider_description_html(value)
+    if isinstance(value, (dict, list, tuple)):
+        try:
+            rendered = json.dumps(value, ensure_ascii=False, indent=2, default=str)
+        except Exception:
+            rendered = str(value)
+        return "<pre>" + esc(rendered) + "</pre>"
+    return esc(str(value))
+
+
 def boompay_provider_description_html(value):
     """Preserve provider-authored description/instructions and Telegram-safe markup."""
     if not isinstance(value, str) or not value.strip():
@@ -4774,11 +4787,12 @@ def boompay_provider_description_html(value):
         tokens.append((token, match.group(0)))
         return token
     raw = allowed.sub(keep_tag, raw)
-    raw = re.sub(r"</?[a-zA-Z][^>]*>", "", raw)
+    # Keep unsupported provider markup visible as literal text instead of silently deleting it.
+    raw = re.sub(r"<[^>]*>", lambda match: html.escape(match.group(0), quote=False), raw)
     raw = html.escape(raw, quote=False)
     for token, tag in tokens:
         raw = raw.replace(token, tag)
-    return raw.strip()
+    return raw
 
 
 def boompay_service_details(item):
@@ -4960,9 +4974,10 @@ def normalize_telegram_payload(value, key=None):
                      .replace("\\r", "\n"))
     return value
 
-def tg(m,d):
+def tg(m,d, preserve_provider_text=False):
     try:
-        d = localize_telegram_payload(d.get('chat_id', d.get('user_id', '')), d)
+        if not preserve_provider_text:
+            d = localize_telegram_payload(d.get('chat_id', d.get('user_id', '')), d)
         d = normalize_telegram_payload(d)
         response = requests.post(f"{API}/{m}", json=d, timeout=10)
         try:
@@ -6122,8 +6137,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
 
         # Show provider-authored content verbatim; do not translate, rewrite, or append sales copy.
         description = item.get("description")
-        if isinstance(description, str) and description.strip():
-            detail_lines.extend([f"📝 <b>{localize_telegram_payload(uid, 'الوصف')}</b>", boompay_provider_description_html(description)])
+        if description is not None and description != "":
+            detail_lines.extend([f"📝 <b>{localize_telegram_payload(uid, 'الوصف')}</b>", boompay_provider_value_html(description)])
         detail_sections = [
             ("instructions", "instructions"),
             ("delivery_instructions", "delivery_instructions"),
@@ -6132,12 +6147,13 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             ("notes", "notes"),
             ("terms", "terms"),
         ]
-        shown_text = {description} if isinstance(description, str) else set()
+        shown_text = {json.dumps(description, ensure_ascii=False, sort_keys=True, default=str)} if description is not None else set()
         for field, heading in detail_sections:
             value = item.get(field)
-            if isinstance(value, str) and value.strip() and value not in shown_text:
-                detail_lines.extend(["", f"<b>{esc(heading)}</b>", boompay_provider_description_html(value)])
-                shown_text.add(value)
+            value_key = json.dumps(value, ensure_ascii=False, sort_keys=True, default=str) if value is not None else ""
+            if value is not None and value != "" and value_key not in shown_text:
+                detail_lines.extend(["", f"<b>{esc(heading)}</b>", boompay_provider_value_html(value)])
+                shown_text.add(value_key)
         edit(chat_id, msg_id, "\n".join(detail_lines), [
             [{"text":"🛒 شراء الآن","callback_data":f"bp_buy:{index}:{version}","style":"success"}],
             [{"text":"📂 الأقسام","callback_data":f"bp_cat_page:{page}:{version}:{category}" if category != "all" else "menu_shop","style":"primary"}],
@@ -9975,11 +9991,14 @@ def notify_admin(message, kb=None, event_key=None):
     return delivered
 
 
-def edit(chat_id, msg_id, text, kb=None):
+def edit(chat_id, msg_id, text, kb=None, preserve_provider_text=False):
     d={"chat_id":chat_id,"message_id":msg_id,"text":text,"parse_mode":"HTML"}
     if kb: d["reply_markup"]={"inline_keyboard":kb}
-    d = normalize_telegram_payload(localize_telegram_payload(chat_id, d))
-    result = tg("editMessageText", d)
+    if not preserve_provider_text:
+        d = normalize_telegram_payload(localize_telegram_payload(chat_id, d))
+    else:
+        d = normalize_telegram_payload(d)
+    result = tg("editMessageText", d, preserve_provider_text=preserve_provider_text)
     if result:
         _remember_screen_message(chat_id, msg_id)
     return result
@@ -11285,7 +11304,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         ]
         if is_admin(uid) and item.get("available") is True:
             product_keyboard.append([{"text": "📣 إعلان المنتج متاح من جديد", "callback_data": f"bp_restock:{index}:{version}", "style": "primary"}])
-        edit(chat_id, msg_id, "\n".join(detail_lines), product_keyboard)
+        edit(chat_id, msg_id, "\n".join(detail_lines), product_keyboard, preserve_provider_text=True)
     elif data.startswith("bp_restock:"):
         parts = data.split(":")
         try: index = int(parts[1])
