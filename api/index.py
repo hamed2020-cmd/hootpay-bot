@@ -25,7 +25,11 @@ CRON_SECRET = os.environ.get("CRON_SECRET", "")
 QSTASH_TOKEN = os.environ.get("QSTASH_TOKEN", "")
 QSTASH_CURRENT_SIGNING_KEY = os.environ.get("QSTASH_CURRENT_SIGNING_KEY", "")
 QSTASH_NEXT_SIGNING_KEY = os.environ.get("QSTASH_NEXT_SIGNING_KEY", "")
-QSTASH_WORKER_URL = os.environ.get("QSTASH_WORKER_URL", os.environ.get("QSTASH_URL", "")).strip()
+# QSTASH_URL is the regional QStash API host, not the Hoot Pay callback URL.
+# Use the stable production domain when a dedicated callback URL is not supplied.
+QSTASH_WORKER_URL = os.environ.get("QSTASH_WORKER_URL", "").strip() or (
+    "https://hootpay-bot.vercel.app/internal/boompay/qstash-worker"
+)
 try:
     BOOMPAY_QSTASH_DELAY_SECONDS = max(5, min(300, int(os.getenv("BOOMPAY_QSTASH_DELAY_SECONDS", "10"))))
 except (TypeError, ValueError):
@@ -5181,7 +5185,7 @@ def publish_qstash_payload(payload, deduplication_id, delay="1s"):
     destination = quote(QSTASH_WORKER_URL, safe=":/")
     try:
         response = requests.post(
-            "https://qstash.upstash.io/v2/publish/" + destination,
+            _qstash_api_base_url() + "/v2/publish/" + destination,
             data=json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
             headers={
                 "Authorization": "Bearer " + QSTASH_TOKEN,
