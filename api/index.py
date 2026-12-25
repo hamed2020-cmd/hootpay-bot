@@ -4788,7 +4788,11 @@ def boompay_provider_description_html(value):
         return token
     raw = allowed.sub(keep_tag, raw)
     # Keep unsupported provider markup visible as literal text instead of silently deleting it.
-    raw = re.sub(r"<[^>]*>", lambda match: html.escape(match.group(0), quote=False), raw)
+    def keep_literal_tag(match):
+        token = "\x00PROVIDERHTML" + str(len(tokens)) + "\x00"
+        tokens.append((token, html.escape(match.group(0), quote=False)))
+        return token
+    raw = re.sub(r"<[^>]*>", keep_literal_tag, raw)
     raw = html.escape(raw, quote=False)
     for token, tag in tokens:
         raw = raw.replace(token, tag)
