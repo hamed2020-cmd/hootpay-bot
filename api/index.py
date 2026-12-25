@@ -4837,28 +4837,6 @@ def classify_boompay_product(item):
     label, _emoji = boompay_service_details(item)
     return provider_category_key(label)
 
-Zoom", ("zoom",)),
-        ("CapCut", ("capcut",)),
-        ("Runway", ("runway",)),
-        ("Veo", ("veo",)),
-        ("InVideo", ("invideo",)),
-        ("Spotify", ("spotify",)),
-        ("Prime Video", ("prime video",)),
-        ("Crunchyroll", ("crunchyroll",)),
-        ("VPN", ("vpn", "surfshark", "nordvpn", "expressvpn", "cyberghost")),
-        ("N8N", ("n8n",)),
-    ]
-    for label, terms in aliases:
-        if any(re.search(r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])", low) for term in terms):
-            return provider_category_key(label)
-
-    # For services not in the known alias list, use the leading service name in
-    # the provider's product title. Do not collapse unrelated services into "other".
-    cleaned = re.sub(r"^(?:حساب|اشتراك|كود|بطاقة|تفعيل)\s+", "", name, flags=re.I).strip()
-    first = re.split(r"\s*(?:[-|:：•()]|\|)\s*", cleaned, maxsplit=1)[0].strip()
-    words = first.split()
-    label = " ".join(words[:2]) if words else (name or "خدمات أخرى")
-    return provider_category_key(label[:60])
 
 def boompay_product_category(item, overrides=None):
     # Grouping is derived from the product title, not legacy overrides or translations.
@@ -9589,28 +9567,6 @@ def classify_boompay_product(item):
     label, _emoji = boompay_service_details(item)
     return provider_category_key(label)
 
-Zoom", ("zoom",)),
-        ("CapCut", ("capcut",)),
-        ("Runway", ("runway",)),
-        ("Veo", ("veo",)),
-        ("InVideo", ("invideo",)),
-        ("Spotify", ("spotify",)),
-        ("Prime Video", ("prime video",)),
-        ("Crunchyroll", ("crunchyroll",)),
-        ("VPN", ("vpn", "surfshark", "nordvpn", "expressvpn", "cyberghost")),
-        ("N8N", ("n8n",)),
-    ]
-    for label, terms in aliases:
-        if any(re.search(r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])", low) for term in terms):
-            return provider_category_key(label)
-
-    # For services not in the known alias list, use the leading service name in
-    # the provider's product title. Do not collapse unrelated services into "other".
-    cleaned = re.sub(r"^(?:حساب|اشتراك|كود|بطاقة|تفعيل)\s+", "", name, flags=re.I).strip()
-    first = re.split(r"\s*(?:[-|:：•()]|\|)\s*", cleaned, maxsplit=1)[0].strip()
-    words = first.split()
-    label = " ".join(words[:2]) if words else (name or "خدمات أخرى")
-    return provider_category_key(label[:60])
 
 def boompay_product_category(item, overrides=None):
     # Grouping is derived from the product title, not legacy overrides or translations.
@@ -9673,7 +9629,7 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None
     if page > 0:
         navigation.append({"text":"⬅️ السابقة","callback_data":f"bp_cat_page:{page - 1}:{version}:{category or 'all'}","style":"primary"})
     if page + 1 < page_count:
-        navigation.append({"text":"التالي ➡️","callback_data":f"bp_cat_page:{page + 1}:{version}:{category or 'all'}"})
+        navigation.append({"text":"التالي ➡️","callback_data":f"bp_cat_page:{page + 1}:{version}:{category or 'all'}","style":"primary"})
     if category and category != "all":
         navigation.append({"text":"📂 الأقسام","callback_data":"menu_shop","style":"primary"})
     if navigation:
