@@ -3921,9 +3921,7 @@ def get_boompay_fulfillment_mode():
         value = redis.get("hootpay:settings:boompay_fulfillment_mode")
         if isinstance(value, bytes):
             value = value.decode("utf-8")
-        # Automatic is intentionally locked until submission, recovery,
-        # polling, delivery, and refund paths have all been implemented.
-        return "manual" if value != "automatic" else "manual"
+        return "automatic" if value == "automatic" else "manual"
     except Exception:
         return "manual"
 
@@ -3977,18 +3975,18 @@ def format_boompay_readiness():
     return (
         "🧪 <b>فحص جاهزية BoomPay</b>\n\n"
         + body
-        + "\n\n🔒 <b>وضع التنفيذ الفعلي: يدوي فقط</b>"
-        + "\nهذه الشاشة للفحص فقط ولا تفعّل التنفيذ التلقائي. "
-          "يلزم التحقق من الـ Scheduler والمحفظة والاختبارات مع المزود خارج البوت."
+        + "\n\n⚙️ <b>الوضع الحالي: "
+        + ("أوتوماتيك" if checks["effective_mode"] == "automatic" else "يدوي — بموافقة الإدارة")
+        + "</b>\nيمكنك التبديل من إعدادات BoomPay. فحص الجاهزية لا يغيّر الوضع."
     )
 
 
 def save_boompay_fulfillment_mode(mode):
-    """Persist Manual only; Automatic cannot be enabled by a setting flip."""
-    if mode != "manual" or not redis or REDIS_DOWN:
+    """Persist the selected global fulfillment mode."""
+    if mode not in ("manual", "automatic") or not redis or REDIS_DOWN:
         return False
     try:
-        redis.set("hootpay:settings:boompay_fulfillment_mode", "manual")
+        redis.set("hootpay:settings:boompay_fulfillment_mode", mode)
         return True
     except Exception:
         return False
@@ -5554,9 +5552,12 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         configured = load_boompay_api_key() is not None
         status = "🔐 مفتاح محفوظ ومشفّر" if configured else "⚪ لم يتم ضبط المفتاح"
         mode = get_boompay_fulfillment_mode()
-        mode_label = "موافقة الإدارة ثم الإرسال" if mode == "manual" else "تلقائي"
-        edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\n\nالحالة: {status}\nوضع التنفيذ: <b>{mode_label}</b>\nالطلب لا يُرسل إلا بعد موافقتك من قائمة الطلبات.\nالمصادقة: {esc(get_boompay_auth_scheme())}\nرابط API: {esc(get_boompay_base_url())}\nالمفتاح لا يظهر بعد الحفظ.\n\nاختر الإجراء:", [
-            [{"text":"⚙️ الأوتوماتيك الحالي (مقفول)","callback_data":"admin_boompay_mode_auto"}],
+        mode_label = "⚡ أوتوماتيك" if mode == "automatic" else "🖐️ يدوي — بموافقة الإدارة"
+        auto_label = "⚡ الأوتوماتيك ✓ (مفعّل)" if mode == "automatic" else "⚡ تفعيل الأوتوماتيك"
+        manual_label = "🖐️ اليدوي ✓ (مفعّل)" if mode == "manual" else "🖐️ تفعيل اليدوي"
+        edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\n\nالحالة: {status}\nوضع التنفيذ الحالي: <b>{mode_label}</b>\n\n⚡ الأوتوماتيك: إرسال الطلب تلقائيًا بعد إنشائه.\n🖐️ اليدوي: ينتظر موافقتك ثم يرسله البوت ويتابع حالته داخليًا.\n\nالمصادقة: {esc(get_boompay_auth_scheme())}\nرابط API: {esc(get_boompay_base_url())}\nالمفتاح لا يظهر بعد الحفظ.\n\nاختر وضع التنفيذ:", [
+            [{"text":auto_label,"callback_data":"admin_boompay_mode_auto","style":"success" if mode == "automatic" else "primary"}],
+            [{"text":manual_label,"callback_data":"admin_boompay_mode_manual","style":"success" if mode == "manual" else "primary"}],
             [{"text":"➕ إضافة / تغيير مفتاح API","callback_data":"admin_boompay_set"}],
             [{"text":"🔎 اختبار الاتصال","callback_data":"admin_boompay_test"}],
             [{"text":"📚 معاينة كتالوج BoomPay","callback_data":"admin_boompay_catalog"}],
@@ -8733,9 +8734,7 @@ def get_boompay_fulfillment_mode():
         value = redis.get("hootpay:settings:boompay_fulfillment_mode")
         if isinstance(value, bytes):
             value = value.decode("utf-8")
-        # Automatic is intentionally locked until submission, recovery,
-        # polling, delivery, and refund paths have all been implemented.
-        return "manual" if value != "automatic" else "manual"
+        return "automatic" if value == "automatic" else "manual"
     except Exception:
         return "manual"
 
@@ -8789,18 +8788,18 @@ def format_boompay_readiness():
     return (
         "🧪 <b>فحص جاهزية BoomPay</b>\n\n"
         + body
-        + "\n\n🔒 <b>وضع التنفيذ الفعلي: يدوي فقط</b>"
-        + "\nهذه الشاشة للفحص فقط ولا تفعّل التنفيذ التلقائي. "
-          "يلزم التحقق من الـ Scheduler والمحفظة والاختبارات مع المزود خارج البوت."
+        + "\n\n⚙️ <b>الوضع الحالي: "
+        + ("أوتوماتيك" if checks["effective_mode"] == "automatic" else "يدوي — بموافقة الإدارة")
+        + "</b>\nيمكنك التبديل من إعدادات BoomPay. فحص الجاهزية لا يغيّر الوضع."
     )
 
 
 def save_boompay_fulfillment_mode(mode):
-    """Persist Manual only; Automatic cannot be enabled by a setting flip."""
-    if mode != "manual" or not redis or REDIS_DOWN:
+    """Persist the selected global fulfillment mode."""
+    if mode not in ("manual", "automatic") or not redis or REDIS_DOWN:
         return False
     try:
-        redis.set("hootpay:settings:boompay_fulfillment_mode", "manual")
+        redis.set("hootpay:settings:boompay_fulfillment_mode", mode)
         return True
     except Exception:
         return False
@@ -10687,9 +10686,12 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         configured = load_boompay_api_key() is not None
         status = "🔐 مفتاح محفوظ ومشفّر" if configured else "⚪ لم يتم ضبط المفتاح"
         mode = get_boompay_fulfillment_mode()
-        mode_label = "موافقة الإدارة ثم الإرسال" if mode == "manual" else "تلقائي"
-        edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\n\nالحالة: {status}\nوضع التنفيذ: <b>{mode_label}</b>\nالطلب لا يُرسل إلا بعد موافقتك من قائمة الطلبات.\nالمصادقة: {esc(get_boompay_auth_scheme())}\nرابط API: {esc(get_boompay_base_url())}\nالمفتاح لا يظهر بعد الحفظ.\n\nاختر الإجراء:", [
-            [{"text":"⚙️ الأوتوماتيك الحالي (مقفول)","callback_data":"admin_boompay_mode_auto"}],
+        mode_label = "⚡ أوتوماتيك" if mode == "automatic" else "🖐️ يدوي — بموافقة الإدارة"
+        auto_label = "⚡ الأوتوماتيك ✓ (مفعّل)" if mode == "automatic" else "⚡ تفعيل الأوتوماتيك"
+        manual_label = "🖐️ اليدوي ✓ (مفعّل)" if mode == "manual" else "🖐️ تفعيل اليدوي"
+        edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\n\nالحالة: {status}\nوضع التنفيذ الحالي: <b>{mode_label}</b>\n\n⚡ الأوتوماتيك: إرسال الطلب تلقائيًا بعد إنشائه.\n🖐️ اليدوي: ينتظر موافقتك ثم يرسله البوت ويتابع حالته داخليًا.\n\nالمصادقة: {esc(get_boompay_auth_scheme())}\nرابط API: {esc(get_boompay_base_url())}\nالمفتاح لا يظهر بعد الحفظ.\n\nاختر وضع التنفيذ:", [
+            [{"text":auto_label,"callback_data":"admin_boompay_mode_auto","style":"success" if mode == "automatic" else "primary"}],
+            [{"text":manual_label,"callback_data":"admin_boompay_mode_manual","style":"success" if mode == "manual" else "primary"}],
             [{"text":"➕ إضافة / تغيير مفتاح API","callback_data":"admin_boompay_set"}],
             [{"text":"🔎 اختبار الاتصال","callback_data":"admin_boompay_test"}],
             [{"text":"📚 معاينة كتالوج BoomPay","callback_data":"admin_boompay_catalog"}],
