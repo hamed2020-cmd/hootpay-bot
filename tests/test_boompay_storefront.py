@@ -200,6 +200,14 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
         self.assertIn("حقول واضحة للبونص/النقاط/الكوبون: غير موجودة", report)
 
 
+    def test_arabic_canva_product_is_grouped_under_canonical_canva_category(self):
+        item = {"provider_id": "canva-ar", "name": "كانفا برو دعوه اشتراك مدرس"}
+        self.assertEqual(bot.boompay_service_details(item), ("Canva", "🎨"))
+        self.assertEqual(bot.boompay_product_category(item, {}), "provider_canva")
+        snapshot = {"products": [item]}
+        self.assertEqual(bot.boompay_category_labels(snapshot)["provider_canva"], "🎨 Canva")
+        self.assertEqual(bot.boompay_categories_for_snapshot(snapshot), {"provider_canva": 1})
+
     def test_numeric_category_id_and_decorative_service_name_use_product_name(self):
         item = {"provider_id": "p2", "name": "ᴄʀᴜɴᴄʜʏʀᴏʟʟ Premium", "category_name": "1", "category": "1"}
         self.assertEqual(bot.provider_category_name(item), None)
