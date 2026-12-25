@@ -4729,6 +4729,57 @@ def is_opaque_provider_identifier(value):
     ))
 
 
+def boompay_service_details(item):
+    """Extract the storefront service from a product title; English takes priority."""
+    raw = provider_product_name(item) or ""
+    raw = re.sub(r"\s+", " ", normalize_provider_service_text(raw)).strip()
+    if not raw or is_opaque_provider_identifier(raw):
+        return "خدمات أخرى", "📦"
+    aliases = [
+        ("ElevenLabs", "🔊", ("elevenlabs", "eleven labs")),
+        ("Envato Elements", "🧩", ("envato elements",)),
+        ("Prime Video", "🎬", ("prime video",)),
+        ("Crunchyroll", "🍿", ("crunchyroll",)),
+        ("Microsoft", "🪟", ("microsoft 365", "office 365", "microsoft")),
+        ("Google", "🌐", ("google workspace", "google one", "google")),
+        ("ChatGPT", "🤖", ("chatgpt", "chat gpt")),
+        ("Gemini", "✨", ("gemini",)), ("Claude", "🧠", ("claude",)),
+        ("Grok", "🚀", ("grok",)), ("Manus", "🧩", ("manus",)),
+        ("Gamma", "📊", ("gamma",)), ("Grammarly", "✍️", ("grammarly",)),
+        ("Turnitin", "🎓", ("turnitin",)), ("Muse AI", "🎨", ("muse ai",)),
+        ("Kling AI", "🎥", ("kling ai", "kling")), ("Suno", "🎵", ("suno",)),
+        ("Cursor", "⌨️", ("cursor",)), ("Lovable", "💜", ("lovable",)),
+        ("Replit", "💻", ("replit",)), ("Warp", "⚡", ("warp",)),
+        ("JetBrains", "🧰", ("jetbrains", "jet brains")),
+        ("API Token", "🔑", ("api token", "api key")), ("N8N", "🔗", ("n8n",)),
+        ("Miro", "🗂️", ("miro",)), ("Railway", "🚂", ("railway",)),
+        ("LinkedIn", "💼", ("linkedin", "linked in")),
+        ("Hotmail", "📧", ("hotmail", "outlook")), ("Udemy", "📚", ("udemy",)),
+        ("Coursera", "🎓", ("coursera",)), ("Picsart", "🎨", ("picsart",)),
+        ("Canva", "🎨", ("canva",)), ("Figma", "🎨", ("figma",)),
+        ("Adobe", "🅰️", ("adobe", "photoshop", "illustrator")),
+        ("Freepik", "🖼️", ("freepik",)), ("Envato", "🧩", ("envato",)),
+        ("Midjourney", "🖌️", ("midjourney",)), ("Perplexity", "🔎", ("perplexity",)),
+        ("Copilot", "🤖", ("copilot",)), ("GitHub", "🐙", ("github",)),
+        ("Notion", "📝", ("notion",)), ("Zoom", "📹", ("zoom",)),
+        ("CapCut", "🎬", ("capcut",)), ("Runway", "🎞️", ("runway",)),
+        ("Veo", "🎥", ("veo",)), ("InVideo", "🎬", ("invideo",)),
+        ("Spotify", "🎧", ("spotify",)),
+        ("VPN", "🔐", ("vpn", "surfshark", "nordvpn", "expressvpn", "cyberghost")),
+    ]
+    low = raw.casefold()
+    for label, emoji, terms in aliases:
+        if any(re.search(r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])", low) for term in terms):
+            return label, emoji
+    english = re.search(r"[A-Za-z][A-Za-z0-9.+#_-]*(?:\s+[A-Za-z][A-Za-z0-9.+#_-]*)?", raw)
+    if english:
+        label = english.group(0).strip(" ._-")
+        if label:
+            return " ".join(label.split()[:2]), "📦"
+    cleaned = re.sub(r"^(?:حساب|اشتراك|كود|بطاقة|تفعيل|منتج)\s+", "", raw).strip()
+    words = cleaned.split()
+    return (" ".join(words[:2]) if words else "خدمات أخرى"), "📦"
+
 def provider_product_name(item):
     # Never expose provider IDs as product names. Prefer explicit customer-facing
     # name fields; if the API has none, show a neutral fallback instead of an ID.
@@ -4763,32 +4814,10 @@ def provider_category_key(name):
 def boompay_category_labels(snapshot, overrides=None):
     labels = {}
     products = snapshot.get("products", []) if snapshot else []
-    display_names = {
-        "provider_chatgpt": "ChatGPT", "provider_gemini": "Gemini",
-        "provider_claude": "Claude", "provider_grok": "Grok",
-        "provider_manus": "Manus", "provider_gamma": "Gamma",
-        "provider_grammarly": "Grammarly", "provider_turnitin": "Turnitin",
-        "provider_muse_ai": "Muse AI", "provider_kling_ai": "Kling AI",
-        "provider_elevenlabs": "ElevenLabs", "provider_suno": "Suno",
-        "provider_cursor": "Cursor", "provider_lovable": "Lovable",
-        "provider_replit": "Replit", "provider_warp": "Warp",
-        "provider_jetbrains": "JetBrains", "provider_api_token": "API Token",
-        "provider_n8n": "N8N", "provider_miro": "Miro",
-        "provider_railway": "Railway", "provider_linkedin": "LinkedIn",
-        "provider_hotmail": "Hotmail", "provider_udemy": "Udemy",
-        "provider_coursera": "Coursera", "provider_picsart": "Picsart", "provider_other": "Other services",
-    }
-    if overrides is None:
-        overrides = get_boompay_category_overrides()
     for item in products:
-        key = boompay_product_category(item, overrides)
-        provider_name = provider_category_name(item)
-        product_name = provider_product_name(item)
-        # If a non-Latin category name was converted to a hash-only internal key,
-        # preserve the human-readable source name instead of exposing that hash.
-        hashed_key = bool(re.fullmatch(r"provider_[0-9a-fA-F]{8,}", key))
-        fallback_label = product_name if hashed_key else key.removeprefix("provider_").replace("_", " ").title()
-        labels[key] = provider_name or display_names.get(key) or ("Other services" if key == "provider_other" else fallback_label)
+        key = classify_boompay_product(item)
+        label, emoji = boompay_service_details(item)
+        labels.setdefault(key, f"{emoji} {label}")
     return labels
 
 def get_boompay_category_overrides():
@@ -4805,58 +4834,10 @@ def save_boompay_category_overrides(value):
         return False
 
 def classify_boompay_product(item):
-    """Group each catalog item under its storefront service/brand, not a broad industry."""
-    raw = str(item.get("name") or "").strip()
-    # Normalize decorative Unicode small-cap letters such as ᴄʀᴜɴᴄʜʏʀᴏʟʟ.
-    raw = normalize_provider_service_text(raw)
-    name = re.sub(r"\s+", " ", raw)
-    if not name or is_opaque_provider_identifier(name):
-        return "provider_other"
-    low = name.casefold()
+    label, _emoji = boompay_service_details(item)
+    return provider_category_key(label)
 
-    # These aliases mirror the service names used as category buttons in the provider bot.
-    # More specific aliases must be checked before their shorter parent names.
-    aliases = [
-        ("ElevenLabs", ("elevenlabs", "eleven labs")),
-        ("Microsoft", ("microsoft 365", "office 365", "microsoft")),
-        ("Google", ("google workspace", "google one", "google")),
-        ("ChatGPT", ("chatgpt", "chat gpt", "codex")),
-        ("Gemini", ("gemini",)),
-        ("Claude", ("claude",)),
-        ("Grok", ("grok",)),
-        ("Manus", ("manus",)),
-        ("Gamma", ("gamma",)),
-        ("Grammarly", ("grammarly",)),
-        ("Turnitin", ("turnitin",)),
-        ("Muse AI", ("muse ai", "muse")),
-        ("Kling AI", ("kling ai", "kling")),
-        ("Suno", ("suno",)),
-        ("Cursor", ("cursor",)),
-        ("Lovable", ("lovable",)),
-        ("Replit", ("replit",)),
-        ("Warp", ("warp",)),
-        ("JetBrains", ("jetbrains", "jet brains")),
-        ("API Token", ("api token", "api key")),
-        ("N8N", ("n8n",)),
-        ("Miro", ("miro",)),
-        ("Railway", ("railway",)),
-        ("LinkedIn", ("linkedin", "linked in")),
-        ("Hotmail", ("hotmail", "outlook")),
-        ("Udemy", ("udemy",)),
-        ("جامعي", ("جامعي", "university")),
-        ("Coursera", ("coursera",)),
-        ("Picsart", ("picsart",)),
-        ("Canva", ("canva",)),
-        ("Figma", ("figma",)),
-        ("Adobe", ("adobe", "photoshop", "illustrator")),
-        ("Freepik", ("freepik",)),
-        ("Envato", ("envato",)),
-        ("Midjourney", ("midjourney",)),
-        ("Perplexity", ("perplexity",)),
-        ("Copilot", ("copilot",)),
-        ("GitHub", ("github",)),
-        ("Notion", ("notion",)),
-        ("Zoom", ("zoom",)),
+Zoom", ("zoom",)),
         ("CapCut", ("capcut",)),
         ("Runway", ("runway",)),
         ("Veo", ("veo",)),
@@ -4880,20 +4861,7 @@ def classify_boompay_product(item):
     return provider_category_key(label[:60])
 
 def boompay_product_category(item, overrides=None):
-    overrides = overrides if isinstance(overrides, dict) else get_boompay_category_overrides()
-    selected = overrides.get(str(item.get("provider_id") or ""))
-    selected_is_opaque_id = (
-        isinstance(selected, str)
-        and selected.startswith("provider_")
-        and re.fullmatch(r"provider_[0-9a-fA-F]{8,}", selected) is not None
-    )
-    if isinstance(selected, str) and not selected_is_opaque_id and (
-        selected.startswith("provider_") or selected in BOOMPAY_CATEGORIES
-    ):
-        return selected
-    provider_name = provider_category_name(item)
-    if provider_name:
-        return provider_category_key(provider_name)
+    # Grouping is derived from the product title, not legacy overrides or translations.
     return classify_boompay_product(item)
 
 def boompay_categories_for_snapshot(snapshot, overrides=None):
@@ -4953,7 +4921,7 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None
     if page > 0:
         navigation.append({"text":"⬅️ السابقة","callback_data":f"bp_cat_page:{page - 1}:{version}:{category or 'all'}","style":"primary"})
     if page + 1 < page_count:
-        navigation.append({"text":"التالي ➡️","callback_data":f"bp_cat_page:{page + 1}:{version}:{category or 'all'}"})
+        navigation.append({"text":"التالي ➡️","callback_data":f"bp_cat_page:{page + 1}:{version}:{category or 'all'}","style":"primary"})
     if category and category != "all":
         navigation.append({"text":"📂 الأقسام","callback_data":"menu_shop","style":"primary"})
     if navigation:
@@ -5144,28 +5112,7 @@ def account_product_card(product, viewer_uid):
 
 
 def safe_boompay_category_label(snapshot, category, overrides=None, viewer_uid=None):
-    """Return a customer-facing category title localized for the viewing Telegram user."""
-
-    products = (snapshot or {}).get("products", [])
-    matching = [item for item in products
-                if isinstance(item, dict)
-                and boompay_product_category(item, overrides) == category]
-    names = [provider_product_name(item) or "" for item in matching]
-    combined = " ".join(names).casefold()
-    if any(term in combined for term in (
-        "facebook", "meta business", "business manager", "facebook ads",
-        "meta ads", "advertising account", "ads account",
-        "حسابات إعلانية", "حسابات اعلانية", "حساب إعلاني", "حساب اعلاني",
-    )):
-        label = "💎 الحسابات الإعلانية"
-    else:
-        label = boompay_category_labels(snapshot, overrides).get(category)
-        if not (isinstance(label, str) and label.strip() and not is_opaque_provider_identifier(label)):
-            label = next((name for name in names if name and not is_opaque_provider_identifier(name)), "📦 خدمات أخرى")
-        label = label.strip() if isinstance(label, str) else "📦 خدمات أخرى"
-    # Category titles are provider-derived content too; localize them just like
-    # product names, both in the category keyboard and the category page header.
-    return localize_telegram_payload(viewer_uid, label) if viewer_uid is not None else label
+    return boompay_category_labels(snapshot, overrides).get(category, "📦 خدمات أخرى")
 
 def cats_kb(viewer_uid=None):
     prods=[p for p in get_products() if not p.get("seller")]; cats=[]
@@ -6071,7 +6018,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         page_count = max(1, (count + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
         edit(chat_id, msg_id,
-             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} 1 / {page_count}",
+             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} 1 / {page_count}\n\n💫 استخدم القائمة بالأسفل للتنقل بسهولة.",
              boompay_store_keyboard(snapshot, 0, category, uid))
     elif data.startswith("bp_page:"):
         snapshot = get_boompay_catalog()
@@ -9619,32 +9566,10 @@ def provider_category_key(name):
 def boompay_category_labels(snapshot, overrides=None):
     labels = {}
     products = snapshot.get("products", []) if snapshot else []
-    display_names = {
-        "provider_chatgpt": "ChatGPT", "provider_gemini": "Gemini",
-        "provider_claude": "Claude", "provider_grok": "Grok",
-        "provider_manus": "Manus", "provider_gamma": "Gamma",
-        "provider_grammarly": "Grammarly", "provider_turnitin": "Turnitin",
-        "provider_muse_ai": "Muse AI", "provider_kling_ai": "Kling AI",
-        "provider_elevenlabs": "ElevenLabs", "provider_suno": "Suno",
-        "provider_cursor": "Cursor", "provider_lovable": "Lovable",
-        "provider_replit": "Replit", "provider_warp": "Warp",
-        "provider_jetbrains": "JetBrains", "provider_api_token": "API Token",
-        "provider_n8n": "N8N", "provider_miro": "Miro",
-        "provider_railway": "Railway", "provider_linkedin": "LinkedIn",
-        "provider_hotmail": "Hotmail", "provider_udemy": "Udemy",
-        "provider_coursera": "Coursera", "provider_picsart": "Picsart", "provider_other": "Other services",
-    }
-    if overrides is None:
-        overrides = get_boompay_category_overrides()
     for item in products:
-        key = boompay_product_category(item, overrides)
-        provider_name = provider_category_name(item)
-        product_name = provider_product_name(item)
-        # If a non-Latin category name was converted to a hash-only internal key,
-        # preserve the human-readable source name instead of exposing that hash.
-        hashed_key = bool(re.fullmatch(r"provider_[0-9a-fA-F]{8,}", key))
-        fallback_label = product_name if hashed_key else key.removeprefix("provider_").replace("_", " ").title()
-        labels[key] = provider_name or display_names.get(key) or ("Other services" if key == "provider_other" else fallback_label)
+        key = classify_boompay_product(item)
+        label, emoji = boompay_service_details(item)
+        labels.setdefault(key, f"{emoji} {label}")
     return labels
 
 def get_boompay_category_overrides():
@@ -9661,58 +9586,10 @@ def save_boompay_category_overrides(value):
         return False
 
 def classify_boompay_product(item):
-    """Group each catalog item under its storefront service/brand, not a broad industry."""
-    raw = str(item.get("name") or "").strip()
-    # Normalize decorative Unicode small-cap letters such as ᴄʀᴜɴᴄʜʏʀᴏʟʟ.
-    raw = normalize_provider_service_text(raw)
-    name = re.sub(r"\s+", " ", raw)
-    if not name or is_opaque_provider_identifier(name):
-        return "provider_other"
-    low = name.casefold()
+    label, _emoji = boompay_service_details(item)
+    return provider_category_key(label)
 
-    # These aliases mirror the service names used as category buttons in the provider bot.
-    # More specific aliases must be checked before their shorter parent names.
-    aliases = [
-        ("ElevenLabs", ("elevenlabs", "eleven labs")),
-        ("Microsoft", ("microsoft 365", "office 365", "microsoft")),
-        ("Google", ("google workspace", "google one", "google")),
-        ("ChatGPT", ("chatgpt", "chat gpt", "codex")),
-        ("Gemini", ("gemini",)),
-        ("Claude", ("claude",)),
-        ("Grok", ("grok",)),
-        ("Manus", ("manus",)),
-        ("Gamma", ("gamma",)),
-        ("Grammarly", ("grammarly",)),
-        ("Turnitin", ("turnitin",)),
-        ("Muse AI", ("muse ai", "muse")),
-        ("Kling AI", ("kling ai", "kling")),
-        ("Suno", ("suno",)),
-        ("Cursor", ("cursor",)),
-        ("Lovable", ("lovable",)),
-        ("Replit", ("replit",)),
-        ("Warp", ("warp",)),
-        ("JetBrains", ("jetbrains", "jet brains")),
-        ("API Token", ("api token", "api key")),
-        ("N8N", ("n8n",)),
-        ("Miro", ("miro",)),
-        ("Railway", ("railway",)),
-        ("LinkedIn", ("linkedin", "linked in")),
-        ("Hotmail", ("hotmail", "outlook")),
-        ("Udemy", ("udemy",)),
-        ("جامعي", ("جامعي", "university")),
-        ("Coursera", ("coursera",)),
-        ("Picsart", ("picsart",)),
-        ("Canva", ("canva",)),
-        ("Figma", ("figma",)),
-        ("Adobe", ("adobe", "photoshop", "illustrator")),
-        ("Freepik", ("freepik",)),
-        ("Envato", ("envato",)),
-        ("Midjourney", ("midjourney",)),
-        ("Perplexity", ("perplexity",)),
-        ("Copilot", ("copilot",)),
-        ("GitHub", ("github",)),
-        ("Notion", ("notion",)),
-        ("Zoom", ("zoom",)),
+Zoom", ("zoom",)),
         ("CapCut", ("capcut",)),
         ("Runway", ("runway",)),
         ("Veo", ("veo",)),
@@ -9736,20 +9613,7 @@ def classify_boompay_product(item):
     return provider_category_key(label[:60])
 
 def boompay_product_category(item, overrides=None):
-    overrides = overrides if isinstance(overrides, dict) else get_boompay_category_overrides()
-    selected = overrides.get(str(item.get("provider_id") or ""))
-    selected_is_opaque_id = (
-        isinstance(selected, str)
-        and selected.startswith("provider_")
-        and re.fullmatch(r"provider_[0-9a-fA-F]{8,}", selected) is not None
-    )
-    if isinstance(selected, str) and not selected_is_opaque_id and (
-        selected.startswith("provider_") or selected in BOOMPAY_CATEGORIES
-    ):
-        return selected
-    provider_name = provider_category_name(item)
-    if provider_name:
-        return provider_category_key(provider_name)
+    # Grouping is derived from the product title, not legacy overrides or translations.
     return classify_boompay_product(item)
 
 def boompay_categories_for_snapshot(snapshot, overrides=None):
@@ -9804,7 +9668,7 @@ def boompay_store_keyboard(snapshot=None, page=0, category=None, viewer_uid=None
         stock = item.get("stock")
         stock_label = f" ({stock})" if stock is not None else ""
         kb.append([{"text":f"{status} 📦 {localize_boompay_content(viewer_uid, provider_product_name(item) or 'Product name unavailable', is_title=True)} — {boompay_display_price(item, viewer_uid, viewer_currency, fx_quote)}{stock_label}",
-                    "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}"}])
+                    "callback_data":f"bp_item:{index}:{version}:{page}:{category or 'all'}","style":"primary"}])
     navigation = []
     if page > 0:
         navigation.append({"text":"⬅️ السابقة","callback_data":f"bp_cat_page:{page - 1}:{version}:{category or 'all'}","style":"primary"})
@@ -11953,7 +11817,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             keyboard = [[{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}]] if is_admin(uid) else []
             edit(chat_id, msg_id, message, keyboard or None)
             return
-        edit(chat_id, msg_id, "🛍 <b>دليل المتجر</b>\nاختر القسم المناسب لك:", kb)
+        edit(chat_id, msg_id, "🛍 <b>دليل المتجر</b>\nاختر القسم المناسب لك.\n\n💫 استخدم القائمة بالأسفل للتنقل بسهولة.", kb)
     elif data.startswith("cat:"):
         cat=data[4:]; kb=[]
         for p in [x for x in get_products() if x["cat"]==cat]:
