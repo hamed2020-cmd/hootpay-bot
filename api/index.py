@@ -3677,16 +3677,17 @@ def get_boompay_catalog():
 def get_boompay_pending():
     return get_list(BOOMPAY_PENDING_KEY)
 
-def claim_boompay_provider_submission_atomic(oid, now=None):
-    """Atomically claim one provider POST attempt; disabled while Manual is effective."""
-    if get_boompay_fulfillment_mode() != "automatic" or not redis or REDIS_DOWN:
+def claim_boompay_provider_submission_atomic(oid, now=None, admin_approved=False):
+    """Atomically claim a provider POST; approval mode requires an explicit admin action."""
+    if (get_boompay_fulfillment_mode() != "automatic" and not admin_approved) or not redis or REDIS_DOWN:
         return None
     try:
         timestamp = int(time.time() if now is None else now)
         result = redis.eval(
             BOOMPAY_SUBMISSION_LUA,
             keys=[BOOMPAY_PENDING_KEY, "hootpay:settings:boompay_fulfillment_mode"],
-            args=[str(oid), "claim", str(timestamp), "", ""]
+            args=[str(oid), "claim", str(timestamp), "", "",
+                  "admin_approved" if admin_approved else ""]
         )
         if isinstance(result, bytes):
             result = result.decode("utf-8")
@@ -3737,11 +3738,13 @@ def mark_boompay_submission_accepted_atomic(oid, provider_order, now=None):
 
 
 
-def submit_boompay_provider_order(oid):
-    """Submit one reserved order only when the global Automatic gate is truly open."""
-    if get_boompay_fulfillment_mode() != "automatic":
+def submit_boompay_provider_order(oid, admin_approved=False):
+    """Submit an Automatic order or one explicitly approved by an administrator."""
+    if get_boompay_fulfillment_mode() != "automatic" and not admin_approved:
         return {"status": "locked_manual"}
-    order = claim_boompay_provider_submission_atomic(oid)
+    if admin_approved and not _qstash_configuration_ready():
+        return {"status": "scheduler_not_configured"}
+    order = claim_boompay_provider_submission_atomic(oid, admin_approved=admin_approved)
     if not order:
         return {"status": "not_claimed"}
     customer_data = decrypt_boompay_customer_data(order)
@@ -3791,6 +3794,18 @@ def submit_boompay_provider_order(oid):
         if not mark_boompay_submission_accepted_atomic(oid, provider_order):
             mark_boompay_submission_uncertain_atomic(oid)
             return {"status": "uncertain"}
+        if admin_approved:
+            tick_id = "hootpay-boomp-approval-" + hashlib.sha256(str(oid).encode("utf-8")).hexdigest()[:40]
+            scheduled = publish_boompay_qstash_tick(tick_id, delay="1s")
+            if scheduled != "accepted":
+                notify_admin(
+                    "⚠️ <b>تم إرسال الطلب لكن جدولة المتابعة لم تتأكد</b>\n"
+                    + "رقم الطلب: <code>" + esc(oid) + "</code>\n"
+                    + "لا تعاود إرسال الطلب؛ راجع حالته من لوحة الأدمن.",
+                    event_key="boompay-approval-poll:" + str(oid),
+                )
+            return {"status": "accepted", "provider_status": provider_order["status"],
+                    "poll_scheduled": scheduled == "accepted"}
         return {"status": "accepted", "provider_status": provider_order["status"]}
     except (BoomPayUncertainResult, BoomPayConflict):
         mark_boompay_submission_uncertain_atomic(oid)
@@ -3837,8 +3852,10 @@ local state=tostring(order.provider_submission_state or 'not_submitted')
 local now=tonumber(ARGV[3]) or 0
 if action=='claim' then
   local mode=redis.call('GET',KEYS[2])
-  if mode~='automatic' then return -4 end
+  local admin_approved=(ARGV[6]=='admin_approved')
+  if mode~='automatic' and not admin_approved then return -4 end
   if not order.provider_idempotency_key or tostring(order.provider_idempotency_key)=='' then return -3 end
+  if admin_approved and state~='not_submitted' then return -7 end
   if state=='accepted' then return cjson.encode(order) end
   if state=='submitting' and now-(tonumber(order.submission_started_at) or now)<90 then return -2 end
   if state=='uncertain' and now-(tonumber(order.submission_uncertain_at) or now)<30 then return -2 end
@@ -3847,6 +3864,10 @@ if action=='claim' then
   order.submission_started_at=now
   order.last_submission_attempt_at=now
   order.provider_submission_attempts=(tonumber(order.provider_submission_attempts) or 0)+1
+  if admin_approved then
+    order.fulfillment_mode='admin_approved'
+    order.admin_approved_at=now
+  end
 elseif action=='uncertain' then
   if state=='accepted' then return 2 end
   if state~='submitting' then return 0 end
@@ -4083,8 +4104,8 @@ local order={oid=ARGV[3],uid=ARGV[1],provider='boompay',
  provider_price_egp=provider_price_egp,wallet_fx_rate=wallet_fx_rate,wallet_fx_date=ARGV[11],
  delivery_type=tostring(product.delivery_type or ''),input_key=tostring(product.input_key or ''),
  required_fields_json=ARGV[8],
- use_top=use_top,use_earn=use_earn,status='awaiting_manual_fulfillment',
- fulfillment_mode='manual',provider_idempotency_key=ARGV[6],provider_submission_state='not_submitted',
+ use_top=use_top,use_earn=use_earn,status='awaiting_admin_approval',
+ fulfillment_mode='admin_approval',provider_idempotency_key=ARGV[6],provider_submission_state='not_submitted',
  customer_data_enc=ARGV[7],created_at=tonumber(ARGV[4])}
 table.insert(pending,order)
 redis.call('SET',KEYS[1],cjson.encode(user))
@@ -4287,6 +4308,8 @@ def poll_boompay_provider_orders(limit=50):
             item for item in get_boompay_pending()
             if item.get("provider_submission_state") == "accepted"
             and item.get("provider_order_code")
+            and (get_boompay_fulfillment_mode() == "automatic"
+                 or item.get("fulfillment_mode") == "admin_approved")
             and str(item.get("provider_order_status") or "").strip().upper()
             not in human_action_statuses
         ][:max(1, min(int(limit), 100))]
@@ -5034,17 +5057,27 @@ def publish_boompay_qstash_tick(deduplication_id, delay="1s"):
 
 
 def _boompay_has_automatic_work():
-    if get_boompay_fulfillment_mode() != "automatic" or not redis or REDIS_DOWN:
+    if not redis or REDIS_DOWN:
         return False
     try:
         human_action_statuses = {"AWAITING_ACTIVATION_INFO", "SUPPORT_REQUIRED", "FAILED", "CANCELLED"}
+        mode = get_boompay_fulfillment_mode()
+        if mode == "automatic":
+            return any(
+                item.get("provider_submission_state") in ("not_submitted", "uncertain", "accepted")
+                and (item.get("provider_submission_state") != "accepted" or (
+                    item.get("provider_order_code")
+                    and str(item.get("provider_order_status") or "").strip().upper()
+                    not in human_action_statuses
+                ))
+                for item in get_boompay_pending()
+            )
         return any(
-            item.get("provider_submission_state") in ("not_submitted", "uncertain", "accepted")
-            and (item.get("provider_submission_state") != "accepted" or (
-                item.get("provider_order_code")
-                and str(item.get("provider_order_status") or "").strip().upper()
+            item.get("fulfillment_mode") == "admin_approved"
+            and item.get("provider_submission_state") == "accepted"
+            and item.get("provider_order_code")
+            and str(item.get("provider_order_status") or "").strip().upper()
                 not in human_action_statuses
-            ))
             for item in get_boompay_pending()
         )
     except Exception:
@@ -5052,10 +5085,15 @@ def _boompay_has_automatic_work():
 
 
 def run_boompay_worker(limit=20):
-    """Process automatic submissions and status checks; no-op while Manual is effective."""
-    if get_boompay_fulfillment_mode() != "automatic":
-        return {"ok": True, "mode": "manual", "submitted": 0,
-                "uncertain": 0, "blocked": 0, "poll": None}
+    """Process Automatic orders, or reconcile only orders explicitly approved by an admin."""
+    mode = get_boompay_fulfillment_mode()
+    if mode != "automatic":
+        if not _boompay_has_automatic_work():
+            return {"ok": True, "mode": "manual", "submitted": 0,
+                    "uncertain": 0, "blocked": 0, "poll": None}
+        poll_result = poll_boompay_provider_orders(limit=limit)
+        return {"ok": bool(poll_result.get("ok")), "mode": "admin_approved",
+                "submitted": 0, "uncertain": 0, "blocked": 0, "poll": poll_result}
     candidates = [
         item for item in get_boompay_pending()
         if item.get("provider_submission_state") in ("not_submitted", "uncertain")
@@ -5557,20 +5595,43 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 f"• <code>{esc(oid)}</code> — {esc(name)}: "
                 + esc(boompay_admin_order_status_label(order))
             )
+            state = str(order.get("provider_submission_state") or "not_submitted").strip().lower()
             can_complete, can_reject = boompay_admin_order_actions(order)
             label=f"{name} — {format_currency_amount(order.get('price',0),order.get('price_currency','EGP'))} — {order.get('uid','')}"
-            if can_complete:
-                kb.append([{"text":"✅ تسجيل التسليم: "+label[:35],"callback_data":"bp_admin_done:"+oid}])
-            if can_reject:
+            if state == "not_submitted":
+                kb.append([{"text":"✅ موافقة وإرسال الطلب: "+label[:30],"callback_data":"bp_admin_approve:"+oid}])
+                kb.append([{"text":"❌ رفض واسترجاع: "+oid,"callback_data":"bp_admin_no:"+oid}])
+            elif can_reject:
                 kb.append([{"text":"❌ رفض واسترجاع: "+oid,"callback_data":"bp_admin_no:"+oid}])
         kb.append([{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}])
         body = (
             "📦 <b>طلبات BoomPay المعلقة</b>\n\n"
             + "\n".join(status_lines)
-            + "\n\nالتسليم اليدوي متاح للطلبات غير المرسلة فقط، أو لتسجيل بيانات التسليم بعد تأكيد اكتمال الطلب لدى المزود. "
-              "لا ترفض أو تسترد طلبًا أرسله المزود أو كانت نتيجة إرساله غير مؤكدة."
+            + "\n\nزر «موافقة وإرسال الطلب» يرسل الطلب تلقائيًا بعد موافقتك. لا تكرر الموافقة إذا كانت نتيجة الإرسال غير مؤكدة."
         )
         edit(chat_id,msg_id,body,kb)
+    elif data.startswith("bp_admin_approve:"):
+        if chat_type != "private" or not is_admin(uid) or str(chat_id) != str(uid):
+            edit(chat_id,msg_id,"⚠️ الموافقة على الطلبات متاحة للأدمن في المحادثة الخاصة فقط."); return
+        oid=data.split(":",1)[1]
+        order=next((x for x in get_boompay_pending() if str(x.get("oid"))==oid),None)
+        if not order:
+            edit(chat_id,msg_id,"الطلب غير موجود أو اتعالج بالفعل."); return
+        if order.get("provider_submission_state") != "not_submitted":
+            edit(chat_id,msg_id,"⚠️ الطلب لم يعد في انتظار الموافقة. لا تعاود الإرسال؛ راجع حالته أولًا."); return
+        result=submit_boompay_provider_order(oid, admin_approved=True)
+        state=result.get("status")
+        if state=="accepted":
+            edit(chat_id,msg_id,"✅ تمت الموافقة وإرسال الطلب بنجاح. متابعة الحالة داخلية فقط، وتحديثات التنفيذ تصل للمستخدم من الخدمة نفسها.")
+        elif state=="uncertain":
+            notify_admin("⚠️ <b>نتيجة إرسال طلب غير مؤكدة</b>\nرقم الطلب: <code>"+esc(oid)+"</code>\nلا تعاود الموافقة أو إرسال الطلب. يلزم التحقق من الحالة قبل أي إجراء.",event_key="boompay-uncertain:"+oid)
+            edit(chat_id,msg_id,"⚠️ تعذر تأكيد نتيجة الإرسال. تم إيقاف إعادة المحاولة لحماية الطلب من التكرار؛ راجع حالته قبل أي إجراء.")
+        elif state=="blocked":
+            edit(chat_id,msg_id,"⚠️ لم يتم إرسال الطلب بسبب مشكلة في بياناته أو إعدادات الاتصال. لم يبدأ شراء جديد؛ يمكنك رفض الطلب واسترجاع الحجز.")
+        elif state=="scheduler_not_configured":
+            edit(chat_id,msg_id,"⚠️ لم يتم إرسال الطلب لأن نظام المتابعة الآمنة غير مهيأ. لم يتم تنفيذ أي شراء.")
+        else:
+            edit(chat_id,msg_id,"⚠️ لم يتم إرسال الطلب. قد يكون قيد المعالجة بالفعل أو لم تعد حالته تسمح بالموافقة.")
     elif data.startswith("bp_admin_done:"):
         if chat_type != "private":
             edit(chat_id,msg_id,"⚠️ معالجة بيانات التسليم متاحة في المحادثة الخاصة مع البوت فقط."); return
@@ -6705,8 +6766,8 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             messages={"balance":"❌ رصيدك غير كافٍ.","duplicate":"⏳ لديك طلب مطابق لهذا المنتج ما زال قيد التنفيذ.","database":"⚠️ تعذر الحجز بأمان. لم يتم خصم أي مبلغ.","scheduler":"⚠️ تعذر تشغيل التنفيذ التلقائي، وتم إلغاء الحجز وإرجاع المبلغ.","scheduler_rollback_failed":"⚠️ تعذر تشغيل التنفيذ التلقائي أو تأكيد الاسترداد. طلبك يحتاج مراجعة الدعم؛ لا تعاود الشراء.","scheduler_uncertain":"⏳ تعذر تأكيد استجابة نظام التنفيذ. تم الاحتفاظ بالحجز لحين التحقق؛ لا تعاود الشراء."}
             send(chat_id,messages.get(error,"⚠️ تعذر إنشاء الطلب.")); return
         clear_state(uid)
-        send(chat_id,"✅ تم استلام طلبك وحجز "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+".\nالمنتج: "+esc(order["name"])+"\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\nالحالة: في انتظار التنفيذ اليدوي من الإدارة.")
-        notify_admin("📦 <b>طلب BoomPay يدوي جديد</b>\nالمنتج: "+esc(order["name"])+"\nسعر العميل: "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+"\nالعميل: "+esc(uid)+"\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\nتكلفة المزود: $"+esc(order["provider_usd"])+"\nمرجع تحويل محفظة العميل: "+esc(order.get("wallet_fx_rate",1))+" بتاريخ "+esc(order.get("wallet_fx_date",""))+"\nبيانات العميل محفوظة مشفرة.")
+        send(chat_id,"✅ تم استلام طلبك وحجز "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+".\nالمنتج: "+esc(order["name"])+"\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\nالحالة: في انتظار موافقة الإدارة.")
+        notify_admin("📦 <b>طلب جديد في انتظار موافقتك</b>\nالمنتج: "+esc(order["name"])+"\nسعر العميل: "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+"\nالعميل: "+esc(uid)+"\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\nتكلفة الشراء: $"+esc(order["provider_usd"])+"\nبيانات العميل محفوظة ومشفرة.")
         return
     if step in ("binance_api_key", "binance_api_secret"):
         update = request.get_json(silent=True) or {}
@@ -8376,16 +8437,17 @@ def get_boompay_catalog():
 def get_boompay_pending():
     return get_list(BOOMPAY_PENDING_KEY)
 
-def claim_boompay_provider_submission_atomic(oid, now=None):
-    """Atomically claim one provider POST attempt; disabled while Manual is effective."""
-    if get_boompay_fulfillment_mode() != "automatic" or not redis or REDIS_DOWN:
+def claim_boompay_provider_submission_atomic(oid, now=None, admin_approved=False):
+    """Atomically claim a provider POST; approval mode requires an explicit admin action."""
+    if (get_boompay_fulfillment_mode() != "automatic" and not admin_approved) or not redis or REDIS_DOWN:
         return None
     try:
         timestamp = int(time.time() if now is None else now)
         result = redis.eval(
             BOOMPAY_SUBMISSION_LUA,
             keys=[BOOMPAY_PENDING_KEY, "hootpay:settings:boompay_fulfillment_mode"],
-            args=[str(oid), "claim", str(timestamp), "", ""]
+            args=[str(oid), "claim", str(timestamp), "", "",
+                  "admin_approved" if admin_approved else ""]
         )
         if isinstance(result, bytes):
             result = result.decode("utf-8")
@@ -8436,11 +8498,13 @@ def mark_boompay_submission_accepted_atomic(oid, provider_order, now=None):
 
 
 
-def submit_boompay_provider_order(oid):
-    """Submit one reserved order only when the global Automatic gate is truly open."""
-    if get_boompay_fulfillment_mode() != "automatic":
+def submit_boompay_provider_order(oid, admin_approved=False):
+    """Submit an Automatic order or one explicitly approved by an administrator."""
+    if get_boompay_fulfillment_mode() != "automatic" and not admin_approved:
         return {"status": "locked_manual"}
-    order = claim_boompay_provider_submission_atomic(oid)
+    if admin_approved and not _qstash_configuration_ready():
+        return {"status": "scheduler_not_configured"}
+    order = claim_boompay_provider_submission_atomic(oid, admin_approved=admin_approved)
     if not order:
         return {"status": "not_claimed"}
     customer_data = decrypt_boompay_customer_data(order)
@@ -8490,6 +8554,18 @@ def submit_boompay_provider_order(oid):
         if not mark_boompay_submission_accepted_atomic(oid, provider_order):
             mark_boompay_submission_uncertain_atomic(oid)
             return {"status": "uncertain"}
+        if admin_approved:
+            tick_id = "hootpay-boomp-approval-" + hashlib.sha256(str(oid).encode("utf-8")).hexdigest()[:40]
+            scheduled = publish_boompay_qstash_tick(tick_id, delay="1s")
+            if scheduled != "accepted":
+                notify_admin(
+                    "⚠️ <b>تم إرسال الطلب لكن جدولة المتابعة لم تتأكد</b>\n"
+                    + "رقم الطلب: <code>" + esc(oid) + "</code>\n"
+                    + "لا تعاود إرسال الطلب؛ راجع حالته من لوحة الأدمن.",
+                    event_key="boompay-approval-poll:" + str(oid),
+                )
+            return {"status": "accepted", "provider_status": provider_order["status"],
+                    "poll_scheduled": scheduled == "accepted"}
         return {"status": "accepted", "provider_status": provider_order["status"]}
     except (BoomPayUncertainResult, BoomPayConflict):
         mark_boompay_submission_uncertain_atomic(oid)
@@ -8536,8 +8612,10 @@ local state=tostring(order.provider_submission_state or 'not_submitted')
 local now=tonumber(ARGV[3]) or 0
 if action=='claim' then
   local mode=redis.call('GET',KEYS[2])
-  if mode~='automatic' then return -4 end
+  local admin_approved=(ARGV[6]=='admin_approved')
+  if mode~='automatic' and not admin_approved then return -4 end
   if not order.provider_idempotency_key or tostring(order.provider_idempotency_key)=='' then return -3 end
+  if admin_approved and state~='not_submitted' then return -7 end
   if state=='accepted' then return cjson.encode(order) end
   if state=='submitting' and now-(tonumber(order.submission_started_at) or now)<90 then return -2 end
   if state=='uncertain' and now-(tonumber(order.submission_uncertain_at) or now)<30 then return -2 end
@@ -8546,6 +8624,10 @@ if action=='claim' then
   order.submission_started_at=now
   order.last_submission_attempt_at=now
   order.provider_submission_attempts=(tonumber(order.provider_submission_attempts) or 0)+1
+  if admin_approved then
+    order.fulfillment_mode='admin_approved'
+    order.admin_approved_at=now
+  end
 elseif action=='uncertain' then
   if state=='accepted' then return 2 end
   if state~='submitting' then return 0 end
@@ -8782,8 +8864,8 @@ local order={oid=ARGV[3],uid=ARGV[1],provider='boompay',
  provider_price_egp=provider_price_egp,wallet_fx_rate=wallet_fx_rate,wallet_fx_date=ARGV[11],
  delivery_type=tostring(product.delivery_type or ''),input_key=tostring(product.input_key or ''),
  required_fields_json=ARGV[8],
- use_top=use_top,use_earn=use_earn,status='awaiting_manual_fulfillment',
- fulfillment_mode='manual',provider_idempotency_key=ARGV[6],provider_submission_state='not_submitted',
+ use_top=use_top,use_earn=use_earn,status='awaiting_admin_approval',
+ fulfillment_mode='admin_approval',provider_idempotency_key=ARGV[6],provider_submission_state='not_submitted',
  customer_data_enc=ARGV[7],created_at=tonumber(ARGV[4])}
 table.insert(pending,order)
 redis.call('SET',KEYS[1],cjson.encode(user))
@@ -8986,6 +9068,8 @@ def poll_boompay_provider_orders(limit=50):
             item for item in get_boompay_pending()
             if item.get("provider_submission_state") == "accepted"
             and item.get("provider_order_code")
+            and (get_boompay_fulfillment_mode() == "automatic"
+                 or item.get("fulfillment_mode") == "admin_approved")
             and str(item.get("provider_order_status") or "").strip().upper()
             not in human_action_statuses
         ][:max(1, min(int(limit), 100))]
@@ -9797,17 +9881,27 @@ def publish_boompay_qstash_tick(deduplication_id, delay="1s"):
 
 
 def _boompay_has_automatic_work():
-    if get_boompay_fulfillment_mode() != "automatic" or not redis or REDIS_DOWN:
+    if not redis or REDIS_DOWN:
         return False
     try:
         human_action_statuses = {"AWAITING_ACTIVATION_INFO", "SUPPORT_REQUIRED", "FAILED", "CANCELLED"}
+        mode = get_boompay_fulfillment_mode()
+        if mode == "automatic":
+            return any(
+                item.get("provider_submission_state") in ("not_submitted", "uncertain", "accepted")
+                and (item.get("provider_submission_state") != "accepted" or (
+                    item.get("provider_order_code")
+                    and str(item.get("provider_order_status") or "").strip().upper()
+                    not in human_action_statuses
+                ))
+                for item in get_boompay_pending()
+            )
         return any(
-            item.get("provider_submission_state") in ("not_submitted", "uncertain", "accepted")
-            and (item.get("provider_submission_state") != "accepted" or (
-                item.get("provider_order_code")
-                and str(item.get("provider_order_status") or "").strip().upper()
+            item.get("fulfillment_mode") == "admin_approved"
+            and item.get("provider_submission_state") == "accepted"
+            and item.get("provider_order_code")
+            and str(item.get("provider_order_status") or "").strip().upper()
                 not in human_action_statuses
-            ))
             for item in get_boompay_pending()
         )
     except Exception:
@@ -9815,10 +9909,15 @@ def _boompay_has_automatic_work():
 
 
 def run_boompay_worker(limit=20):
-    """Process automatic submissions and status checks; no-op while Manual is effective."""
-    if get_boompay_fulfillment_mode() != "automatic":
-        return {"ok": True, "mode": "manual", "submitted": 0,
-                "uncertain": 0, "blocked": 0, "poll": None}
+    """Process Automatic orders, or reconcile only orders explicitly approved by an admin."""
+    mode = get_boompay_fulfillment_mode()
+    if mode != "automatic":
+        if not _boompay_has_automatic_work():
+            return {"ok": True, "mode": "manual", "submitted": 0,
+                    "uncertain": 0, "blocked": 0, "poll": None}
+        poll_result = poll_boompay_provider_orders(limit=limit)
+        return {"ok": bool(poll_result.get("ok")), "mode": "admin_approved",
+                "submitted": 0, "uncertain": 0, "blocked": 0, "poll": poll_result}
     candidates = [
         item for item in get_boompay_pending()
         if item.get("provider_submission_state") in ("not_submitted", "uncertain")
@@ -10577,20 +10676,43 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
                 f"• <code>{esc(oid)}</code> — {esc(name)}: "
                 + esc(boompay_admin_order_status_label(order))
             )
+            state = str(order.get("provider_submission_state") or "not_submitted").strip().lower()
             can_complete, can_reject = boompay_admin_order_actions(order)
             label=f"{name} — {format_currency_amount(order.get('price',0),order.get('price_currency','EGP'))} — {order.get('uid','')}"
-            if can_complete:
-                kb.append([{"text":"✅ تسجيل التسليم: "+label[:35],"callback_data":"bp_admin_done:"+oid}])
-            if can_reject:
+            if state == "not_submitted":
+                kb.append([{"text":"✅ موافقة وإرسال الطلب: "+label[:30],"callback_data":"bp_admin_approve:"+oid}])
+                kb.append([{"text":"❌ رفض واسترجاع: "+oid,"callback_data":"bp_admin_no:"+oid}])
+            elif can_reject:
                 kb.append([{"text":"❌ رفض واسترجاع: "+oid,"callback_data":"bp_admin_no:"+oid}])
         kb.append([{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}])
         body = (
             "📦 <b>طلبات BoomPay المعلقة</b>\n\n"
             + "\n".join(status_lines)
-            + "\n\nالتسليم اليدوي متاح للطلبات غير المرسلة فقط، أو لتسجيل بيانات التسليم بعد تأكيد اكتمال الطلب لدى المزود. "
-              "لا ترفض أو تسترد طلبًا أرسله المزود أو كانت نتيجة إرساله غير مؤكدة."
+            + "\n\nزر «موافقة وإرسال الطلب» يرسل الطلب تلقائيًا بعد موافقتك. لا تكرر الموافقة إذا كانت نتيجة الإرسال غير مؤكدة."
         )
         edit(chat_id,msg_id,body,kb)
+    elif data.startswith("bp_admin_approve:"):
+        if chat_type != "private" or not is_admin(uid) or str(chat_id) != str(uid):
+            edit(chat_id,msg_id,"⚠️ الموافقة على الطلبات متاحة للأدمن في المحادثة الخاصة فقط."); return
+        oid=data.split(":",1)[1]
+        order=next((x for x in get_boompay_pending() if str(x.get("oid"))==oid),None)
+        if not order:
+            edit(chat_id,msg_id,"الطلب غير موجود أو اتعالج بالفعل."); return
+        if order.get("provider_submission_state") != "not_submitted":
+            edit(chat_id,msg_id,"⚠️ الطلب لم يعد في انتظار الموافقة. لا تعاود الإرسال؛ راجع حالته أولًا."); return
+        result=submit_boompay_provider_order(oid, admin_approved=True)
+        state=result.get("status")
+        if state=="accepted":
+            edit(chat_id,msg_id,"✅ تمت الموافقة وإرسال الطلب بنجاح. متابعة الحالة داخلية فقط، وتحديثات التنفيذ تصل للمستخدم من الخدمة نفسها.")
+        elif state=="uncertain":
+            notify_admin("⚠️ <b>نتيجة إرسال طلب غير مؤكدة</b>\nرقم الطلب: <code>"+esc(oid)+"</code>\nلا تعاود الموافقة أو إرسال الطلب. يلزم التحقق من الحالة قبل أي إجراء.",event_key="boompay-uncertain:"+oid)
+            edit(chat_id,msg_id,"⚠️ تعذر تأكيد نتيجة الإرسال. تم إيقاف إعادة المحاولة لحماية الطلب من التكرار؛ راجع حالته قبل أي إجراء.")
+        elif state=="blocked":
+            edit(chat_id,msg_id,"⚠️ لم يتم إرسال الطلب بسبب مشكلة في بياناته أو إعدادات الاتصال. لم يبدأ شراء جديد؛ يمكنك رفض الطلب واسترجاع الحجز.")
+        elif state=="scheduler_not_configured":
+            edit(chat_id,msg_id,"⚠️ لم يتم إرسال الطلب لأن نظام المتابعة الآمنة غير مهيأ. لم يتم تنفيذ أي شراء.")
+        else:
+            edit(chat_id,msg_id,"⚠️ لم يتم إرسال الطلب. قد يكون قيد المعالجة بالفعل أو لم تعد حالته تسمح بالموافقة.")
     elif data.startswith("bp_admin_done:"):
         if chat_type != "private":
             edit(chat_id,msg_id,"⚠️ معالجة بيانات التسليم متاحة في المحادثة الخاصة مع البوت فقط."); return
@@ -11945,8 +12067,8 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         screen_send(chat_id, localize_telegram_payload(uid, "تم استلام طلبك وحجز ") + esc(format_currency_amount(order["price"], order.get("price_currency", "EGP"))) + ".\n"
              + localize_telegram_payload(uid, "المنتج: ") + esc(order["name"]) + "\n"
              + localize_telegram_payload(uid, "رقم الطلب: ") + "<code>" + esc(order["oid"]) + "</code>\n"
-             + localize_telegram_payload(uid, "الحالة: في انتظار التنفيذ اليدوي من الإدارة."))
-        notify_admin("📦 <b>طلب BoomPay يدوي جديد</b>\nالمنتج: "+esc(order["name"])+"\nسعر العميل: "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+"\nالعميل: "+esc(uid)+"\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\nتكلفة المزود: $"+esc(order["provider_usd"])+"\nمرجع تحويل محفظة العميل: "+esc(order.get("wallet_fx_rate",1))+" بتاريخ "+esc(order.get("wallet_fx_date",""))+"\nبيانات العميل محفوظة مشفرة.")
+             + localize_telegram_payload(uid, "الحالة: في انتظار موافقة الإدارة."))
+        notify_admin("📦 <b>طلب جديد في انتظار موافقتك</b>\nالمنتج: "+esc(order["name"])+"\nسعر العميل: "+esc(format_currency_amount(order["price"],order.get("price_currency","EGP")))+"\nالعميل: "+esc(uid)+"\nرقم الطلب: <code>"+esc(order["oid"])+"</code>\nتكلفة الشراء: $"+esc(order["provider_usd"])+"\nبيانات العميل محفوظة ومشفرة.")
         return
     if step in ("binance_api_key", "binance_api_secret"):
         update = request.get_json(silent=True) or {}
