@@ -12558,7 +12558,8 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             + str(category_count) + " "
             + localize_telegram_payload(uid, "قسم متاح. اختار القسم اللي يناسبك.")
         )
-        screen_send(chat_id, store_intro, kb)
+        if screen_send(chat_id, store_intro, kb):
+            send_home_menu_hint(chat_id, uid)
         return
     if text in ("💰 الرصيد","الرصيد"):
         u=get_user(uid); currency=get_user_currency(uid) or "غير محددة"
