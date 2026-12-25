@@ -138,6 +138,16 @@ class AdminBoomPaySettingsTests(unittest.TestCase):
             self.assertFalse(bot.save_boompay_auth_scheme("X-API-Key"))
             self.assertFalse(bot.save_boompay_base_url("https://api.example.com"))
 
+    def test_qstash_worker_url_is_not_confused_with_regional_api_url(self):
+        with patch.object(bot, "QSTASH_TOKEN", "test-token"), patch.object(bot, "QSTASH_CURRENT_SIGNING_KEY", "current-signing-key"), patch.object(bot, "QSTASH_NEXT_SIGNING_KEY", "next-signing-key"), patch.object(bot, "QSTASH_WORKER_URL", "https://hootpay-bot.vercel.app/internal/boompay/qstash-worker"):
+            self.assertTrue(bot._qstash_configuration_ready())
+        with patch.object(bot, "QSTASH_TOKEN", "test-token"), patch.object(bot, "QSTASH_CURRENT_SIGNING_KEY", "current-signing-key"), patch.object(bot, "QSTASH_NEXT_SIGNING_KEY", "next-signing-key"), patch.object(bot, "QSTASH_WORKER_URL", "https://qstash-eu-central-1.upstash.io"):
+            self.assertFalse(bot._qstash_configuration_ready())
+
+    def test_qstash_api_uses_the_configured_regional_endpoint(self):
+        with patch.dict("os.environ", {"QSTASH_URL": "https://qstash-eu-central-1.upstash.io"}):
+            self.assertEqual(bot._qstash_api_base_url(), "https://qstash-eu-central-1.upstash.io")
+
     def test_worker_endpoint_rejects_missing_or_invalid_secret(self):
         client = bot.app.test_client()
         with patch.object(bot, "CRON_SECRET", ""):
