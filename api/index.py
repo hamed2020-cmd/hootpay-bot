@@ -5261,7 +5261,7 @@ def cats_kb(viewer_uid=None):
             row.append({"text":f"{emoji} {c} ({cnt})","callback_data":f"cat:{c}"})
         if len(row)==3: kb.append(row); row=[]
     if row: kb.append(row)
-    kb.append([{"text":"🔎 بحث عن قسم","callback_data":"shop_search"}])
+    if kb: kb.append([{"text":"🔎 بحث عن قسم","callback_data":"shop_search"}])
     return kb
 def product_card(p, show_admin=False, viewer_uid=None):
     status="🟢 متوفر" if p["stock"]>0 else "🔴 نفذ"
@@ -7073,7 +7073,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             message += "على الأدمن مزامنة كتالوج BoomPay من إعدادات المزود أولًا."
             keyboard = [[{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}]] if is_admin(uid) else None
             screen_send(chat_id, message, keyboard); return
-        category_count = sum(len(row) for row in kb)
+        category_count = sum(1 for row in kb for button in row if button.get("callback_data") != "shop_search")
         store_intro = (
             localize_telegram_payload(uid, "🛒 <b>المتجر - اختر قسم:</b>") + "\n\n"
             + localize_telegram_payload(uid, "دليل متجر Hoot Pay") + "\n"
@@ -10208,7 +10208,7 @@ def cats_kb(viewer_uid=None):
             row.append({"text":f"{emoji} {c} ({cnt})","callback_data":f"cat:{c}"})
         if len(row)==3: kb.append(row); row=[]
     if row: kb.append(row)
-    kb.append([{"text":"🔎 بحث عن قسم","callback_data":"shop_search"}])
+    if kb: kb.append([{"text":"🔎 بحث عن قسم","callback_data":"shop_search"}])
     return kb
 def product_card(p, show_admin=False, viewer_uid=None):
     tr = lambda phrase: localize_telegram_payload(viewer_uid, phrase) if viewer_uid is not None else phrase
@@ -12583,7 +12583,7 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
             message += "على الأدمن مزامنة كتالوج BoomPay من إعدادات المزود أولًا."
             keyboard = [[{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}]] if is_admin(uid) else None
             screen_send(chat_id, message, keyboard); return
-        category_count = sum(len(row) for row in kb)
+        category_count = sum(1 for row in kb for button in row if button.get("callback_data") != "shop_search")
         store_intro = (
             localize_telegram_payload(uid, "🛒 <b>المتجر - اختر قسم:</b>") + "\n\n"
             + localize_telegram_payload(uid, "دليل متجر Hoot Pay") + "\n"
