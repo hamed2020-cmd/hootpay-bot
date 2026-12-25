@@ -10392,7 +10392,10 @@ def boompay_qstash_worker_endpoint():
         worker_payload=json.loads(raw_body.decode("utf-8") or "{}")
     except Exception:
         return jsonify({"ok":False,"error":"invalid_worker_payload"}), 400
-    if isinstance(worker_payload, dict) and worker_payload.get("type") == "boompay_fx_catalog_refresh":\n        result = run_scheduled_boompay_catalog_refresh()\n        return jsonify(result), (200 if result.get("ok") else 503)\n    if isinstance(worker_payload,dict) and worker_payload.get("type")=="marketplace_account_escrow":
+    if isinstance(worker_payload, dict) and worker_payload.get("type") == "boompay_fx_catalog_refresh":
+        result = run_scheduled_boompay_catalog_refresh()
+        return jsonify(result), (200 if result.get("ok") else 503)
+    if isinstance(worker_payload,dict) and worker_payload.get("type")=="marketplace_account_escrow":
         result=process_marketplace_account_escrow_order(str(worker_payload.get("oid","")))
         return jsonify(result),(200 if result.get("ok") else 503)
     if isinstance(worker_payload, dict) and worker_payload.get("type") == "product_restock_broadcast":
@@ -10893,7 +10896,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         mode_label = "⚡ أوتوماتيك" if mode == "automatic" else "🖐️ يدوي — بموافقة الإدارة"
         auto_label = "⚡ الأوتوماتيك ✓ (مفعّل)" if mode == "automatic" else "⚡ تفعيل الأوتوماتيك"
         manual_label = "🖐️ اليدوي ✓ (مفعّل)" if mode == "manual" else "🖐️ تفعيل اليدوي"
-        refresh_status = format_boompay_catalog_refresh_status()\n        edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\n\n{refresh_status}\n\nالحالة: {status}\nوضع التنفيذ الحالي: <b>{mode_label}</b>\n\n⚡ الأوتوماتيك: إرسال الطلب تلقائيًا بعد إنشائه.\n🖐️ اليدوي: ينتظر موافقتك ثم يرسله البوت ويتابع حالته داخليًا.\n\nالمصادقة: {esc(get_boompay_auth_scheme())}\nرابط API: {esc(get_boompay_base_url())}\nالمفتاح لا يظهر بعد الحفظ.\n\nاختر وضع التنفيذ:", [
+        refresh_status = format_boompay_catalog_refresh_status()
+        edit(chat_id, msg_id, f"🔐 <b>إعدادات BoomPay</b>\n\n{refresh_status}\n\nالحالة: {status}\nوضع التنفيذ الحالي: <b>{mode_label}</b>\n\n⚡ الأوتوماتيك: إرسال الطلب تلقائيًا بعد إنشائه.\n🖐️ اليدوي: ينتظر موافقتك ثم يرسله البوت ويتابع حالته داخليًا.\n\nالمصادقة: {esc(get_boompay_auth_scheme())}\nرابط API: {esc(get_boompay_base_url())}\nالمفتاح لا يظهر بعد الحفظ.\n\nاختر وضع التنفيذ:", [
             [{"text":auto_label,"callback_data":"admin_boompay_mode_auto","style":"success" if mode == "automatic" else "primary"}],
             [{"text":manual_label,"callback_data":"admin_boompay_mode_manual","style":"success" if mode == "manual" else "primary"}],
             [{"text":"➕ إضافة / تغيير مفتاح API","callback_data":"admin_boompay_set"}],
