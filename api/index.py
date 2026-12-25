@@ -5569,11 +5569,13 @@ def webhook():
             print("HANDLE CALLBACK ERROR:", type(e).__name__, "action=" + callback_action)
         else:
             print("HANDLE MESSAGE ERROR:", type(e).__name__)
+        traceback.print_exc()
         try:
             if "message" in upd: send(upd["message"]["chat"]["id"], "حصلت مشكلة، جرب تاني")
             if "callback_query" in upd: send(upd["callback_query"]["message"]["chat"]["id"], "حصلت مشكلة، جرب تاني")
         except Exception as send_error:
             print("HANDLE FALLBACK SEND ERROR:", type(send_error).__name__)
+            traceback.print_exc()
     return jsonify({"ok":True})
 
 def handle(upd):
