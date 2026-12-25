@@ -80,7 +80,7 @@ class BoomPayClient:
             raise BoomPayNotConfigured("BoomPay API credentials are not configured.")
         auth_header = "X-API-Key" if self.auth_scheme == "X-API-Key" else "Authorization"
         auth_value = self.api_key if self.auth_scheme == "X-API-Key" else f"Bearer {self.api_key}"
-        headers = {auth_header: auth_value, "Accept": "application/json"}
+        headers = {auth_header: auth_value, "Accept": "application/json", "Accept-Language": "ar-EG,ar;q=0.9,en;q=0.8"}
         if json_body is not None:
             headers["Content-Type"] = "application/json"
         if idempotency_key:
