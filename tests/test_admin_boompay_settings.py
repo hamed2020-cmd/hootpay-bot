@@ -69,15 +69,16 @@ class AdminBoomPaySettingsTests(unittest.TestCase):
             self.assertFalse(bot.save_boompay_api_key("secret"))
             self.assertIsNone(bot.load_boompay_api_key())
 
-    def test_global_fulfillment_mode_defaults_and_fails_closed_to_manual(self):
+    def test_global_fulfillment_mode_can_switch_between_manual_and_automatic(self):
         self.assertEqual(bot.get_boompay_fulfillment_mode(), "manual")
-        self.redis.set("hootpay:settings:boompay_fulfillment_mode", "automatic")
-        self.assertEqual(bot.get_boompay_fulfillment_mode(), "manual")
-        self.assertTrue(bot.save_boompay_fulfillment_mode("manual"))
+        self.assertTrue(bot.save_boompay_fulfillment_mode("automatic"))
         self.assertEqual(
-            self.redis.get("hootpay:settings:boompay_fulfillment_mode"), "manual"
+            self.redis.get("hootpay:settings:boompay_fulfillment_mode"), "automatic"
         )
-        self.assertFalse(bot.save_boompay_fulfillment_mode("automatic"))
+        self.assertEqual(bot.get_boompay_fulfillment_mode(), "automatic")
+        self.assertTrue(bot.save_boompay_fulfillment_mode("manual"))
+        self.assertEqual(bot.get_boompay_fulfillment_mode(), "manual")
+        self.assertFalse(bot.save_boompay_fulfillment_mode("invalid"))
         self.assertEqual(bot.get_boompay_fulfillment_mode(), "manual")
 
     def test_global_fulfillment_mode_fails_closed_without_redis(self):
@@ -86,7 +87,7 @@ class AdminBoomPaySettingsTests(unittest.TestCase):
             self.assertFalse(bot.save_boompay_fulfillment_mode("manual"))
             self.assertFalse(bot.save_boompay_fulfillment_mode("automatic"))
 
-    def test_automatic_readiness_report_never_unlocks_automatic(self):
+    def test_automatic_readiness_report_is_informational_and_mode_is_switchable(self):
         self.assertTrue(bot.save_boompay_api_key("boompay-test-key"))
         checks = bot.get_boompay_automatic_readiness()
         self.assertTrue(checks["storage"])
@@ -98,8 +99,8 @@ class AdminBoomPaySettingsTests(unittest.TestCase):
         self.assertFalse(checks["live_lifecycle"])
         self.assertFalse(checks["activation_info_schema"])
         self.assertEqual(checks["effective_mode"], "manual")
-        self.assertFalse(bot.save_boompay_fulfillment_mode("automatic"))
-        self.assertEqual(bot.get_boompay_fulfillment_mode(), "manual")
+        self.assertTrue(bot.save_boompay_fulfillment_mode("automatic"))
+        self.assertEqual(bot.get_boompay_fulfillment_mode(), "automatic")
 
     def test_readiness_requires_a_successful_redis_ping(self):
         self.redis.ping_ok = False
@@ -112,7 +113,7 @@ class AdminBoomPaySettingsTests(unittest.TestCase):
         report = bot.format_boompay_readiness()
         self.assertNotIn("private-provider-key", report)
         self.assertNotIn("test-cron-secret", report)
-        self.assertIn("يدوي فقط", report)
+        self.assertIn("الوضع الحالي", report)
 
     def test_auth_scheme_is_persisted_and_validated(self):
         self.assertEqual(bot.get_boompay_auth_scheme(), "Bearer")
