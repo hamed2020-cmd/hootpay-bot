@@ -4029,6 +4029,7 @@ def reserve_boompay_order_atomic(uid, product, oid, catalog_version, customer_da
     if not redis or REDIS_DOWN:
         return None, "database"
     try:
+        fulfillment_mode = get_boompay_fulfillment_mode()
         wallet_currency = get_user_currency(str(uid))
         if wallet_currency not in ("EGP", "USD"):
             return None, "currency"
@@ -4043,14 +4044,14 @@ def reserve_boompay_order_atomic(uid, product, oid, catalog_version, customer_da
         result = redis.eval(
             BOOMPAY_RESERVE_LUA,
             keys=[f"hootpay:user:{uid}", BOOMPAY_PENDING_KEY, BOOMPAY_CATALOG_KEY],
-            args=[str(uid), json.dumps(product, ensure_ascii=False), str(oid), str(int(time.time())), str(catalog_version), provider_idempotency_key(oid), str(customer_data_enc), json.dumps(product.get("required_fields") or [], ensure_ascii=False), wallet_currency, str(wallet_fx_rate), str(wallet_fx_date)]
+            args=[str(uid), json.dumps(product, ensure_ascii=False), str(oid), str(int(time.time())), str(catalog_version), provider_idempotency_key(oid), str(customer_data_enc), json.dumps(product.get("required_fields") or [], ensure_ascii=False), wallet_currency, str(wallet_fx_rate), str(wallet_fx_date), fulfillment_mode]
         )
         if isinstance(result, bytes): result = result.decode()
         if isinstance(result, str):
             try:
                 parsed = json.loads(result)
                 if isinstance(parsed, dict):
-                    if get_boompay_fulfillment_mode() == "automatic":
+                    if fulfillment_mode == "automatic":
                         start_id = "hootpay-start-" + hashlib.sha256(str(oid).encode("utf-8")).hexdigest()[:40]
                         schedule_result = publish_boompay_qstash_tick(start_id, delay="1s")
                         if schedule_result == "uncertain":
@@ -4118,8 +4119,8 @@ local order={oid=ARGV[3],uid=ARGV[1],provider='boompay',
  provider_price_egp=provider_price_egp,wallet_fx_rate=wallet_fx_rate,wallet_fx_date=ARGV[11],
  delivery_type=tostring(product.delivery_type or ''),input_key=tostring(product.input_key or ''),
  required_fields_json=ARGV[8],
- use_top=use_top,use_earn=use_earn,status='awaiting_admin_approval',
- fulfillment_mode='admin_approval',provider_idempotency_key=ARGV[6],provider_submission_state='not_submitted',
+ use_top=use_top,use_earn=use_earn,status=(ARGV[12]=='automatic' and 'automatic_pending' or 'awaiting_admin_approval'),
+ fulfillment_mode=(ARGV[12]=='automatic' and 'automatic' or 'admin_approval'),provider_idempotency_key=ARGV[6],provider_submission_state='not_submitted',
  customer_data_enc=ARGV[7],created_at=tonumber(ARGV[4])}
 table.insert(pending,order)
 redis.call('SET',KEYS[1],cjson.encode(user))
@@ -4322,8 +4323,6 @@ def poll_boompay_provider_orders(limit=50):
             item for item in get_boompay_pending()
             if item.get("provider_submission_state") == "accepted"
             and item.get("provider_order_code")
-            and (get_boompay_fulfillment_mode() == "automatic"
-                 or item.get("fulfillment_mode") == "admin_approved")
             and str(item.get("provider_order_status") or "").strip().upper()
             not in human_action_statuses
         ][:max(1, min(int(limit), 100))]
@@ -5093,8 +5092,7 @@ def _boompay_has_automatic_work():
                 for item in get_boompay_pending()
             )
         return any(
-            item.get("fulfillment_mode") == "admin_approved"
-            and item.get("provider_submission_state") == "accepted"
+            item.get("provider_submission_state") == "accepted"
             and item.get("provider_order_code")
             and str(item.get("provider_order_status") or "").strip().upper()
                 not in human_action_statuses
@@ -5116,7 +5114,8 @@ def run_boompay_worker(limit=20):
                 "submitted": 0, "uncertain": 0, "blocked": 0, "poll": poll_result}
     candidates = [
         item for item in get_boompay_pending()
-        if item.get("provider_submission_state") in ("not_submitted", "uncertain")
+        if item.get("fulfillment_mode") == "automatic"
+        and item.get("provider_submission_state") in ("not_submitted", "uncertain")
     ][:max(1, min(int(limit), 50))]
     counts = {"ok": True, "mode": "automatic", "submitted": 0,
               "uncertain": 0, "blocked": 0, "not_claimed": 0}
@@ -8842,6 +8841,7 @@ def reserve_boompay_order_atomic(uid, product, oid, catalog_version, customer_da
     if not redis or REDIS_DOWN:
         return None, "database"
     try:
+        fulfillment_mode = get_boompay_fulfillment_mode()
         wallet_currency = get_user_currency(str(uid))
         if wallet_currency not in ("EGP", "USD"):
             return None, "currency"
@@ -8856,14 +8856,14 @@ def reserve_boompay_order_atomic(uid, product, oid, catalog_version, customer_da
         result = redis.eval(
             BOOMPAY_RESERVE_LUA,
             keys=[f"hootpay:user:{uid}", BOOMPAY_PENDING_KEY, BOOMPAY_CATALOG_KEY],
-            args=[str(uid), json.dumps(product, ensure_ascii=False), str(oid), str(int(time.time())), str(catalog_version), provider_idempotency_key(oid), str(customer_data_enc), json.dumps(product.get("required_fields") or [], ensure_ascii=False), wallet_currency, str(wallet_fx_rate), str(wallet_fx_date)]
+            args=[str(uid), json.dumps(product, ensure_ascii=False), str(oid), str(int(time.time())), str(catalog_version), provider_idempotency_key(oid), str(customer_data_enc), json.dumps(product.get("required_fields") or [], ensure_ascii=False), wallet_currency, str(wallet_fx_rate), str(wallet_fx_date), fulfillment_mode]
         )
         if isinstance(result, bytes): result = result.decode()
         if isinstance(result, str):
             try:
                 parsed = json.loads(result)
                 if isinstance(parsed, dict):
-                    if get_boompay_fulfillment_mode() == "automatic":
+                    if fulfillment_mode == "automatic":
                         start_id = "hootpay-start-" + hashlib.sha256(str(oid).encode("utf-8")).hexdigest()[:40]
                         schedule_result = publish_boompay_qstash_tick(start_id, delay="1s")
                         if schedule_result == "uncertain":
@@ -8931,8 +8931,8 @@ local order={oid=ARGV[3],uid=ARGV[1],provider='boompay',
  provider_price_egp=provider_price_egp,wallet_fx_rate=wallet_fx_rate,wallet_fx_date=ARGV[11],
  delivery_type=tostring(product.delivery_type or ''),input_key=tostring(product.input_key or ''),
  required_fields_json=ARGV[8],
- use_top=use_top,use_earn=use_earn,status='awaiting_admin_approval',
- fulfillment_mode='admin_approval',provider_idempotency_key=ARGV[6],provider_submission_state='not_submitted',
+ use_top=use_top,use_earn=use_earn,status=(ARGV[12]=='automatic' and 'automatic_pending' or 'awaiting_admin_approval'),
+ fulfillment_mode=(ARGV[12]=='automatic' and 'automatic' or 'admin_approval'),provider_idempotency_key=ARGV[6],provider_submission_state='not_submitted',
  customer_data_enc=ARGV[7],created_at=tonumber(ARGV[4])}
 table.insert(pending,order)
 redis.call('SET',KEYS[1],cjson.encode(user))
@@ -9135,8 +9135,6 @@ def poll_boompay_provider_orders(limit=50):
             item for item in get_boompay_pending()
             if item.get("provider_submission_state") == "accepted"
             and item.get("provider_order_code")
-            and (get_boompay_fulfillment_mode() == "automatic"
-                 or item.get("fulfillment_mode") == "admin_approved")
             and str(item.get("provider_order_status") or "").strip().upper()
             not in human_action_statuses
         ][:max(1, min(int(limit), 100))]
@@ -9970,8 +9968,7 @@ def _boompay_has_automatic_work():
                 for item in get_boompay_pending()
             )
         return any(
-            item.get("fulfillment_mode") == "admin_approved"
-            and item.get("provider_submission_state") == "accepted"
+            item.get("provider_submission_state") == "accepted"
             and item.get("provider_order_code")
             and str(item.get("provider_order_status") or "").strip().upper()
                 not in human_action_statuses
@@ -9993,7 +9990,8 @@ def run_boompay_worker(limit=20):
                 "submitted": 0, "uncertain": 0, "blocked": 0, "poll": poll_result}
     candidates = [
         item for item in get_boompay_pending()
-        if item.get("provider_submission_state") in ("not_submitted", "uncertain")
+        if item.get("fulfillment_mode") == "automatic"
+        and item.get("provider_submission_state") in ("not_submitted", "uncertain")
     ][:max(1, min(int(limit), 50))]
     counts = {"ok": True, "mode": "automatic", "submitted": 0,
               "uncertain": 0, "blocked": 0, "not_claimed": 0}
