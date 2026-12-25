@@ -4861,6 +4861,18 @@ def boompay_service_details(item):
     raw = re.sub(r"\s+", " ", normalize_provider_service_text(raw)).strip()
     if not raw or raw.casefold() == "product name unavailable" or is_opaque_provider_identifier(raw):
         return "Other services", custom_emoji
+
+    # Arabic product titles often transliterate a brand instead of using its
+    # Latin spelling. Canonicalize known brand aliases before the generic
+    # first-word fallback so "كانفا برو ..." and "Canva Pro ..." share one
+    # storefront category.
+    arabic_brand_aliases = (
+        (r"كانفا|كنفا", "Canva", "🎨"),
+    )
+    for pattern, canonical_name, canonical_emoji in arabic_brand_aliases:
+        if re.search(pattern, raw, flags=re.I):
+            return canonical_name, custom_emoji or canonical_emoji
+
     english_words = re.findall(r"[A-Za-z][A-Za-z0-9.+#_-]*", raw)
     ignored = {
         "pro", "premium", "basic", "plus", "standard", "team", "business",
