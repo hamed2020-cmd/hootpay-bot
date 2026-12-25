@@ -4787,7 +4787,7 @@ def boompay_service_details(item):
     # Category grouping stays tied to the provider's original product title;
     # the editable display name only changes the product button and detail header.
     raw = provider_product_name(item) or display_name
-    raw = re.sub(r"\s+", " ", raw).strip()
+    raw = re.sub(r"\s+", " ", normalize_provider_service_text(raw)).strip()
     if not raw or raw.casefold() == "product name unavailable" or is_opaque_provider_identifier(raw):
         return "Other services", custom_emoji
     english_words = re.findall(r"[A-Za-z][A-Za-z0-9.+#_-]*", raw)
