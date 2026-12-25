@@ -146,5 +146,65 @@ class BoomPayCatalogScheduleTests(unittest.TestCase):
         refresh.assert_called_once_with()
 
 
+    def test_store_categories_come_from_english_service_name_first(self):
+        self.assertEqual(
+            app.classify_boompay_product({"name": "ElevenLabs API 131K Credits"}),
+            "provider_elevenlabs",
+        )
+        self.assertEqual(
+            app.classify_boompay_product({"name": "Envato Elements Subscription - 1 Month"}),
+            "provider_envato_elements",
+        )
+        self.assertEqual(
+            app.classify_boompay_product({"name": "اشتراك Canva Pro لمدة شهر"}),
+            "provider_canva",
+        )
+
+    def test_arabic_service_name_is_used_when_no_english_name_exists(self):
+        self.assertEqual(
+            app.boompay_service_details({"name": "اشتراك منصة تعليمية شهر"}),
+            ("منصة تعليمية", "📦"),
+        )
+
+    def test_category_labels_include_service_emoji_and_ignore_legacy_override(self):
+        snapshot = {"products": [
+            {"provider_id": "1", "name": "ElevenLabs API 131K Credits"},
+            {"provider_id": "2", "name": "ElevenLabs Creator 12 Months"},
+        ]}
+        self.assertEqual(
+            app.boompay_product_category(snapshot["products"][0], {"1": "provider_wrong"}),
+            "provider_elevenlabs",
+        )
+        self.assertEqual(
+            app.boompay_category_labels(snapshot)["provider_elevenlabs"],
+            "🔊 ElevenLabs",
+        )
+
+    def test_boompay_product_and_category_buttons_use_primary_style(self):
+        snapshot = {
+            "version": "v1",
+            "products": [{
+                "provider_id": "1", "name": "ElevenLabs API 131K Credits",
+                "available": True, "customer_price_egp": "275",
+            }],
+        }
+        with patch.object(app, "boompay_display_price", return_value="275.00 ج.م"):
+            keyboard = app.boompay_store_keyboard(snapshot, category="provider_elevenlabs")
+        self.assertEqual(keyboard[0][0]["style"], "primary")
+        self.assertEqual(keyboard[-1][0]["style"], "primary")
+
+    def test_category_keyboard_buttons_use_primary_style(self):
+        snapshot = {"updated_at": int(app.time.time()), "products": [
+            {"provider_id": "1", "name": "Envato Elements Subscription"},
+        ]}
+        with patch.object(app, "get_products", return_value=[]), \
+             patch.object(app, "get_hidden_cats", return_value=[]), \
+             patch.object(app, "get_custom_cats", return_value={}), \
+             patch.object(app, "get_boompay_catalog", return_value=snapshot), \
+             patch.object(app, "get_boompay_category_overrides", return_value={}):
+            keyboard = app.cats_kb()
+        self.assertEqual(keyboard[0][0]["style"], "primary")
+        self.assertIn("🧩 Envato Elements", keyboard[0][0]["text"])
+
 if __name__ == "__main__":
     unittest.main()
