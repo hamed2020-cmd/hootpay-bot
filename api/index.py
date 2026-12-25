@@ -4776,7 +4776,10 @@ def boompay_provider_description_html(value):
 
 def boompay_service_details(item):
     """Derive category text from the actual product title; no invented brand names or default emoji."""
-    raw, custom_emoji = boompay_product_display(item)
+    display_name, custom_emoji = boompay_product_display(item)
+    # Category grouping stays tied to the provider's original product title;
+    # the editable display name only changes the product button and detail header.
+    raw = provider_product_name(item) or display_name
     raw = re.sub(r"\s+", " ", normalize_provider_service_text(raw)).strip()
     if not raw or raw.casefold() == "product name unavailable" or is_opaque_provider_identifier(raw):
         return "Other services", custom_emoji
