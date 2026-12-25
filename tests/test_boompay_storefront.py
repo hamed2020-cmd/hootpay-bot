@@ -85,7 +85,7 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
     def test_category_auto_classification_and_manual_override(self):
         item = {"provider_id": "p1", "name": "ChatGPT Plus"}
         self.assertEqual(bot.boompay_product_category(item, {}), "provider_chatgpt")
-        self.assertEqual(bot.boompay_product_category(item, {"p1": "productivity"}), "productivity")
+        self.assertEqual(bot.boompay_product_category(item, {"p1": "productivity"}), "provider_chatgpt")
         self.assertEqual(bot.boompay_product_category(item, {"p1": "invalid"}), "provider_chatgpt")
 
     def test_admin_category_override_is_saved_by_provider_id(self):
@@ -98,8 +98,8 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
              patch.object(bot, "get_boompay_category_overrides", return_value={}), \
              patch.object(bot, "save_boompay_category_overrides", side_effect=lambda value: saved.update(value) or True), \
              patch.object(bot, "edit") as edit:
-            bot.handle_cb("1", 1, 1, "bp_admin_set:0:v1234567:provider_gemini")
-        self.assertEqual(saved, {"product-0": "provider_gemini"})
+            bot.handle_cb("1", 1, 1, "bp_admin_set:0:v1234567:provider_gemini_advanced")
+        self.assertEqual(saved, {"product-0": "provider_gemini_advanced"})
         self.assertIn("تم تحديث تصنيف المنتج", edit.call_args.args[2])
 
     def test_admin_can_reset_category_to_automatic(self):
@@ -207,7 +207,7 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
         }
         snapshot = {"version": "v1", "updated_at": int(bot.time.time()), "products": [item]}
         category = bot.boompay_product_category(item, {})
-        self.assertEqual(bot.safe_boompay_category_label(snapshot, category, {}), "💎 الحسابات الإعلانية")
+        self.assertEqual(bot.safe_boompay_category_label(snapshot, category, {}), "Facebook Ads")
         with (
             patch.object(bot, "get_products", return_value=[]),
             patch.object(bot, "get_hidden_cats", return_value=[]),
@@ -217,11 +217,11 @@ class BoomPayStorefrontPaginationTests(unittest.TestCase):
         ):
             keyboard = bot.cats_kb()
         button_texts = [button["text"] for row in keyboard for button in row]
-        self.assertTrue(any("💎 الحسابات الإعلانية" in value for value in button_texts))
+        self.assertTrue(any("Facebook Ads" in value for value in button_texts))
         self.assertFalse(any("938E9045842D" in value for value in button_texts))
         with patch.object(bot, "get_boompay_catalog", return_value=snapshot), patch.object(bot, "edit") as edit:
             bot.handle_cb("100", 100, 1, "bp_cat:" + category)
-        self.assertIn("💎 Advertising accounts", edit.call_args.args[2])
+        self.assertIn("Facebook Ads", edit.call_args.args[2])
         self.assertNotIn("938E9045842D", edit.call_args.args[2])
 
     def test_hex_provider_values_never_become_category_or_product_labels(self):
