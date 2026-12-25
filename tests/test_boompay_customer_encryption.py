@@ -47,6 +47,8 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
         class Client:
             def __init__(self):
                 self.calls = []
+            def get_balance(self):
+                return {"currency": "USD", "balance": "10.00"}
             def create_order(self, payload, key):
                 self.calls.append((payload, key))
                 return {"order": {"code": "BP-APPROVED", "status": "QUEUED"}}
@@ -68,6 +70,33 @@ class BoomPayCustomerEncryptionTests(unittest.TestCase):
             "saved-approval-key",
         )])
         publish.assert_called_once()
+
+    def test_admin_approval_blocks_provider_post_when_provider_wallet_is_underfunded(self):
+        order = {
+            "oid": "bp-underfunded", "provider_id": "product-approval",
+            "provider_usd": "3.50", "provider_idempotency_key": "saved-key",
+            "delivery_type": "supplier", "input_key": "email",
+            "required_fields_json": "[\"email\"]", "customer_data_enc": "encrypted",
+        }
+        class Client:
+            def __init__(self):
+                self.create_calls = 0
+            def get_balance(self):
+                return {"currency": "USD", "balance": "0.00"}
+            def create_order(self, payload, key):
+                self.create_calls += 1
+                raise AssertionError("provider POST must not run with insufficient balance")
+        client = Client()
+        with patch.object(bot, "get_boompay_fulfillment_mode", return_value="manual"), \
+             patch.object(bot, "_qstash_configuration_ready", return_value=True), \
+             patch.object(bot, "claim_boompay_provider_submission_atomic", return_value=order), \
+             patch.object(bot, "decrypt_boompay_customer_data", return_value={"email": "buyer@example.com"}), \
+             patch.object(bot, "build_boompay_client", return_value=client), \
+             patch.object(bot, "mark_boompay_submission_blocked_atomic", return_value=True) as blocked:
+            result = bot.submit_boompay_provider_order("bp-underfunded", admin_approved=True)
+        self.assertEqual(result, {"status": "blocked", "reason": "provider_balance_insufficient"})
+        blocked.assert_called_once_with("bp-underfunded", "PROVIDER_INSUFFICIENT_BALANCE")
+        self.assertEqual(client.create_calls, 0)
 
     def test_admin_approval_fails_closed_without_qstash_before_provider_post(self):
         with patch.object(bot, "get_boompay_fulfillment_mode", return_value="manual"), \
