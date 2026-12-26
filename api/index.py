@@ -1940,7 +1940,7 @@ UI_TRANSLATIONS = {
 "➕ إضافة خدمة":{"en":"➕ Add service","fr":"➕ Ajouter un service","de":"➕ Dienst hinzufügen","es":"➕ Añadir servicio","tr":"➕ Hizmet ekle","pt":"➕ Adicionar serviço","ru":"➕ Добавить услугу"},
 "💳 الحد الأدنى للشحن":{"en":"💳 Minimum top-up","fr":"💳 Recharge minimale","de":"💳 Mindestaufladung","es":"💳 Recarga mínima","tr":"💳 Minimum yükleme","pt":"💳 Recarga mínima","ru":"💳 Минимальное пополнение"},
 "👤 إدارة حسابات المستخدمين":{"en":"👤 Manage user accounts","fr":"👤 Gérer les comptes utilisateurs","de":"👤 Benutzerkonten verwalten","es":"👤 Gestionar cuentas de usuario","tr":"👤 Kullanıcı hesaplarını yönet","pt":"👤 Gerenciar contas de usuários","ru":"👤 Управление аккаунтами пользователей"},
-"🗂 تصنيف منتجات المتجر":{"en":"🗂 Store product categories","fr":"🗂 Catégories de la boutique","de":"🗂 Shop-Produktkategorien","es":"🗂 Categorías de la tienda","tr":"🗂 Mağaza ürün kategorileri","pt":"🗂 Categorias da loja","ru":"🗂 Категории товаров магазина"},
+"↔️ نقل المنتجات بين الأقسام":{"en":"🗂 Store product categories","fr":"🗂 Catégories de la boutique","de":"🗂 Shop-Produktkategorien","es":"🗂 Categorías de la tienda","tr":"🗂 Mağaza ürün kategorileri","pt":"🗂 Categorias da loja","ru":"🗂 Категории товаров магазина"},
 "🔐 إعدادات مزود BoomPay":{"en":"🔐 BoomPay provider settings","fr":"🔐 Paramètres du fournisseur BoomPay","de":"🔐 BoomPay-Anbietereinstellungen","es":"🔐 Configuración del proveedor BoomPay","tr":"🔐 BoomPay sağlayıcı ayarları","pt":"🔐 Configurações do provedor BoomPay","ru":"🔐 Настройки провайдера BoomPay"},
 "🔍 بحث ب ID مستخدم":{"en":"🔍 Search by user ID","fr":"🔍 Rechercher par ID utilisateur","de":"🔍 Nach Benutzer-ID suchen","es":"🔍 Buscar por ID de usuario","tr":"🔍 Kullanıcı ID'siyle ara","pt":"🔍 Buscar por ID de usuário","ru":"🔍 Поиск по ID пользователя"},
 "🔔 إرسال إشعار لمستخدم":{"en":"🔔 Send user notification","fr":"🔔 Envoyer une notification","de":"🔔 Benachrichtigung senden","es":"🔔 Enviar notificación","tr":"🔔 Kullanıcıya bildirim gönder","pt":"🔔 Enviar notificação","ru":"🔔 Отправить уведомление"},
@@ -2299,7 +2299,7 @@ UI_TRANSLATIONS = {
 "لجميع الدول": {"en":"All countries","fr":"Tous les pays","de":"Alle Länder","es":"Todos los países","tr":"Tüm ülkeler","pt":"Todos os países","ru":"Все страны"},
 " — تغيير": {"en":" — Change","fr":" — Modifier","de":" — Ändern","es":" — Cambiar","tr":" — Değiştir","pt":" — Alterar","ru":" — Изменить"},
 "👤 إدارة حسابات المستخدمين": {"en":"👤 Manage user accounts","fr":"👤 Gérer les comptes utilisateurs","de":"👤 Benutzerkonten verwalten","es":"👤 Gestionar cuentas de usuario","tr":"👤 Kullanıcı hesaplarını yönet","pt":"👤 Gerenciar contas de usuários","ru":"👤 Управление аккаунтами пользователей"},
-"🗂 تصنيف منتجات المتجر": {"en":"🗂 Store product categories","fr":"🗂 Catégories de la boutique","de":"🗂 Shop-Produktkategorien","es":"🗂 Categorías de la tienda","tr":"🗂 Mağaza ürün kategorileri","pt":"🗂 Categorias de produtos da loja","ru":"🗂 Категории товаров магазина"},
+"↔️ نقل المنتجات بين الأقسام": {"en":"🗂 Store product categories","fr":"🗂 Catégories de la boutique","de":"🗂 Shop-Produktkategorien","es":"🗂 Categorías de la tienda","tr":"🗂 Mağaza ürün kategorileri","pt":"🗂 Categorias de produtos da loja","ru":"🗂 Категории товаров магазина"},
 "🔐 إعدادات مزود BoomPay": {"en":"🔐 BoomPay provider settings","fr":"🔐 Paramètres du fournisseur BoomPay","de":"BoomPay-Anbietereinstellungen","es":"🔐 Configuración del proveedor BoomPay","tr":"🔐 BoomPay sağlayıcı ayarları","pt":"🔐 Configurações do provedor BoomPay","ru":"🔐 Настройки поставщика BoomPay"},
 "🔍 بحث ب ID مستخدم": {"en":"🔍 Search by user ID","fr":"🔍 Rechercher par ID utilisateur","de":"🔍 Nach Benutzer-ID suchen","es":"🔍 Buscar por ID de usuario","tr":"🔍 Kullanıcı ID'si ile ara","pt":"🔍 Buscar por ID de usuário","ru":"🔍 Поиск по ID пользователя"},
 "🔔 إرسال إشعار لمستخدم": {"en":"🔔 Send a user notification","fr":"🔔 Envoyer une notification à un utilisateur","de":"🔔 Benachrichtigung an Nutzer senden","es":"🔔 Enviar notificación a un usuario","tr":"🔔 Kullanıcıya bildirim gönder","pt":"🔔 Enviar notificação a um usuário","ru":"🔔 Отправить уведомление пользователю"},
@@ -5788,7 +5788,7 @@ def admin_panel(chat_id, message_id=None):
         [{"text":f"🌍 البيع: {'لجميع الدول' if get_marketplace_selling_scope() == 'all' else 'للمصريين فقط'} — تغيير","callback_data":"admin_sell_scope_toggle"}],
         [{"text":f"🏧 نطاق السحب: {'جميع المستخدمين' if get_withdrawal_scope() == 'all' else 'المصريون فقط'} — تغيير","callback_data":"admin_withdraw_scope_toggle"}],
         [{"text":"👤 إدارة حسابات المستخدمين","callback_data":"admin_account_manage"}],
-        [{"text":"🗂 تصنيف منتجات المتجر","callback_data":"admin_boompay_categories"}],
+        [{"text":"↔️ نقل المنتجات بين الأقسام","callback_data":"admin_boompay_categories"}],
         [{"text":"🔐 إعدادات مزود BoomPay","callback_data":"admin_boompay"}],
         [{"text":"🔍 بحث ب ID مستخدم","callback_data":"admin_search"}],
         [{"text":"🔔 إرسال إشعار لمستخدم","callback_data":"admin_notify_user"}],
@@ -6354,7 +6354,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             name = str(item.get("name") or item.get("provider_id") or "منتج")[:34]
             kb.append([{"text":f"{name} — {label}", "callback_data":f"bp_admin_product:{index}:{version}"}])
         kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}])
-        edit(chat_id, msg_id, "🗂 <b>تصنيف منتجات المتجر</b>\nالتصنيف تلقائي حسب اسم المنتج، ويمكنك تغييره يدويًا لكل منتج:", kb)
+        edit(chat_id, msg_id, "↔️ <b>نقل المنتجات بين الأقسام</b>\nاختر المنتج، ثم اختر القسم الذي تريد نقله إليه. النقل محفوظ في Hoot Pay ويستمر بعد مزامنة BoomPay:", kb)
     elif data.startswith("bp_admin_product:"):
         snapshot = get_boompay_catalog()
         parts = data.split(":")
@@ -10966,7 +10966,7 @@ def admin_panel(chat_id):
         [{"text":tr("🌍 البيع: ")+selling_scope+tr(" — تغيير"),"callback_data":"admin_sell_scope_toggle"}],
         [{"text":tr("🏧 نطاق السحب: ")+withdrawal_scope+tr(" — تغيير"),"callback_data":"admin_withdraw_scope_toggle"}],
         [{"text":tr("👤 إدارة حسابات المستخدمين"),"callback_data":"admin_account_manage"}],
-        [{"text":tr("🗂 تصنيف منتجات المتجر"),"callback_data":"admin_boompay_categories"}],
+        [{"text":tr("↔️ نقل المنتجات بين الأقسام"),"callback_data":"admin_boompay_categories"}],
         [{"text":tr("🔐 إعدادات مزود BoomPay"),"callback_data":"admin_boompay"}],
         [{"text":tr("🔐 إعدادات Binance Pay"),"callback_data":"admin_binance"}],
         [{"text":tr("💳 إعدادات شحناوي جيت"),"callback_data":"admin_sha7nawy"}],
@@ -11574,9 +11574,9 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         counts = boompay_categories_for_snapshot(snapshot) if snapshot else {}
         kb = [[{"text":f"{label} ({counts.get(category, 0)})","callback_data":f"bp_category_manage:{category}"}] for category, label in labels.items()]
         kb.append([{"text":"➕ إضافة قسم","callback_data":"bp_category_add","style":"success"}])
-        kb.append([{"text":"🧩 تصنيف المنتجات على الأقسام","callback_data":"admin_boompay_categories"}])
+        kb.append([{"text":"↔️ نقل المنتجات بين الأقسام","callback_data":"admin_boompay_categories"}])
         kb.append([{"text":"⬅ إعدادات BoomPay","callback_data":"admin_boompay","style":"primary"}])
-        edit(chat_id, msg_id, "🗂 <b>إدارة أقسام المتجر</b>\nتعديل اسم وإيموجي القسم أو حذفه. لإضافة قسم جديد، أنشئه ثم اسند إليه المنتجات من شاشة تصنيف المنتجات.", kb)
+        edit(chat_id, msg_id, "🗂 <b>إدارة أقسام المتجر</b>\nتعديل اسم وإيموجي القسم أو حذفه. لإضافة قسم جديد، أنشئه ثم استخدم «نقل المنتجات بين الأقسام» لإسناد المنتجات إليه.", kb)
     elif data.startswith("bp_category_manage:"):
         category = data.split(":", 1)[1]
         snapshot = get_boompay_catalog()
@@ -11629,7 +11629,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             name = str(item.get("name") or item.get("provider_id") or "منتج")[:34]
             kb.append([{"text":f"{name} — {label}", "callback_data":f"bp_admin_product:{index}:{version}"}])
         kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}])
-        edit(chat_id, msg_id, "🗂 <b>تصنيف منتجات المتجر</b>\nالتصنيف تلقائي حسب اسم المنتج، ويمكنك تغييره يدويًا لكل منتج:", kb)
+        edit(chat_id, msg_id, "↔️ <b>نقل المنتجات بين الأقسام</b>\nاختر المنتج، ثم اختر القسم الذي تريد نقله إليه. النقل محفوظ في Hoot Pay ويستمر بعد مزامنة BoomPay:", kb)
     elif data.startswith("bp_admin_product:"):
         snapshot = get_boompay_catalog()
         parts = data.split(":")
