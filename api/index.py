@@ -10941,7 +10941,7 @@ def get_user_statistics():
         print("USER STATISTICS SCAN FAILED")
         return None
 
-def admin_panel(chat_id):
+def admin_panel(chat_id, message_id=None):
     uid=str(chat_id)
     tr=lambda phrase: localize_telegram_payload(uid, phrase)
     ps=get_list("hootpay:pending_sell"); pt=get_list("hootpay:pending_topup"); pw=get_list("hootpay:pending_withdraw"); po=get_list("hootpay:pending_orders"); bp=get_boompay_pending()
@@ -10982,7 +10982,12 @@ def admin_panel(chat_id):
         [{"text":tr("📣 إعلان منتج متاح من جديد"),"callback_data":"admin_manage"}],
         [{"text":tr("🗑 مسح كل المنتجات"),"callback_data":"admin_wipe"}],
     ]
-    screen_send(chat_id, body, kb)
+    if message_id is not None:
+        edit(chat_id, message_id, body, kb)
+    else:
+        # /admin opens one dedicated inline screen below the command; all later
+        # admin navigation edits this exact message instead of sending new ones.
+        screen_send(chat_id, body, kb, force_new=True)
 
 
 def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
@@ -12089,7 +12094,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         label = 'المصريون فقط' if target == 'egypt_only' else 'جميع المستخدمين'
         extra = "وسائل السحب الحالية (فودافون كاش واتصالات كاش) ما زالت بالجنيه المصري فقط؛ المحافظ الدولارية لن تتمكن من إرسال طلب سحب حتى إضافة وسيلة دولارية." if target == 'all' else "لن يظهر زر السحب إلا للمصريين أصحاب الدولة المؤكدة."
         edit(chat_id, msg_id, f"✅ تم تغيير نطاق السحب إلى: <b>{label}</b>.\n\n{extra}\n\nسيتم تحديث قائمة المستخدم عند عرضها له من جديد.", [[{"text":"🔄 تغيير نطاق السحب مرة أخرى","callback_data":"admin_withdraw_scope_toggle"}], [{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}]])
-    elif data=="admin_back": admin_panel(chat_id)
+    elif data=="admin_back": admin_panel(chat_id, msg_id)
     elif data=="menu_my_products":
         products=get_seller_account_products(uid)
         if not products:
