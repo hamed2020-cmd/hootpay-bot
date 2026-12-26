@@ -6194,9 +6194,14 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if page >= page_count:
             edit(chat_id, msg_id, "⚠️ الصفحة المطلوبة لم تعد متاحة.")
             return
+        product_keyboard = boompay_store_keyboard(snapshot, page, category, uid)
+        page_product_count = sum(
+            1 for row in product_keyboard for button in row
+            if str(button.get("callback_data", "")).startswith("bp_item:")
+        )
         edit(chat_id, msg_id,
-             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}",
-             boompay_store_keyboard(snapshot, page, category, uid))
+             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}\n\n📦 اختر المنتج المطلوب من {page_product_count} منتج:\n🟢 تلقائي • 🟡 يدوي • 📝 يحتاج بيانات",
+             product_keyboard)
 
     elif data.startswith("bp_cat:"):
         snapshot = get_boompay_catalog()
@@ -6211,9 +6216,14 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "لا توجد منتجات متاحة في هذا القسم.", [[{"text":"📂 الأقسام","callback_data":"menu_shop","style":"primary"}]])
             return
         page_count = max(1, (count + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
+        product_keyboard = boompay_store_keyboard(snapshot, 0, category, uid)
+        page_product_count = sum(
+            1 for row in product_keyboard for button in row
+            if str(button.get("callback_data", "")).startswith("bp_item:")
+        )
         edit(chat_id, msg_id,
-             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} 1 / {page_count}",
-             boompay_store_keyboard(snapshot, 0, category, uid))
+             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} 1 / {page_count}\n\n📦 اختر المنتج المطلوب من {page_product_count} منتج:\n🟢 تلقائي • 🟡 يدوي • 📝 يحتاج بيانات",
+             product_keyboard)
 
     elif data.startswith("bp_page:"):
         snapshot = get_boompay_catalog()
@@ -11458,9 +11468,14 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         if page >= page_count:
             edit(chat_id, msg_id, "⚠️ الصفحة المطلوبة لم تعد متاحة.")
             return
+        product_keyboard = boompay_store_keyboard(snapshot, page, category, uid)
+        page_product_count = sum(
+            1 for row in product_keyboard for button in row
+            if str(button.get("callback_data", "")).startswith("bp_item:")
+        )
         edit(chat_id, msg_id,
-             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}",
-             boompay_store_keyboard(snapshot, page, category, uid))
+             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} {page + 1} / {page_count}\n\n📦 اختر المنتج المطلوب من {page_product_count} منتج:\n🟢 تلقائي • 🟡 يدوي • 📝 يحتاج بيانات",
+             product_keyboard)
 
     elif data.startswith("bp_cat:"):
         snapshot = get_boompay_catalog()
@@ -11476,9 +11491,14 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "لا توجد منتجات متاحة في هذا القسم.", [[{"text":"📂 الأقسام","callback_data":"menu_shop","style":"primary"}]])
             return
         page_count = max(1, (count + BOOMPAY_STORE_PAGE_SIZE - 1) // BOOMPAY_STORE_PAGE_SIZE)
+        product_keyboard = boompay_store_keyboard(snapshot, 0, category, uid)
+        page_product_count = sum(
+            1 for row in product_keyboard for button in row
+            if str(button.get("callback_data", "")).startswith("bp_item:")
+        )
         edit(chat_id, msg_id,
-             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} 1 / {page_count}",
-             boompay_store_keyboard(snapshot, 0, category, uid))
+             f"💎 {esc(safe_boompay_category_label(snapshot, category, viewer_uid=uid))}\n{localize_telegram_payload(uid, 'المنتجات المتاحة:')} {count}\n{localize_telegram_payload(uid, 'الصفحة:')} 1 / {page_count}\n\n📦 اختر المنتج المطلوب من {page_product_count} منتج:\n🟢 تلقائي • 🟡 يدوي • 📝 يحتاج بيانات",
+             product_keyboard)
 
     elif data.startswith("bp_page:"):
         snapshot = get_boompay_catalog()
