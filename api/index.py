@@ -5308,11 +5308,11 @@ def cats_kb(viewer_uid=None):
         for category, count in boompay_categories_for_snapshot(boompay_snapshot, overrides).items():
             if count:
                 cats.append(("boompay", category, count, safe_boompay_category_label(boompay_snapshot, category, overrides, viewer_uid)))
-    saved_order = get_shop_category_order()
     def category_order_key(category):
         if isinstance(category, tuple) and category[0] == "boompay":
             return f"bp_cat:{category[1]}"
         return f"cat:{category}"
+    saved_order = get_shop_category_order()
     order_index = {key: index for index, key in enumerate(saved_order)}
     cats.sort(key=lambda category: order_index.get(category_order_key(category), len(saved_order)))
     kb=[]; row=[]
@@ -6518,7 +6518,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             return
         keyboard = [[{"text": f"{index + 1}. {button['text']}", "callback_data": f"shop_order_view:{index}"}] for index, button in enumerate(storefront_rows)]
         keyboard.append([{"text":"⬅ إدارة الأقسام","callback_data":"admin_cats","style":"primary"}])
-        edit(chat_id, msg_id, "↕️ <b>ترتيب أقسام المتجر</b>\\n\\nاختار القسم اللي عايز تغيّر مكانه:", keyboard)
+        edit(chat_id, msg_id, "↕️ <b>ترتيب أقسام المتجر</b>\\n\\nاختار القسم اللي عايز تغيّر ترتيبه، وبعدها اكتب الرقم الجديد مباشرة:", keyboard)
     elif data.startswith("shop_order_view:"):
         storefront_rows = [button for row in cats_kb(uid) for button in row if button.get("callback_data") != "shop_search"]
         try:
@@ -6529,13 +6529,9 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "⚠️ القسم لم يعد موجودًا في القائمة.", [[{"text":"⬅ ترتيب الأقسام","callback_data":"shop_order"}]])
             return
         selected = storefront_rows[index]
-        keyboard = []
-        if index > 0:
-            keyboard.append([{"text":"⬆️ نقل للأعلى","callback_data":f"shop_order_move:{index}:up"}])
-        if index < len(storefront_rows) - 1:
-            keyboard.append([{"text":"⬇️ نقل للأسفل","callback_data":f"shop_order_move:{index}:down"}])
-        keyboard.append([{"text":"⬅ قائمة الترتيب","callback_data":"shop_order","style":"primary"}])
-        edit(chat_id, msg_id, f"↕️ <b>{esc(selected['text'])}</b>\\n\\nالموضع الحالي: <b>{index + 1}</b> من <b>{len(storefront_rows)}</b>\\nاستخدم الأزرار لنقل القسم للمكان اللي تريده.", keyboard)
+        save_state(uid, {"step":"shop_order_position","category_key":selected["callback_data"],"category_label":selected["text"],"category_count":len(storefront_rows)})
+        keyboard = [[{"text":"⬅ قائمة الترتيب","callback_data":"shop_order","style":"primary"}]]
+        edit(chat_id, msg_id, f"↕️ <b>{esc(selected['text'])}</b>\\n\\nالترتيب الحالي: <b>{index + 1}</b> من <b>{len(storefront_rows)}</b>\\n\\nابعت رقم المكان الجديد مباشرة. مثال: <b>2</b> لنقل القسم للمكان الثاني.", keyboard)
     elif data.startswith("shop_order_move:"):
         storefront_rows = [button for row in cats_kb(uid) for button in row if button.get("callback_data") != "shop_search"]
         parts = data.split(":")
@@ -7503,6 +7499,26 @@ def handle_text(uid, chat_id, text, chat_type="", message_id=None):
         db_set("hootpay:marketplace:commission_rate", round(new_rate, 4))
         clear_state(uid)
         send(chat_id, f"✅ تم تحديث عمولة سوق المستخدمين إلى <b>{new_rate:g}%</b>.\nالتغيير هيطبق على الطلبات الجديدة فقط.")
+        return
+    if step=="shop_order_position":
+        if not is_admin(uid) or str(chat_id) != str(uid):
+            clear_state(uid)
+            screen_send(chat_id, "❌ ترتيب الأقسام متاح للأدمن في المحادثة الخاصة فقط.")
+            return
+        current_keys = [button["callback_data"] for row in cats_kb(uid) for button in row if button.get("callback_data") != "shop_search"]
+        try:
+            new_position = int(text.strip())
+            old_position = current_keys.index(st.get("category_key")) + 1
+            if new_position < 1 or new_position > len(current_keys):
+                raise ValueError()
+        except (TypeError, ValueError):
+            screen_send(chat_id, f"❌ اكتب رقمًا من 1 إلى {len(current_keys)}.")
+            return
+        moved_key = current_keys.pop(old_position - 1)
+        current_keys.insert(new_position - 1, moved_key)
+        save_shop_category_order(current_keys)
+        clear_state(uid)
+        screen_send(chat_id, f"✅ تم نقل <b>{esc(st.get('category_label', 'القسم'))}</b> إلى الترتيب رقم <b>{new_position}</b>.")
         return
     if step=="cat_add_name":
         new_name=text.strip()
@@ -11059,7 +11075,7 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         return
     if ai_support.session_active(redis, uid):
         ai_support.end_session(redis, uid)
-    admin_prefixes = ("admin_","bp_category_","mrestock:","mrestock_confirm:","mrestock_status:","bp_restock:","bp_restock_confirm:","adisp_release:","adisp_refund:","adisp_view:","aescrow_view:","aescrow_retry:","account_edit:","account_delete_confirm:","account_delete:","bp_admin_","bp_admin_done:","bp_admin_no:","bp_product_edit:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
+    admin_prefixes = ("admin_","shop_order","bp_category_","mrestock:","mrestock_confirm:","mrestock_status:","bp_restock:","bp_restock_confirm:","adisp_release:","adisp_refund:","adisp_view:","aescrow_view:","aescrow_retry:","account_edit:","account_delete_confirm:","account_delete:","bp_admin_","bp_admin_done:","bp_admin_no:","bp_product_edit:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
     if data.startswith(admin_prefixes) and not is_admin(uid):
         edit(chat_id, msg_id, "❌ انت مش أدمن.")
         return
