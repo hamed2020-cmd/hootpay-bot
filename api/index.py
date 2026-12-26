@@ -1485,6 +1485,11 @@ def get_deleted_cats():
     v=db_get("hootpay:deleted_cats", [])
     return v if isinstance(v, list) else []
 def save_deleted_cats(v): db_set("hootpay:deleted_cats", v)
+def get_shop_category_order():
+    value = db_get("hootpay:shop_category_order", [])
+    return value if isinstance(value, list) else []
+def save_shop_category_order(value):
+    db_set("hootpay:shop_category_order", value)
 def cat_emoji(c):
     cc=get_custom_cats()
     if c in cc: return cc[c]
@@ -5303,6 +5308,13 @@ def cats_kb(viewer_uid=None):
         for category, count in boompay_categories_for_snapshot(boompay_snapshot, overrides).items():
             if count:
                 cats.append(("boompay", category, count, safe_boompay_category_label(boompay_snapshot, category, overrides, viewer_uid)))
+    saved_order = get_shop_category_order()
+    def category_order_key(category):
+        if isinstance(category, tuple) and category[0] == "boompay":
+            return f"bp_cat:{category[1]}"
+        return f"cat:{category}"
+    order_index = {key: index for index, key in enumerate(saved_order)}
+    cats.sort(key=lambda category: order_index.get(category_order_key(category), len(saved_order)))
     kb=[]; row=[]
     for c in cats:
         if isinstance(c, tuple) and c[0] == "boompay":
@@ -5803,7 +5815,7 @@ def admin_panel(chat_id, message_id=None):
     ])
 
 def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
-    admin_prefixes = ("admin_","adisp_release:","adisp_refund:","adisp_view:","aescrow_view:","aescrow_retry:","account_edit:","account_delete_confirm:","account_delete:","bp_admin_","bp_admin_done:","bp_admin_no:","bp_product_edit:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
+    admin_prefixes = ("admin_","adisp_release:","adisp_refund:","adisp_view:","aescrow_view:","aescrow_retry:","account_edit:","account_delete_confirm:","account_delete:","shop_order","bp_admin_","bp_admin_done:","bp_admin_no:","bp_product_edit:","cat_view:","cat_toggle:","cat_del:","cat_rename:","cat_emoji:","cat_add_new","ao_ok:","ao_no:","mcat:","mprod:","mdel:","medit_","as_ok:","as_no:","at_ok:","at_no:","aw_ok:","aw_no:","del:")
     if data.startswith(admin_prefixes) and not is_admin(uid):
         edit(chat_id, msg_id, "❌ انت مش أدمن.")
         return
@@ -6495,9 +6507,51 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
         kb=[]
         for c in cats:
             kb.append([{"text":f"{cat_emoji(c)} {c} {'🙈 مخفي' if c in hidden else '👁 ظاهر'}","callback_data":f"cat_view:{c}"}])
+        kb.append([{"text":"↕️ ترتيب أقسام المتجر","callback_data":"shop_order"}])
         kb.append([{"text":"➕ إضافة قسم جديد","callback_data":"cat_add_new"}])
         kb.append([{"text":"⬅ لوحة الأدمن","callback_data":"admin_back","style":"primary"}])
         edit(chat_id, msg_id, "📂 <b>إدارة الأقسام</b>\n\nدوس على أي قسم عشان تعدله:", kb)
+    elif data == "shop_order":
+        storefront_rows = [button for row in cats_kb(uid) for button in row if button.get("callback_data") != "shop_search"]
+        if not storefront_rows:
+            edit(chat_id, msg_id, "لا توجد أقسام ظاهرة لترتيبها.", [[{"text":"⬅ إدارة الأقسام","callback_data":"admin_cats","style":"primary"}]])
+            return
+        keyboard = [[{"text": f"{index + 1}. {button['text']}", "callback_data": f"shop_order_view:{index}"}] for index, button in enumerate(storefront_rows)]
+        keyboard.append([{"text":"⬅ إدارة الأقسام","callback_data":"admin_cats","style":"primary"}])
+        edit(chat_id, msg_id, "↕️ <b>ترتيب أقسام المتجر</b>\\n\\nاختار القسم اللي عايز تغيّر مكانه:", keyboard)
+    elif data.startswith("shop_order_view:"):
+        storefront_rows = [button for row in cats_kb(uid) for button in row if button.get("callback_data") != "shop_search"]
+        try:
+            index = int(data.split(":", 1)[1])
+        except (TypeError, ValueError):
+            return
+        if index < 0 or index >= len(storefront_rows):
+            edit(chat_id, msg_id, "⚠️ القسم لم يعد موجودًا في القائمة.", [[{"text":"⬅ ترتيب الأقسام","callback_data":"shop_order"}]])
+            return
+        selected = storefront_rows[index]
+        keyboard = []
+        if index > 0:
+            keyboard.append([{"text":"⬆️ نقل للأعلى","callback_data":f"shop_order_move:{index}:up"}])
+        if index < len(storefront_rows) - 1:
+            keyboard.append([{"text":"⬇️ نقل للأسفل","callback_data":f"shop_order_move:{index}:down"}])
+        keyboard.append([{"text":"⬅ قائمة الترتيب","callback_data":"shop_order","style":"primary"}])
+        edit(chat_id, msg_id, f"↕️ <b>{esc(selected['text'])}</b>\\n\\nالموضع الحالي: <b>{index + 1}</b> من <b>{len(storefront_rows)}</b>\\nاستخدم الأزرار لنقل القسم للمكان اللي تريده.", keyboard)
+    elif data.startswith("shop_order_move:"):
+        storefront_rows = [button for row in cats_kb(uid) for button in row if button.get("callback_data") != "shop_search"]
+        parts = data.split(":")
+        try:
+            index = int(parts[1])
+        except (IndexError, TypeError, ValueError):
+            return
+        direction = parts[2] if len(parts) > 2 else ""
+        target = index - 1 if direction == "up" else index + 1 if direction == "down" else index
+        if index < 0 or index >= len(storefront_rows) or target < 0 or target >= len(storefront_rows):
+            edit(chat_id, msg_id, "⚠️ تعذر تغيير الترتيب. افتح قائمة الترتيب مرة أخرى.", [[{"text":"⬅ ترتيب الأقسام","callback_data":"shop_order"}]])
+            return
+        keys = [button["callback_data"] for button in storefront_rows]
+        keys[index], keys[target] = keys[target], keys[index]
+        save_shop_category_order(keys)
+        edit(chat_id, msg_id, "✅ تم حفظ ترتيب الأقسام.", [[{"text":"↕️ متابعة ترتيب الأقسام","callback_data":"shop_order"}], [{"text":"⬅ إدارة الأقسام","callback_data":"admin_cats","style":"primary"}]])
     elif data.startswith("cat_view:"):
         cname=data[9:]
         hidden=get_hidden_cats()
