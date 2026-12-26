@@ -12174,12 +12174,19 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
     elif data=="menu_shop":
         kb=cats_kb(uid)
         if not kb:
-            message = "🛍 <b>كتالوج المتجر غير متاح حاليًا.</b>\n"
+            message = "🛍 <b>كتالوج المتجر غير متاح حاليًا.\n"
             message += "على الأدمن مزامنة كتالوج BoomPay من إعدادات المزود أولًا."
             keyboard = [[{"text":"🔄 مزامنة كتالوج المتجر","callback_data":"admin_boompay_sync"}]] if is_admin(uid) else []
             edit(chat_id, msg_id, message, keyboard or None)
             return
-        edit(chat_id, msg_id, "🛍 <b>دليل المتجر</b>\nاختر القسم المناسب لك.", kb)
+        category_count = sum(1 for row in kb for button in row if button.get("callback_data") != "shop_search")
+        store_intro = (
+            "🛍 <b>دليل المتجر</b>\\n"
+            "اختر القسم المناسب لك.\\n\\n"
+            + "<b>دليل متجر Hoot Pay</b>\\n"
+            + str(category_count) + " قسم متاح. اختار القسم اللي يناسبك."
+        )
+        edit(chat_id, msg_id, store_intro, kb)
 
     elif data=="shop_search":
         save_state(uid, {"step":"shop_category_search"})
