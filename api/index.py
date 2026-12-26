@@ -4974,7 +4974,14 @@ def classify_boompay_product(item):
 
 
 def boompay_product_category(item, overrides=None):
-    # Grouping is derived from the product title, not legacy overrides or translations.
+    # Manual admin assignments must take precedence over automatic/provider grouping.
+    # Key overrides by the stable provider product ID so they survive catalog syncs.
+    if overrides is None:
+        overrides = get_boompay_category_overrides()
+    provider_id = str(item.get("provider_id") or "")
+    assigned = overrides.get(provider_id) if provider_id and isinstance(overrides, dict) else None
+    if isinstance(assigned, str) and assigned.strip():
+        return assigned.strip()
     return classify_boompay_product(item)
 
 def boompay_categories_for_snapshot(snapshot, overrides=None):
@@ -6368,8 +6375,8 @@ def handle_cb(uid, chat_id, msg_id, data, chat_type=""):
             edit(chat_id, msg_id, "الكتالوج تغير. افتح قائمة التصنيفات مرة أخرى.")
             return
         item = products[index]
-        current = boompay_product_category(item)
-        kb = [[{"text":label, "callback_data":f"bp_admin_set:{index}:{version}:{category}"}]
+        current = boompay_product_category(item, get_boompay_category_overrides())
+        kb = [[{"text":("✓ " if category == current else "") + label, "callback_data":f"bp_admin_set:{index}:{version}:{category}"}]
               for category, label in boompay_category_labels(snapshot).items()]
         kb.append([{"text":"🔄 رجوع للتصنيف التلقائي","callback_data":f"bp_admin_set:{index}:{version}:auto","style":"primary"}])
         kb.append([{"text":"⬅ قائمة المنتجات","callback_data":"admin_boompay_categories","style":"primary"}])
