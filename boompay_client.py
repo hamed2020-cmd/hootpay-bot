@@ -576,7 +576,7 @@ def fetch_usd_egp_rate(*, session: Optional[requests.Session] = None,
 
 def margin_for_channel(channel: str) -> Decimal:
     if channel == "telegram":
-        return Decimal("5")
+        return Decimal("10")
     if channel == "api":
         return Decimal("3")
     raise ValueError("Unknown Hoot Pay sales channel.")
