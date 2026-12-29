@@ -4426,7 +4426,10 @@ for _,candidate in ipairs(catalog.products or {}) do
   end
 end
 if not provider_item or provider_item.available~=true then return -6 end
-if provider_item.stock~=nil and tonumber(provider_item.stock)~=nil and tonumber(provider_item.stock)<=0 then return -6 end
+local delivery_type=string.lower(tostring(provider_item.delivery_type or ''))
+if delivery_type~='manual' and delivery_type~='manual_data'
+   and provider_item.stock~=nil and tonumber(provider_item.stock)~=nil
+   and tonumber(provider_item.stock)<=0 then return -6 end
 for _,v in ipairs(pending) do
   if tostring(v.uid)==ARGV[1] and tostring(v.provider_id)==tostring(product.provider_id) then
     return -2
@@ -9033,8 +9036,12 @@ def refresh_boompay_catalog():
     for product in raw_products:
         if product["available"] is not True:
             continue
+        # Manual/manual_data products are fulfilled by an admin and do not
+        # consume provider stock; BoomPay reports their stock as zero by design.
+        delivery_type = str(product.get("delivery_type") or "").strip().lower()
+        manual_delivery = delivery_type in ("manual", "manual_data")
         stock = product.get("stock")
-        if stock is not None:
+        if not manual_delivery and stock is not None:
             try:
                 if int(stock) <= 0:
                     continue
