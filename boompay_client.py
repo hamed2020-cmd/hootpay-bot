@@ -578,5 +578,5 @@ def margin_for_channel(channel: str) -> Decimal:
     if channel == "telegram":
         return Decimal("10")
     if channel == "api":
-        return Decimal("3")
+        return Decimal("5")
     raise ValueError("Unknown Hoot Pay sales channel.")
